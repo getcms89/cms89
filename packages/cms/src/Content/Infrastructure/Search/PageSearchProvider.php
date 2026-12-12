@@ -12,6 +12,7 @@ use Cms89\Cms\Search\Contracts\SearchText;
 use Cms89\Cms\Shared\Persistence\LikePattern;
 use Cms89\Cms\Site\Contracts\SiteNavigation;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -56,9 +57,10 @@ final readonly class PageSearchProvider implements SearchProvider
         $position = 'LOWER' === $fold
             ? $platform->getLocateExpression('LOWER('.$body.')', ':needle')
             : 'cms89_search_locate('.$body.', :needle)';
-        $snippet = $platform->getSubstringExpression($body, '(CASE WHEN '.$position.' > 70 THEN '.$position.' - 70 ELSE 1 END)', '360');
+        $context = SearchText::CONTEXT + 1;
+        $snippet = $platform->getSubstringExpression($body, "(CASE WHEN $position > $context THEN $position - $context ELSE 1 END)", '360');
         $sql = $platform->modifyLimitQuery(
-            "SELECT id, published_title, published_slug, published_at, published_show_date, $snippet AS summary,
+            "SELECT id, published_title, published_slug, published_at, published_show_date, $snippet AS snippet, published_seo,
                 CASE WHEN $title LIKE :phrase ESCAPE '!' THEN 1 ELSE 0 END AS score
              FROM content_pages WHERE $where ORDER BY score DESC, published_at DESC, id DESC",
             $limit,
@@ -67,7 +69,11 @@ final readonly class PageSearchProvider implements SearchProvider
         $items = array_map(fn (array $row): SearchItem => new SearchItem(
             (string) $row['id'], 'page', (string) $row['published_title'],
             $this->urls->generate($row['id'] === $home ? 'cms89_home' : 'public_page', $row['id'] === $home ? [] : ['slug' => $row['published_slug']]),
-            SearchText::excerpt((string) $row['summary']), (string) $row['published_at'],
+            SearchText::excerpt(
+                (string) $row['snippet'], $query,
+                $this->connection->convertToPHPValue($row['published_seo'], Types::JSON)['description'] ?? '',
+                (bool) $row['score'],
+            ), (string) $row['published_at'],
             (bool) $row['published_show_date'], (int) $row['score'],
         ), $this->connection->fetchAllAssociative($sql, ['phrase' => $phrase, 'needle' => SearchText::fold($query)]));
 

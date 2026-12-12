@@ -213,6 +213,27 @@ export const actions = [
         danger: label.startsWith('Delete'),
         apply: (chain) => chain[command](),
     })),
+    ...[
+        ['auto', 'Automatic', null],
+        ['on', 'Pin when possible', true],
+        ['off', 'Scroll with the table', false],
+    ].map(([mode, label, pinFirstColumn]) => ({
+        id: 'tablePin:' + mode,
+        label,
+        glyph: '▦',
+        group: 'Table',
+        hint: 'Pin the first column for readers on small screens',
+        requires: 'table',
+        pinFirstColumn,
+        apply: (chain) =>
+            chain.command(({ state, tr, dispatch }) => {
+                const context = tableContext(state);
+                if (!context) return false;
+                if (dispatch && context.table.attrs.pinFirstColumn !== pinFirstColumn)
+                    tr.setNodeAttribute(context.tablePos, 'pinFirstColumn', pinFirstColumn);
+                return true;
+            }),
+    })),
     {
         id: 'tableMerge',
         label: 'Merge selected cells',

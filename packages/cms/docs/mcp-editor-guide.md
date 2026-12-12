@@ -74,6 +74,9 @@ A blockquote contains paragraphs. A callout uses attrs.tone (info,tip,warning,
 success) and paragraphs. Code blocks use codeBlock, attrs.language:null and plain
 text content. Dividers use horizontalRule. Tables contain tableRow nodes with
 tableHeader/tableCell nodes; each cell contains paragraphs. Keep rows rectangular.
+On the table itself, omit attrs.pinFirstColumn for automatic behavior. Set it
+to true to keep row labels visible when scrolling if space allows, or false to
+scroll all columns together.
 
 ## Media and reusable content
 
@@ -81,6 +84,7 @@ Search media, then use get_media's returned block verbatim as the starting point
 Its src references the existing CMS library. Edit alt/caption as appropriate
 without changing other image attributes. Images can use attrs.width (10–100%),
 imageAlign (left/center/right), rotation (0/90/180/270), flipX and flipY.
+For a single image placement, set attrs.zoom to false to disable enlargement.
 Search/get_gallery returns a linked gallery block, preserving shared library
 behavior. Pattern documents are independent copies: insert their content into
 the draft at the intended position, then validate the entire result.

@@ -145,6 +145,7 @@ final readonly class Document
             'codeBlock' => ['language' => null],
             'callout' => self::normalizeCalloutAttributes($attrs),
             'taskItem' => self::normalizeTaskAttributes($attrs),
+            'table' => self::normalizeTableAttributes($attrs),
             'tableCell', 'tableHeader' => self::normalizeCellAttributes($attrs),
             default => [],
         };
@@ -244,6 +245,12 @@ final readonly class Document
             throw new UserFacingError('Use an uploaded image with valid alternative text, caption, and size.');
         }
         $result = ['src' => $src, 'alt' => $alt, 'caption' => $caption, 'size' => $size];
+        if (array_key_exists('zoom', $attrs) && !is_bool($attrs['zoom'])) {
+            throw new UserFacingError('Choose whether readers can enlarge the image.');
+        }
+        if (false === ($attrs['zoom'] ?? true)) {
+            $result['zoom'] = false;
+        }
         $width = $attrs['width'] ?? null;
         $rotation = array_key_exists('rotation', $attrs) ? $attrs['rotation'] : 0;
         $flipX = array_key_exists('flipX', $attrs) ? $attrs['flipX'] : false;
@@ -328,6 +335,21 @@ final readonly class Document
         }
 
         return ['checked' => $checked];
+    }
+
+    /**
+     * @param array<string, mixed> $attrs
+     *
+     * @return array{pinFirstColumn?: bool}
+     */
+    private static function normalizeTableAttributes(array $attrs): array
+    {
+        $pin = $attrs['pinFirstColumn'] ?? null;
+        if (null !== $pin && !is_bool($pin)) {
+            throw new UserFacingError('Choose whether to pin the first table column.');
+        }
+
+        return null === $pin ? [] : ['pinFirstColumn' => $pin];
     }
 
     private static function normalizeCellAttributes(array $attrs): array

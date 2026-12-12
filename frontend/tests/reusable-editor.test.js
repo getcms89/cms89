@@ -574,6 +574,55 @@ test('block menus measure both their actions and conversion choices near viewpor
     await settle();
     assert.equal(popup.style.top, Math.max(8, anchor.top - height - 6) + 'px');
 });
+test('column actions set and restore the first column behavior on a single table', async () => {
+    const { engine, target, api } = createEditor();
+    engine.commands.insertTable({ rows: 3, cols: 4, withHeaderRow: true });
+    await settle();
+    const open = () => {
+        const popup = target.querySelector('.table-context-menu');
+        popup.showPopover = () => {};
+        popup.hidePopover = () => {};
+        target.querySelector('.table-column-handle').click();
+        return [...popup.querySelectorAll('[role=menuitemradio]')];
+    };
+    const pin = () => api.getDocument().content.find((node) => node.type === 'table').attrs.pinFirstColumn;
+    const choices = open();
+    assert.equal(choices[0].getAttribute('aria-checked'), 'true');
+    choices[1].click();
+    assert.equal(pin(), true);
+    assert.match(engine.getHTML(), /data-pin-first-column="true"/);
+    assert.equal(open()[1].getAttribute('aria-checked'), 'true');
+    open()[2].click();
+    assert.equal(pin(), false);
+    const pasted = createEditor({ initialDocument: engine.getHTML() });
+    assert.equal(pasted.api.getDocument().content.find((node) => node.type === 'table').attrs.pinFirstColumn, false);
+    engine.commands.undo();
+    assert.equal(pin(), true);
+    open()[0].click();
+    assert.equal(pin(), null);
+    assert.doesNotMatch(engine.getHTML(), /data-pin-first-column/);
+});
+
+test('pasting image blocks preserves their individual enlargement choices', () => {
+    const src = '/media/images/' + 'a'.repeat(64) + '.png';
+    const original = createEditor({
+        initialDocument: {
+            version: 1,
+            type: 'doc',
+            content: [
+                { type: 'image', attrs: { src, zoom: false } },
+                { type: 'image', attrs: { src } },
+            ],
+        },
+    });
+    const pasted = createEditor({ initialDocument: original.engine.getHTML() });
+    const images = pasted.api.getDocument().content.filter((node) => node.type === 'image');
+    assert.deepEqual(
+        images.map((node) => node.attrs.zoom),
+        [false, true],
+    );
+});
+
 test('table row actions use their measured menu height instead of clipping at the bottom', async () => {
     const handle = createEditor();
     handle.engine.commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true });

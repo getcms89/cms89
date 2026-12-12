@@ -35,11 +35,36 @@ function session(t, layout = 'grid', lightbox = true, labels = null) {
                     ' caption</figcaption></figure>',
             )
             .join('') +
-        '</div></figure>';
+        '</div></figure>' +
+        '<figure class="content-image" data-rotation="90"><div><img alt="Chart"><a data-image-zoom href="/chart.png"></a></div><figcaption>Power</figcaption></figure>';
     window.eval(source);
     t.after(() => window.close());
     return { window, document, gallery: document.querySelector('.content-gallery') };
 }
+test('a single chart can be inspected with the keyboard and closed without losing focus', (t) => {
+    const { window, document } = session(t);
+    const link = document.querySelector('[data-image-zoom]');
+    const modified = new window.MouseEvent('click', { button: 0, ctrlKey: true, bubbles: true, cancelable: true });
+    link.dispatchEvent(modified);
+    assert.equal(modified.defaultPrevented, false);
+    assert.equal(document.querySelector('dialog'), null);
+    link.click();
+    const dialog = document.querySelector('dialog');
+    assert.equal(dialog.querySelector('.gallery-controls').hidden, true);
+    assert.equal(dialog.querySelector('.is-sideways img').alt, 'Chart');
+    assert.equal(dialog.querySelector('.gallery-lightbox-caption').textContent, 'Power');
+    dialog.querySelector('[aria-label="Actual size"]').click();
+    const viewport = dialog.querySelector('.gallery-lightbox-viewport');
+    assert.equal(document.activeElement, viewport);
+    const pan = new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+    viewport.dispatchEvent(pan);
+    assert.equal(pan.defaultPrevented, false);
+    assert.equal(viewport.classList.contains('is-enlarged'), true);
+    dialog.querySelector('[aria-label="Fit image"]').click();
+    assert.equal(viewport.classList.contains('is-enlarged'), false);
+    dialog.close();
+    assert.equal(document.activeElement, link);
+});
 test('a slideshow progressively adds manual controls and announces the current image', (t) => {
     const { window, gallery } = session(t, 'slideshow');
     const items = [...gallery.querySelectorAll('.gallery-item')];

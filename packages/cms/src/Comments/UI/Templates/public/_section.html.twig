@@ -43,6 +43,17 @@
             {{ form_end(comment_form) }}
         </div>
     {% else %}
-        <div class="comment-signin"><p>{{ 'Have something to add?'|trans({}, 'site_comments', comments_locale) }}</p><a class="button button-secondary" href="{{ path('cms89_login', {_target_path: path('blog_post', {slug: post.slug, _fragment: 'comments'})}) }}">{{ 'Sign in to comment'|trans({}, 'site_comments', comments_locale) }}</a></div>
+        {% set open = registration_enabled() %}
+        {% set contact = site_identity().contactEmail %}
+        {% set return_to_post = {_target_path: path('blog_post', {slug: post.slug, _fragment: 'comments'})} %}
+        <div class="comment-signin">
+            <p>{{ (open ? 'Have something to add?' : 'Only existing members can comment.')|trans({}, 'site_comments', comments_locale) }}</p>
+            <a class="button button-secondary" href="{{ path('cms89_login', return_to_post) }}">{{ 'Sign in to comment'|trans({}, 'site_comments', comments_locale) }}</a>
+            {% if open %}
+                <a class="text-link" href="{{ path('member_register', return_to_post) }}">{{ 'Create an account'|trans({}, 'site_comments', comments_locale) }}</a>
+            {% elseif contact %}
+                <a class="text-link" href="mailto:{{ contact }}?subject={{ post.title|url_encode }}">{{ 'Email the author'|trans({}, 'site_comments', comments_locale) }}</a>
+            {% endif %}
+        </div>
     {% endif %}
 </section>

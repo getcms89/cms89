@@ -107,6 +107,7 @@
     let alt = $state('');
     let caption = $state('');
     let size = $state('full');
+    let zoom = $state(true);
     let adjustments = $state.raw({ width: null, rotation: 0, flipX: false, flipY: false, imageAlign: 'center' });
     let naturalWidth = $state(null);
     let naturalHeight = $state(null);
@@ -1073,6 +1074,7 @@
                 alt,
                 caption,
                 size,
+                zoom,
                 ...adjustments,
                 naturalWidth: hasDimensions ? naturalWidth : null,
                 naturalHeight: hasDimensions ? naturalHeight : null,
@@ -1128,6 +1130,7 @@
             if (requestedKind === 'image') {
                 alt = attrs.alt;
                 size = attrs.size;
+                zoom = attrs.zoom !== false;
                 readAdjustments(attrs);
                 loadDetails(source);
             } else {
@@ -1812,6 +1815,17 @@
                                             ><option value="small">Small</option></select
                                         ></label
                                     >
+                                    <label>
+                                        When readers select this image
+                                        <select
+                                            value={zoom ? 'enlarge' : 'inline'}
+                                            disabled={busy}
+                                            onchange={(event) => (zoom = event.currentTarget.value === 'enlarge')}
+                                        >
+                                            <option value="enlarge">Open a larger view</option>
+                                            <option value="inline">Keep the image in place</option>
+                                        </select>
+                                    </label>
                                     <ImageAdjustmentControls
                                         bind:value={adjustments}
                                         bind:size
@@ -1819,7 +1833,7 @@
                                         canRotate={hasDimensions}
                                     />
                                     <p class="media-placement-note"
-                                        >Caption, alternative text, alignment, and sizing apply to this placement only.</p
+                                        >These image settings apply to this placement only.</p
                                     >
                                 {:else}<p class="media-placement-note"
                                         >{selectionLabel === 'Use featured image'

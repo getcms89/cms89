@@ -121,6 +121,11 @@ final class PublishedThemePreviewsTest extends KernelTestCase
     private function posts(): BlogDiscovery
     {
         return new class implements BlogDiscovery {
+            public function related(\Cms89\Cms\Blog\Application\PublishedPost $post): array
+            {
+                throw new \LogicException('Preview destinations do not query related posts.');
+            }
+
             public function recent(int $limit = 5): array
             {
                 self::assertLimit($limit);

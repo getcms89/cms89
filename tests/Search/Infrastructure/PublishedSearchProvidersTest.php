@@ -29,6 +29,7 @@ final class PublishedSearchProvidersTest extends KernelTestCase
                 $table->addColumn($column, 'string', ['notnull' => 'id' === $column]);
             }
             $table->addColumn('published_show_date', 'boolean', ['default' => true]);
+            $table->addColumn('published_seo', 'json', ['notnull' => false]);
             $table->setPrimaryKey(['id']);
         }
         foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
@@ -85,9 +86,62 @@ final class PublishedSearchProvidersTest extends KernelTestCase
         self::assertSame(2, $results->total);
         foreach ($results->items as $item) {
             self::assertLessThanOrEqual(240, mb_strlen($item->excerpt));
+            self::assertMatchesRegularExpression('/^… (?:Opening )?sentence\..*Closing(?: sentence\.)?…$/u', $item->excerpt);
             self::assertStringContainsString('special needle', $item->excerpt);
             self::assertFalse($item->showDate);
         }
+    }
+
+    public function testExcerptsUseRelevantAuthoredSummariesOrTheMatchingBlock(): void
+    {
+        $text = "A photo of glass and ivory panels.\nCURRENTLY BUILDING\nI use CMS89 to publish articles.\nAnother image.";
+        $this->row('content_pages', 'home', 'My site', $text, ['published_seo' => '{"description":"About the author."}']);
+        $this->row('content_pages', 'about', 'About', $text, ['published_seo' => '{"description":"Creator of CMS89."}']);
+        $this->row('blog_posts', 'post', 'A story', $text, ['published_excerpt' => 'A generic summary.']);
+        $results = $this->search->search('ms89');
+        self::assertSame([
+            'home' => 'I use CMS89 to publish articles.',
+            'about' => 'Creator of CMS89.',
+            'post' => 'I use CMS89 to publish articles.',
+        ], array_column($results->items, 'excerpt', 'id'));
+        self::assertSame('About the author.', $this->search->search('my site')->items[0]->excerpt);
+        self::assertSame(0, $this->search->search('author')->total);
+    }
+
+    public function testTitleHitsPreferTheAuthoredSummaryEvenWithALateBodyHit(): void
+    {
+        $this->row('blog_posts', 'post', 'Batteries', str_repeat('Long paragraph. ', 2000).'Batteries.', ['published_excerpt' => 'A short introduction.']);
+        $this->row('content_pages', 'page', 'Batteries', 'Another paragraph.', ['published_seo' => '{"description":"A page introduction."}']);
+        $results = $this->search->search('batteries');
+        self::assertSame(['A page introduction.', 'A short introduction.'], array_column($results->items, 'excerpt'));
+    }
+
+    public function testPhraseLongerThanTheRawWindowDoesNotQuoteAnUnrelatedImage(): void
+    {
+        $this->row('content_pages', 'page', 'Directions', "Photo of a charger\nStreet".str_repeat(' ', 400).'map');
+        $results = $this->search->search('street map');
+        self::assertSame(1, $results->total);
+        self::assertSame('', $results->items[0]->excerpt);
+    }
+
+    public function testLateSummaryHitsAndPhrasesAcrossBlocksRemainVisible(): void
+    {
+        $this->row('blog_posts', 'post', 'A story', 'Body', ['published_excerpt' => str_repeat('Opening. ', 45).'New batteries.']);
+        $this->row('content_pages', 'home', 'My site', "Photo of a charger\nCompare new\n  batteries here.\nPhoto of a cable");
+        $results = $this->search->search('new batteries');
+        self::assertSame(2, $results->total);
+        self::assertSame('Compare new batteries here.', $results->items[0]->excerpt);
+        self::assertStringEndsWith('New batteries.', $results->items[1]->excerpt);
+        self::assertLessThanOrEqual(240, mb_strlen($results->items[1]->excerpt));
+    }
+
+    public function testTitleOnlyHitsDoNotQuoteAnUnrelatedImageAndTrimLongSummariesAtWordBoundaries(): void
+    {
+        $this->row('content_pages', 'home', 'My batteries', 'Photo of a cable');
+        $this->row('blog_posts', 'post', 'More batteries', 'Photo of a charger', ['published_excerpt' => str_repeat('Reference. ', 40)]);
+        $results = $this->search->search('batteries');
+        self::assertSame('', $results->items[0]->excerpt);
+        self::assertStringEndsWith('Reference.…', $results->items[1]->excerpt);
     }
 
     public function testExcerptsFindTheMatchAfterWhitespaceRunsAndLettersThatFoldLonger(): void

@@ -6,10 +6,10 @@
 {% import '@blog/public/_post_body.html.twig' as article %}
 {% import '@cms/_seo.html.twig' as search %}
 {% import '@blog/public/_reading_tools.html.twig' as reading_ui %}
-{% set reading_view = post_reading(post.document,post.reading|default({}),post.id) %}
+{% set reading_view = post_reading(post.document, post.reading|default({}), post.id, post.plainText|default(null)) %}
 {% set breadcrumb_label = post.title %}
 {% set site_locale = site_language() %}
-{% block title %}{{ post.seo.title|default('') ?: post.title }} · {{ site_identity().name }}{% endblock %}
+{% block title %}{{ search.title(post.seo.title|default('') ?: post.title) }}{% endblock %}
 {% block page_meta %}{{ search.meta(post.seo, post.title, post.excerpt, url('blog_post', feed_page|default(1) > 1 ? {slug:post.slug,page:feed_page} : {slug:post.slug}), 'article', post.featuredImage) }}{% endblock %}
 {% block body %}
 {% set back_link %}<a class="back-link" href="{{ path('blog_index') }}">{{ ui.icon('back', 16) }} {{ 'All posts'|trans({}, 'site_blog', site_locale) }}</a>{% endset %}
@@ -27,12 +27,22 @@
 {% set post_categories = post_terms|default([])|filter(term=>term.type == 'category')|map(term=>{name:term.name,slug:term.slug,url:path('blog_category',{slug:term.slug})})|merge([]) %}
 {% set post_tags = post_terms|default([])|filter(term=>term.type == 'tag')|map(term=>{name:term.name,slug:term.slug,url:path('blog_tag',{slug:term.slug})})|merge([]) %}
 {% set featured %}{% include "@blog/public/_featured_image.html.twig" with {featured_image: post.featuredImage} %}{% endset %}
-{% set document_content %}<div class="page-content rich-document">{{ rich.node(reading_view.document, {mediaPreview: theme.preview or force_public_layout|default(false), pageNumber: feed_page|default(1), paginationUrl: path('blog_post', {slug: post.slug})}) }}</div>{% endset %}
+{% set document_content %}<div class="page-content rich-document" data-reading-article="{{ 'Reading progress'|trans({}, 'site_blog', site_locale) }}">{{ rich.node(reading_view.document, {mediaPreview: theme.preview or force_public_layout|default(false), pageNumber: feed_page|default(1), paginationUrl: path('blog_post', {slug: post.slug})}) }}</div>{% endset %}
 {% set toc %}{{ reading_ui.toc(reading_view.outline) }}{% endset %}
 {% set series_navigation %}{{ reading_ui.series(reading_view.series) }}{% endset %}
-{% set content %}{{ toc }}{{ document_content }}{{ series_navigation }}{% endset %}
+{% set content %}
+    {{ toc }}{{ document_content }}{{ series_navigation }}
+    {% if more_posts|default([]) and not reading_view.series %}
+        <nav class="post-related" aria-label="{{ 'More posts'|trans({}, 'site_blog', site_locale) }}">
+            <h2>{{ 'More posts'|trans({}, 'site_blog', site_locale) }}</h2>
+            {% for item in more_posts %}
+                <a href="{{ path('blog_post', {slug: item.slug}) }}">{{ item.title }} <span aria-hidden="true">→</span></a>
+            {% endfor %}
+        </nav>
+    {% endif %}
+{% endset %}
 {% set discussion %}{{ discussion_html|raw }}{% endset %}
 {% set body %}{{ article.body(featured, content, topics) }}{% endset %}
 {% set fallback %}<article class="reading blog-reading">{{ back_link }}{{ heading }}{{ body }}{{ discussion }}</article>{% endset %}
-{{ theme_render('post', {mediaPreview:force_public_layout|default(false),post:{title:post.title,url:path('blog_post',{slug:post.slug}),excerpt:post.excerpt,summary:post.summary,showTitle:post.showTitle,showDate:post.showDate,publishedAt:post.publishedAt|date('c'),publishedDate:post.publishedAt|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'},urls:{home:path('cms89_home'),blog:path('blog_index')}}, {backLink:back_link,header:heading,topics:topics,categories:categories,tags:tags,body:body,featuredImage:featured,content:content,document:document_content,tableOfContents:toc,seriesNavigation:series_navigation,comments:discussion}, fallback) }}
+{{ theme_render('post', {mediaPreview:force_public_layout|default(false),post:{title:post.title,url:path('blog_post',{slug:post.slug}),excerpt:post.excerpt,summary:post.summary,readingMinutes:reading_view.readingMinutes,showTitle:post.showTitle,showDate:post.showDate,publishedAt:post.publishedAt|date('c'),publishedDate:post.publishedAt|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'},urls:{home:path('cms89_home'),blog:path('blog_index')}}, {backLink:back_link,header:heading,topics:topics,categories:categories,tags:tags,body:body,featuredImage:featured,content:content,document:document_content,tableOfContents:toc,seriesNavigation:series_navigation,comments:discussion}, fallback) }}
 {% endblock %}

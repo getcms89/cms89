@@ -16,6 +16,13 @@ ties. Ten results appear on each page. The result window is capped at 1,000 page
 larger result sets invite a more specific query or content filter. Providers
 select only scalar public metadata and a short excerpt, not document JSON.
 
+Results use a published page description or post excerpt for title matches and
+when the summary contains the query. Otherwise the snippet follows the matching
+paragraph, omitting unrelated blocks such as neighbouring image descriptions.
+Published plain text includes alternative text, so a direct match inside that
+text remains searchable. Excerpts are capped at 240 characters. The template
+highlights literal matches in titles and excerpts while escaping every segment.
+
 ## Additional searchable modules
 
 Implement Contracts/SearchProvider and tag the service app.search_provider.

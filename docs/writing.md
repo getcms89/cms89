@@ -17,6 +17,17 @@
 - Browser-local recovery and JSON download when a save fails.
 - Authenticated, server-rendered desktop/mobile preview using the public theme.
 
+For comparison tables, open **Column actions** above any column. Under
+**First column for readers**, leave **Automatic** selected or choose **Pin
+when possible** to keep dates or names visible when readers scroll sideways.
+Use **Scroll with the table** when the first column contains ordinary data.
+Very wide cells and merged cells can prevent pinning on small screens.
+
+For charts and other detailed images, **Image details** lets you choose
+**Open a larger view** or **Keep the image in place**. The choice applies
+only to that image block. Other uses of the same file and gallery settings
+stay unchanged.
+
 Saving changes **only the draft**. Publish/Update live page copies the draft's
 title, URL, display preferences, and structured document into the public snapshot. The previous URL and
 published content remain live while you edit, including after changing the draft

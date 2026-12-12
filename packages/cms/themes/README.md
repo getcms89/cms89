@@ -182,7 +182,7 @@ published snapshots. Authorized editor previews render the editor's draft.
 | --- | --- | --- |
 | layout | site identity (see below) | brand, navigation, account, header, content, footer, contactLinks, accountLink |
 | page | page title/slug/display flags/date/homepage flag; urls.home | backLink, header, content |
-| post | post title/url/excerpt/summary/display flags/date/categories/tags; urls.home/blog | backLink, header, featuredImage, content, body, categories, tags, topics, comments |
+| post | post title/url/excerpt/summary/display flags/date/categories/tags/readingMinutes; urls.home/blog | backLink, header, featuredImage, content, body, categories, tags, topics, comments |
 | archive | archive title/kind/page/display flags; urls.home/blog | backLink, header, content |
 | post-card | post title/url/excerpt/date/showDate/image/categories/tags/nullable readingMinutes; feed settings and position | image, date, title, excerpt, readMore, content |
 

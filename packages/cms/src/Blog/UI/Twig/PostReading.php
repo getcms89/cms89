@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Blog\UI\Twig;
 
+use Cms89\Cms\Blog\Application\PostViews;
 use Cms89\Cms\Blog\Application\SeriesQueries;
+use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\String\Slugger\SluggerInterface;
 use Twig\Attribute\AsTwigFunction;
@@ -15,12 +17,14 @@ final readonly class PostReading
         private SeriesQueries $series,
         private SluggerInterface $slugger,
         private UrlGeneratorInterface $urls,
+        private DocumentFormat $documents,
     ) {
     }
 
     #[AsTwigFunction('post_reading')]
-    public function present(array $document, array $options = [], ?string $postId = null): array
+    public function present(array $document, array $options = [], ?string $postId = null, ?string $plainText = null): array
     {
+        $minutes = PostViews::readingMinutes($plainText ?? $this->documents->plainText($document));
         $outline = [];
         $used = [];
         $text = function (array $node) use (&$text): string {
@@ -71,6 +75,11 @@ final readonly class PostReading
             }
         }
 
-        return ['document' => $document, 'outline' => ($options['showToc'] ?? false) && count($outline) > 1 ? $outline : [], 'series' => $series];
+        return [
+            'document' => $document,
+            'outline' => ($options['showToc'] ?? false) && count($outline) > 1 ? $outline : [],
+            'series' => $series,
+            'readingMinutes' => $minutes,
+        ];
     }
 }

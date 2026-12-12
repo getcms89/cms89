@@ -29,9 +29,10 @@ final class PostViews
             || null === $post->getPublishedDocument() || null === $post->getPublishedAt()) {
             throw new PostMissing();
         }
+        $plainText = $post->getPublishedText() ?? '';
         $excerpt = $post->getPublishedExcerpt() ?? '';
         if ('' === $excerpt) {
-            $text = trim(preg_replace('/\s+/u', ' ', $post->getPublishedText() ?? '') ?? '');
+            $text = trim(preg_replace('/\s+/u', ' ', $plainText) ?? '');
             $excerpt = mb_strlen($text) > 220 ? mb_substr($text, 0, 219).'…' : $text;
         }
 
@@ -40,7 +41,14 @@ final class PostViews
             $post->getPublishedDocument(), $excerpt, $post->getPublishedAt(),
             $post->isPublishedShowTitle(), $post->isPublishedShowDate(), $post->getPublishedFeaturedImage(),
             $post->getPublishedTaxonomyIds(), $post->getPublishedSeo(), $post->getPublishedReading(),
-            $post->getPublishedExcerpt() ?? '',
+            $post->getPublishedExcerpt() ?? '', $plainText,
         );
+    }
+
+    public static function readingMinutes(string $text): int
+    {
+        $words = preg_match_all("/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/u", $text) ?: 0;
+
+        return max(1, (int) ceil($words / 200));
     }
 }

@@ -15,6 +15,7 @@ use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
+use Cms89\Cms\Identity\Contracts\VisitorRegistration;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Cms89\Cms\Themes\Application\ThemeManager;
@@ -69,7 +70,7 @@ final class AfterHoursThemeTest extends WebTestCase
         self::assertSelectorTextContains('.after-home h1', 'BEHIND');
         self::assertSelectorCount(2, '.after-home h1 br');
         self::assertSelectorExists('.after-home .composer-section[data-tone="accent"] .composer-columns[data-layout="two"]');
-        self::assertSelectorExists('.after-home .composer-column img[alt="An electronic workbench"]');
+        self::assertSelectorExists('.after-home .composer-column img[alt="An electronic workbench"][fetchpriority="high"]:not([loading="lazy"])');
         self::assertSelectorExists('.after-home a[href="/blog/building-a-useful-cms"].composer-link-card');
         self::assertSelectorTextContains('.after-entry h2', 'Building a useful CMS');
         self::assertSelectorTextContains('.after-entry-meta a[href="/blog/category/development"]', 'Development');
@@ -390,6 +391,68 @@ final class AfterHoursThemeTest extends WebTestCase
         }
     }
 
+    public function testArticleReadingToolsUsePublishedLinksAndRespectClosedRegistration(): void
+    {
+        $configuration = self::getContainer()->get(SiteConfiguration::class);
+        $configuration->saveIdentity($configuration->get()->version, [
+            'name' => 'Field Notes', 'tagline' => '', 'contactEmail' => 'hello@example.test', 'socialLinks' => [],
+        ]);
+        $posts = self::getContainer()->get(PostEditor::class);
+        $posts->save($this->post->id, $this->post->version, 'Private revision', 'private-revision', $this->document('Draft.'));
+        $posts->save(bin2hex(random_bytes(16)), 0, 'Private post', 'private-post', $this->document('Draft.'));
+        $image = $this->image();
+        $document = $this->document('A chart with supporting figures.');
+        $document['content'][] = ['type' => 'image', 'attrs' => $image];
+        $document['content'][] = ['type' => 'image', 'attrs' => [...$image, 'zoom' => false]];
+        $other = $posts->save(bin2hex(random_bytes(16)), 0, 'Another subject', 'another-subject', $this->document('Other topic.'));
+        $posts->publish($other->id, $other->version);
+        $saved = $posts->save(bin2hex(random_bytes(16)), 0, 'Numbers', 'numbers', $document, taxonomyIds: $this->post->taxonomyIds, seo: ['title' => 'Numbers · Field Notes']);
+        $posts->publish($saved->id, $saved->version);
+
+        $this->browser->request('GET', '/blog/numbers');
+        self::assertResponseIsSuccessful();
+        self::assertPageTitleSame('Numbers · Field Notes');
+        self::assertSelectorExists('.after-post[data-measure="comfortable"] [data-reading-article]');
+        self::assertSelectorCount(1, 'a[data-image-zoom]');
+        self::assertSelectorCount(2, '.post-related a');
+        self::assertSelectorTextContains('.post-related a:first-of-type', 'Building a useful CMS');
+        self::assertSelectorTextContains('.post-related a[href="/blog/building-a-useful-cms"]', 'Building a useful CMS');
+        self::assertSelectorExists('.comment-signin a[href^="mailto:hello@example.test"]');
+        self::assertSelectorNotExists('.comment-signin a[href*="register"]');
+
+        self::getContainer()->get(VisitorRegistration::class)->choose(true, 0);
+        $this->browser->request('GET', '/blog/numbers');
+        self::assertSelectorExists('.comment-signin a[href="/register?_target_path=/blog/numbers%23comments"]');
+        self::assertSelectorNotExists('.comment-signin a[href^="mailto:"]');
+        $this->browser->clickLink('Create an account');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[name="registration[returnPath]"][value="/blog/numbers#comments"]');
+    }
+
+    public function testReadingTimeMatchesThePreviewWithoutADateOrCategory(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $document = $this->document(str_repeat('Reading ', 401));
+        $saved = $posts->save(bin2hex(random_bytes(16)), 0, 'Notes', 'notes', $document, showDate: false);
+        $published = $posts->publish($saved->id, $saved->version);
+        $posts->save($saved->id, $published->version, 'Notes', 'notes', $this->document('A shorter draft.'), showDate: false);
+
+        $crawler = $this->browser->request('GET', '/admin/editor/posts/'.$saved->id);
+        $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
+        $this->browser->jsonRequest('POST', '/admin/editor/posts/preview', [
+            'title' => 'Notes', 'document' => $document, 'showTitle' => true, 'showDate' => false,
+        ], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.after-post-time', '3 min read');
+        self::assertSelectorNotExists('.after-post-meta time, .after-post-category');
+
+        $this->browser->request('GET', '/blog/notes');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.after-post-time', '3 min read');
+        self::assertSelectorNotExists('.after-post-meta time, .after-post-category');
+    }
+
     public function testPostDisplayChoicesAndTopicsDoNotRemoveTheCoreDiscussionForm(): void
     {
         $this->login();
@@ -397,6 +460,7 @@ final class AfterHoursThemeTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.after-post h1', 'Building a useful CMS');
         self::assertSelectorExists('.after-post-heading time[datetime]');
+        self::assertSelectorTextContains('.after-post-time', '2 min read');
         $published = self::getContainer()->get(PostQueries::class)->publishedBySlug('building-a-useful-cms');
         self::assertSelectorTextContains('.after-post-meta time', $published->publishedAt->format('F j, Y'));
         self::assertSelectorTextContains('.after-post-category[href="/blog/category/development"]', 'Development');

@@ -28,6 +28,6 @@
 {% set post_tags = post_terms|default([])|filter(term=>term.type == 'tag')|map(term=>{name:term.name,slug:term.slug,url:path('blog_tag',{slug:term.slug})})|merge([]) %}
 {% set body %}{% if is_post %}{{ article.body(featured, content, topics) }}{% else %}{{ featured }}{{ content }}{% endif %}{% endset %}
 {% set fallback %}<article class="reading{{ is_post ? ' blog-reading' : '' }}">{{ heading }}{{ body }}</article>{% endset %}
-{% set details = {title:preview_title,url:path('cms89_home'),slug:'',excerpt:excerpt|default(''),summary:excerpt|default(''),showTitle:show_title,showDate:show_date,isHomepage:(not is_post and is_homepage|default(false)),publishedAt:'now'|date('c'),publishedDate:'now'|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'} %}
+{% set details = {title:preview_title,url:path('cms89_home'),slug:'',excerpt:excerpt|default(''),summary:excerpt|default(''),readingMinutes:reading_view.readingMinutes|default(null),showTitle:show_title,showDate:show_date,isHomepage:(not is_post and is_homepage|default(false)),publishedAt:'now'|date('c'),publishedDate:'now'|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'} %}
 {{ theme_render(preview_type|default('page'), is_post ? {mediaPreview:true,post:details,urls:{home:path('cms89_home'),blog:path('blog_index')}} : {mediaPreview:true,page:details}, {backLink:'',header:heading,featuredImage:featured,topics:topics,categories:categories,tags:tags,body:body,comments:'',content:content}, fallback) }}
 {% endblock %}

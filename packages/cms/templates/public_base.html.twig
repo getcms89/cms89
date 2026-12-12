@@ -67,7 +67,10 @@
 {% set rendered_theme = theme_render('layout',{site:theme_site,mediaPreview:force_public_layout|default(false)},{brand:theme_brand,navigation:theme_navigation,account:theme_account,header:theme_header,content:theme_content,footer:theme_footer,contactLinks:theme_contact,accountLink:theme_account_link},theme_fallback) %}
 {{ rendered_theme }}
 {% if (public_menu|filter(item=>item.children is not empty)|length > 0 or 'data-navigation-toggle' in rendered_theme) and not (force_public_layout|default(false)) %}<script type="module" src="{{ asset('bundles/cms89cms/navigation.js') }}"></script>{% endif %}
-{% if not theme.preview and not (force_public_layout|default(false)) and ('data-gallery-lightbox="true"' in rendered_theme or 'data-gallery-layout="slideshow"' in rendered_theme) %}<script type="module" src="{{ asset('bundles/cms89cms/galleries.js') }}"></script>{% endif %}
+{% if not theme.preview and not (force_public_layout|default(false)) %}
+    {% if 'data-gallery-lightbox="true"' in rendered_theme or 'data-gallery-layout="slideshow"' in rendered_theme or 'data-image-zoom' in rendered_theme %}<script type="module" src="{{ asset('bundles/cms89cms/galleries.js') }}"></script>{% endif %}
+    {% if 'data-reading-article' in rendered_theme or 'data-table-tools' in rendered_theme %}<script type="module" src="{{ asset('bundles/cms89cms/reading.js') }}"></script>{% endif %}
+{% endif %}
 {% if 'data-feed-navigation' in rendered_theme and not theme.preview and not (force_public_layout|default(false)) %}<script type="module" src="{{ asset('bundles/cms89cms/feed-navigation.js') }}"></script>{% endif %}
 {% if theme.preview %}<script src="{{ asset('bundles/cms89cms/theme-preview.js') }}" defer></script>{% endif %}
 </body>

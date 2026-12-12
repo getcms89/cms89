@@ -14,6 +14,9 @@ interface BlogDiscovery
     /** @return list<DiscoveredPost> */
     public function recent(int $limit = 5): array;
 
+    /** @return list<DiscoveredPost> */
+    public function related(PublishedPost $post): array;
+
     /** @return list<PublishedCategory> */
     public function categories(): array;
 

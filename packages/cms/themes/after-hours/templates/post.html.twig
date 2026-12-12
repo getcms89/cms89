@@ -1,10 +1,11 @@
-<article class="after-post">
+<article class="after-post" data-measure="{{ settings.postMeasure|default('comfortable') }}">
     {{ slots.backLink }}
     {% if post.showTitle or post.showDate %}<header class="after-post-heading post-heading">
         {% set category = settings.showTopics ? post.categories|default([])|first : null %}
-        {% if post.showDate or category %}<div class="after-post-meta after-kicker post-kicker">
+        {% if post.showDate or category or post.readingMinutes|default(null) %}<div class="after-post-meta after-kicker post-kicker">
             {% if category %}<a class="after-post-category post-category" href="{{ category.url }}">{{ category.name }}</a>{% endif %}
             {% if post.showDate %}<time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{% endif %}
+            {% if post.readingMinutes|default(null) %}<span class="after-post-time">{{ '%minutes% min read'|trans({'%minutes%': post.readingMinutes}) }}</span>{% endif %}
         </div>{% endif %}
         {% if post.showTitle %}<h1>{{ post.title }}</h1>{% endif %}
         {% if post.showTitle and post.summary|default('')|trim %}<p class="after-post-deck post-deck">{{ post.summary }}</p>{% endif %}

@@ -15,6 +15,8 @@
         slideshow: 'Image slideshow',
         previousSlide: 'Previous slide',
         nextSlide: 'Next slide',
+        actual: 'Actual size',
+        fit: 'Fit image',
     };
     function labelsOf(gallery) {
         try {
@@ -50,6 +52,9 @@
             alt: img.alt || '',
             caption: item.querySelector('figcaption')?.textContent || '',
             link,
+            rotation: Number(item.dataset.rotation || 0),
+            flipX: item.dataset.flipX === 'true',
+            flipY: item.dataset.flipY === 'true',
         };
     }
     function createLightbox(labels) {
@@ -70,9 +75,36 @@
         controls.className = 'gallery-controls';
         const previous = button(labels.previous, labels.previousImage, () => showLightbox(active.index - 1));
         const next = button(labels.next, labels.nextImage, () => showLightbox(active.index + 1));
-        header.append(title, close);
+        const viewport = document.createElement('div');
+        viewport.className = 'gallery-lightbox-viewport';
+        viewport.setAttribute('role', 'region');
+        viewport.setAttribute('aria-label', labels.viewer);
+        const frame = document.createElement('div');
+        frame.className = 'gallery-lightbox-frame';
+        frame.append(image);
+        viewport.append(frame);
+        // A quarter turn swaps the painted dimensions, but not the image's layout box.
+        image.addEventListener('load', () => {
+            frame.style.setProperty('--rotated-width', image.naturalHeight + 'px');
+            frame.style.setProperty('--rotated-height', image.naturalWidth + 'px');
+        });
+        const zoom = button(labels.actual, labels.actual, () => {
+            const enlarged = viewport.classList.toggle('is-enlarged');
+            zoom.textContent = enlarged ? labels.fit : labels.actual;
+            zoom.setAttribute('aria-label', zoom.textContent);
+            viewport.tabIndex = enlarged ? 0 : -1;
+            if (enlarged) {
+                viewport.focus({ preventScroll: true });
+                viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+                viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+            } else {
+                zoom.focus({ preventScroll: true });
+            }
+        });
+        image.addEventListener('click', () => zoom.click());
+        header.append(title, zoom, close);
         controls.append(previous, next);
-        dialog.append(header, image, caption, controls);
+        dialog.append(header, viewport, caption, controls);
         dialog.addEventListener('click', (event) => {
             if (event.target === dialog) dialog.close();
         });
@@ -82,7 +114,8 @@
                 dialog.close();
                 return;
             }
-            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.altKey || event.ctrlKey || event.metaKey || !active || active.images.length < 2) return;
+            if (viewport.classList.contains('is-enlarged')) return;
             if (event.key === 'ArrowLeft') {
                 event.preventDefault();
                 showLightbox(active.index - 1);
@@ -108,17 +141,25 @@
             if (trigger?.isConnected) trigger.focus();
         });
         document.body.append(dialog);
-        return { dialog, title, close, image, caption, previous, next, labels };
+        return { dialog, title, close, image, frame, caption, previous, next, controls, viewport, zoom, labels };
     }
     function showLightbox(index) {
         if (!active || !lightbox) return;
         active.index = (index + active.images.length) % active.images.length;
         const data = active.images[active.index];
+        lightbox.viewport.classList.remove('is-enlarged');
+        lightbox.viewport.tabIndex = -1;
+        lightbox.zoom.textContent = lightbox.labels.actual;
+        lightbox.zoom.setAttribute('aria-label', lightbox.labels.actual);
+        lightbox.image.style.transform = `scaleX(${data.flipX ? -1 : 1}) scaleY(${data.flipY ? -1 : 1}) rotate(${data.rotation}deg)`;
+        lightbox.frame.classList.toggle('is-sideways', data.rotation % 180 !== 0);
         lightbox.image.src = data.source;
         lightbox.image.alt = data.alt;
         lightbox.caption.textContent = data.caption;
         lightbox.caption.hidden = !data.caption;
-        lightbox.title.textContent = position(lightbox.labels, active.index + 1, active.images.length);
+        lightbox.title.textContent =
+            active.images.length > 1 ? position(lightbox.labels, active.index + 1, active.images.length) : '';
+        lightbox.controls.hidden = active.images.length < 2;
         lightbox.previous.disabled = active.images.length < 2;
         lightbox.next.disabled = active.images.length < 2;
     }
@@ -131,26 +172,31 @@
         document.documentElement.style.overflow = 'hidden';
         lightbox.close.focus();
     }
+    function bindLightbox(images, labels) {
+        if (!images.every(Boolean)) return;
+        images.forEach(({ link }, index) => {
+            link.addEventListener('click', (event) => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                openLightbox(images, index, link, labels);
+            });
+        });
+    }
+    const canOpenDialog =
+        typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function';
+    if (canOpenDialog) {
+        for (const link of document.querySelectorAll('a[data-image-zoom]')) {
+            bindLightbox([imageData(link.closest('.content-image'))], labelsOf(link));
+        }
+    }
     for (const gallery of document.querySelectorAll('.content-gallery')) {
         if (gallery.dataset.galleryEnhanced) continue;
         gallery.dataset.galleryEnhanced = 'true';
         const items = Array.from(gallery.querySelectorAll('.gallery-items>.gallery-item'));
         if (!items.length) continue;
-        const images = items.map(imageData);
         const labels = labelsOf(gallery);
-        if (
-            gallery.dataset.galleryLightbox !== 'false' &&
-            typeof HTMLDialogElement !== 'undefined' &&
-            typeof HTMLDialogElement.prototype.showModal === 'function' &&
-            images.every(Boolean)
-        ) {
-            images.forEach((data, index) =>
-                data.link.addEventListener('click', (event) => {
-                    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    openLightbox(images, index, data.link, labels);
-                }),
-            );
+        if (canOpenDialog && gallery.dataset.galleryLightbox !== 'false') {
+            bindLightbox(items.map(imageData), labels);
         }
         if (gallery.dataset.galleryLayout !== 'slideshow' || items.length < 2) continue;
         gallery.classList.add('is-gallery-slideshow');

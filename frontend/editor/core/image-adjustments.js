@@ -44,6 +44,7 @@ export function imagePresentation(attrs, isImageSource = safeImageSource) {
     if (adjusted.rotation) figureAttrs['data-rotation'] = String(adjusted.rotation);
     if (adjusted.flipX) figureAttrs['data-flip-x'] = 'true';
     if (adjusted.flipY) figureAttrs['data-flip-y'] = 'true';
+    if (attrs.zoom === false) figureAttrs['data-zoom'] = 'false';
     if (adjusted.imageAlign !== 'center') figureAttrs['data-image-align'] = adjusted.imageAlign;
     const frameAttrs = { class: 'image-frame' };
     if (adjusted.naturalWidth !== null) {

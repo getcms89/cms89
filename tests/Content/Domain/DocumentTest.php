@@ -11,6 +11,31 @@ use PHPUnit\Framework\TestCase;
 
 final class DocumentTest extends TestCase
 {
+    public function testFirstColumnAndImagePreferencesSurviveSavingWithoutChangingLegacyDocuments(): void
+    {
+        $image = ['src' => '/media/images/'.str_repeat('a', 64).'.png'];
+        $row = ['type' => 'tableRow', 'content' => [['type' => 'tableCell', 'content' => [['type' => 'paragraph']]]]];
+        $data = ['type' => 'doc', 'version' => 1, 'content' => [
+            ['type' => 'table', 'content' => [$row]],
+            ['type' => 'table', 'attrs' => ['pinFirstColumn' => null], 'content' => [$row]],
+            ['type' => 'table', 'attrs' => ['pinFirstColumn' => false], 'content' => [$row]],
+            ['type' => 'table', 'attrs' => ['pinFirstColumn' => true], 'content' => [$row]],
+            ['type' => 'image', 'attrs' => $image],
+            ['type' => 'image', 'attrs' => $image + ['zoom' => true]],
+            ['type' => 'image', 'attrs' => $image + ['zoom' => false]],
+        ]];
+        $saved = Document::fromArray($data)->toArray();
+        $nodes = $saved['content'];
+        self::assertArrayNotHasKey('attrs', $nodes[0]);
+        self::assertSame($nodes[0], $nodes[1]);
+        self::assertFalse($nodes[2]['attrs']['pinFirstColumn']);
+        self::assertTrue($nodes[3]['attrs']['pinFirstColumn']);
+        self::assertArrayNotHasKey('zoom', $nodes[4]['attrs']);
+        self::assertSame($nodes[4], $nodes[5]);
+        self::assertFalse($nodes[6]['attrs']['zoom']);
+        self::assertSame($saved, Document::fromArray($saved)->toArray());
+    }
+
     public function testSpanningTableCellsAreNormalizedAndPreserved(): void
     {
         $cell = static fn (string $text, array $attrs = []): array => [
@@ -100,6 +125,14 @@ final class DocumentTest extends TestCase
 
     public static function unsupportedDocuments(): iterable
     {
+        yield 'pin mode must be a boolean or null' => [
+            ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'table', 'attrs' => ['pinFirstColumn' => 'false']]]],
+            'Choose whether to pin the first table column.',
+        ];
+        yield 'image zoom must be a boolean' => [
+            ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'image', 'attrs' => ['src' => '/media/images/'.str_repeat('b', 64).'.png', 'zoom' => 1]]]],
+            'Choose whether readers can enlarge the image.',
+        ];
         yield 'unsupported format version' => [['version' => 2, 'type' => 'doc'], 'Unsupported document format.'];
         yield 'unsafe block' => [
             ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'script']]],

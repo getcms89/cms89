@@ -34,7 +34,29 @@ final readonly class DocumentBlocks
             throw new NotFoundHttpException();
         }
 
+        // A page may start with a two-column cover. Posts already prioritise their featured image.
+        if (isset($context['pageSlug'], $document['content'][0])) {
+            $context['leadImage'] = self::leadImage($document['content'][0]);
+        }
+
         return [...$context, 'hasPagination' => $hasPagination];
+    }
+
+    /** @param array<string, mixed> $node */
+    private static function leadImage(array $node): ?string
+    {
+        if ('image' === $node['type']) {
+            return $node['attrs']['src'];
+        }
+        if (in_array($node['type'], ['section', 'columns', 'column'], true)) {
+            foreach ($node['content'] as $child) {
+                if (null !== $src = self::leadImage($child)) {
+                    return $src;
+                }
+            }
+        }
+
+        return null;
     }
 
     #[AsTwigFunction('composer_embed')]

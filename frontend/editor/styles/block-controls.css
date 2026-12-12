@@ -130,6 +130,9 @@
 :where(.rich-text-editor) .table-context-menu {
     width: 210px;
 }
+:where(.rich-text-editor) .table-context-menu [aria-checked='true']::after {
+    content: '✓';
+}
 :where(.rich-text-editor) .block-context-menu button,
 :where(.rich-text-editor) .table-context-menu button {
     display: flex;

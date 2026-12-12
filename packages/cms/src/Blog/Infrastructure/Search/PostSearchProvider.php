@@ -42,28 +42,29 @@ final readonly class PostSearchProvider implements SearchProvider
         }
         $fold = $this->foldFunction();
         $phrase = LikePattern::contains(SearchText::fold($query));
-        $title = "$fold(COALESCE(published_title, ''))";
+        $titleMatch = "$fold(COALESCE(published_title, '')) LIKE :phrase ESCAPE '!'";
         $body = "COALESCE(published_text, '')";
         $where = "status = 'published' AND published_title IS NOT NULL AND published_slug IS NOT NULL AND published_at IS NOT NULL
-            AND ($title LIKE :phrase ESCAPE '!' OR $fold(COALESCE(published_excerpt, '')) LIKE :phrase ESCAPE '!' OR $fold($body) LIKE :phrase ESCAPE '!')";
+            AND ($titleMatch OR $fold(COALESCE(published_excerpt, '')) LIKE :phrase ESCAPE '!' OR $fold($body) LIKE :phrase ESCAPE '!')";
         $total = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM blog_posts WHERE '.$where, ['phrase' => $phrase]);
         $platform = $this->connection->getDatabasePlatform();
         // SQLite folds in PHP, which can change lengths, so it locates the match in the raw text.
         $position = 'LOWER' === $fold
             ? $platform->getLocateExpression('LOWER('.$body.')', ':needle')
             : 'cms89_search_locate('.$body.', :needle)';
-        $snippet = $platform->getSubstringExpression($body, '(CASE WHEN '.$position.' > 70 THEN '.$position.' - 70 ELSE 1 END)', '360');
-        $summary = $platform->getSubstringExpression("CASE WHEN TRIM(COALESCE(published_excerpt, '')) <> '' THEN published_excerpt ELSE $snippet END", '1', '360');
+        $context = SearchText::CONTEXT + 1;
+        $snippet = $platform->getSubstringExpression($body, "(CASE WHEN $position > $context THEN $position - $context ELSE 1 END)", '360');
         $sql = $platform->modifyLimitQuery(
-            "SELECT id, published_title, published_slug, published_at, published_show_date, $summary AS summary,
-                CASE WHEN $title LIKE :phrase ESCAPE '!' THEN 1 ELSE 0 END AS score
+            "SELECT id, published_title, published_slug, published_at, published_show_date, published_excerpt,
+                CASE WHEN TRIM(published_excerpt) <> '' AND $titleMatch THEN '' ELSE $snippet END AS snippet,
+                CASE WHEN $titleMatch THEN 1 ELSE 0 END AS score
              FROM blog_posts WHERE $where ORDER BY score DESC, published_at DESC, id DESC",
             $limit,
         );
         $items = array_map(fn (array $row): SearchItem => new SearchItem(
             (string) $row['id'], 'post', (string) $row['published_title'],
             $this->urls->generate('blog_post', ['slug' => $row['published_slug']]),
-            SearchText::excerpt((string) $row['summary']), (string) $row['published_at'],
+            SearchText::excerpt((string) $row['snippet'], $query, (string) $row['published_excerpt'], (bool) $row['score']), (string) $row['published_at'],
             (bool) $row['published_show_date'], (int) $row['score'],
         ), $this->connection->fetchAllAssociative($sql, ['phrase' => $phrase, 'needle' => SearchText::fold($query)]));
 

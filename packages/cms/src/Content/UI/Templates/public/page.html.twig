@@ -4,7 +4,7 @@
 {% import '@cms/_seo.html.twig' as search %}
 {% set breadcrumb_label = embedded_title ?? page.title %}
 {% set site_locale = site_language() %}
-{% block title %}{{ embedded_title ?? (page.seo.title|default('') ?: page.title) }}{{ page_number|default(1) > 1 ? ' · ' ~ 'Page %page%'|trans({'%page%': page_number}, 'site_blog', site_locale) : '' }} · {{ site_identity().name }}{% endblock %}
+{% block title %}{{ search.title(embedded_title ?? (page.seo.title|default('') ?: page.title), page_number|default(1)) }}{% endblock %}
 {% block page_meta %}
     {% if embedded_title is defined %}
         {{ search.meta({noIndex: page.seo.noIndex|default(false)}, embedded_title, '', embedded_canonical) }}

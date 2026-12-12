@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "after-hours",
   "name": "After Hours",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "A dark personal journal with a photographic introduction, clean image grids and an optional oversized editorial cover. Everyday sections become friendly components: pill labels, cards, a timeline, skill tiles, a round portrait and a call-to-action band. Sans-serif type, soft corners and cobalt details; no widget sidebars.",
   "author": "CMS89",
   "templates": {
@@ -27,6 +27,7 @@
     "radius": "square",
     "wordmark": "",
     "showTopics": true,
+    "postMeasure": "comfortable",
     "coverStyle": "photo"
   },
   "settings": {
@@ -46,6 +47,16 @@
       "type": "boolean",
       "label": "Show post categories and tags",
       "group": "Posts"
+    },
+    "postMeasure": {
+      "type": "select",
+      "label": "Article text width",
+      "group": "Posts",
+      "help": "Photos, charts and tables keep the full cover width.",
+      "options": {
+        "comfortable": "Comfortable (740 px)",
+        "wide": "Wide (1120 px)"
+      }
     },
     "coverStyle": {
       "type": "select",

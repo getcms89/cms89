@@ -1,4 +1,7 @@
 {% extends '@cms/public_base.html.twig' %}
+{% macro highlighted(text, query) -%}
+    {% for part in text|search_parts(query) %}{% if part.matched %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}
+{%- endmacro %}
 {% set sidebar_content_kind = 'archive' %}
 {% set search_locale = site_language() %}
 {% set search_label = 'Search the site'|trans({}, 'site_search', search_locale) %}
@@ -29,8 +32,8 @@
             {% for item in archive.items %}
             <li class="site-search-result" data-search-type="{{ item.type }}">
                 <div class="site-search-result-meta"><span>{{ search_types[item.type]|trans({}, 'site_search', search_locale) }}</span>{% if item.showDate %}<time datetime="{{ item.publishedAt|date('c') }}">{{ item.publishedAt|site_date }}</time>{% endif %}</div>
-                <h2><a href="{{ item.url }}">{{ item.title }}</a></h2>
-                {% if item.excerpt %}<p>{{ item.excerpt }}</p>{% endif %}
+                <h2><a href="{{ item.url }}">{{ _self.highlighted(item.title, archive.query) }}</a></h2>
+                {% if item.excerpt %}<p>{{ _self.highlighted(item.excerpt, archive.query) }}</p>{% endif %}
             </li>
             {% endfor %}
         </ol>

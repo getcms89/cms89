@@ -64,10 +64,7 @@ body.theme-after-hours { color:var(--ink); background:var(--paper); font:16px/1.
 /* Breadcrumbs already lead back; a second "Home" link under them only repeats it. */
 .after-main:has(>.public-breadcrumbs) .back-link { display:none; }
 .after-main>.public-breadcrumbs { padding-block:0 18px; font-size:14px; }
-/* Posts read as wide as their cover image; the trail lines up with that column instead of the page edge. */
-.after-main:has(>.after-post) { --after-reading:var(--after-post-width); }
 .after-main .rich-document>:last-child { margin-bottom:0; }
-.after-main:has(>.after-post)>.public-breadcrumbs { --breadcrumb-width:min(100%,var(--after-reading)); }
 .after-main .page-content { color:var(--ink); font:17px/1.75 var(--after-sans); padding:0; white-space:normal; }
 .after-main :is(.article-header,.blog-heading) { margin:0 0 28px; padding:0; border:0; }
 .after-main :is(.article-header h1,.blog-heading h1) { color:var(--ink); font:700 clamp(36px,5vw,58px)/1.1 var(--after-sans); letter-spacing:-.035em; margin:0; }
@@ -82,6 +79,9 @@ body.theme-after-hours { color:var(--ink); background:var(--paper); font:16px/1.
 .after-shell .blog-feed .blog-posts { display:grid; gap:40px 28px; }
 .after-shell .blog-feed[data-layout=grid][data-columns="2"] .blog-posts { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .after-shell .blog-feed[data-layout=grid][data-columns="3"] .blog-posts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@container(min-width:901px) {
+    .after-shell .blog-feed[data-layout=grid][data-columns="3"] .blog-posts:has(>:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .after-shell .blog-feed .after-entry { display:flex; flex-direction:column; min-width:0; margin:0; padding:0; border:0; border-radius:0; background:none; overflow:visible; }
 .after-entry-image { min-width:0; width:100%; margin-bottom:18px; }
 .after-shell .after-entry-image .blog-card-image { display:block; width:100%; height:auto; min-height:0; aspect-ratio:16/10; max-height:320px; margin:0; border-radius:var(--after-radius); overflow:hidden; background:var(--after-surface); }
@@ -136,15 +136,27 @@ body.theme-after-hours { color:var(--ink); background:var(--paper); font:16px/1.
 /* Journal and article pages share the same calm type scale and reading alignment. */
 .after-post { padding-top:0; }
 .after-post>.back-link { display:flex; max-width:var(--after-reading); margin-inline:auto; }
-.after-post-heading { max-width:var(--after-reading); margin:12px auto 32px; }
+.after-post-heading { max-width:var(--after-post-width); margin:12px auto 32px; }
 .after-post-heading h1 { color:var(--ink); font:700 clamp(36px,4.5vw,54px)/1.12 var(--after-sans); letter-spacing:-.035em; margin:0; text-wrap:balance; }
 .after-kicker { color:var(--muted); font:15px/1.6 var(--after-sans); letter-spacing:0; margin:0 0 18px; }
 .after-post-deck { color:var(--muted); font:20px/1.6 var(--after-sans); max-width:60ch; margin:18px 0 0; }
 .after-post .blog-featured-image { max-width:var(--after-post-width); margin:0 auto 36px; border:0; border-radius:var(--after-radius-large); overflow:hidden; }
 .after-post .blog-featured-image img { display:block; width:100%; height:clamp(220px,30vw,420px); max-height:420px; object-fit:cover; }
 .after-post .blog-featured-image figcaption { color:var(--muted); font:14px/1.6 var(--after-sans); padding:10px 0; text-align:left; }
-.after-reading { max-width:var(--after-reading); margin-inline:auto; }
+.after-reading { max-width:var(--after-post-width); margin-inline:auto; }
+.after-post[data-measure=comfortable] .after-reading :is(.post-toc,.post-series,.post-related,.after-post-topics,.post-comments),
+.after-post[data-measure=comfortable] .post-main>.page-content>:is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,hr,.content-callout,.composer-link-card,.content-file,.composer-button) {
+    max-width:var(--after-reading);
+    margin-inline:auto;
+}
 .after-reading .post-main>.page-content { font-size:18px; line-height:1.75; }
+.after-reading .post-toc { background:var(--after-surface); border-radius:var(--after-radius); padding:0; }
+.after-reading .post-toc summary { padding:14px 20px; font-size:16px; }
+.after-reading .post-toc summary::marker { color:var(--after-link); }
+.after-reading .post-toc ol { margin:0; gap:0; padding:0 20px 14px; }
+.after-reading .post-toc a { display:block; padding:8px 0; border-top:1px solid var(--line); color:var(--after-link); text-decoration:none; }
+.after-reading .post-toc a:hover { text-decoration:underline; }
+.after-post-meta time+.after-post-time::before { content:"·"; margin-right:14px; }
 .after-reading .post-main>.page-content>:first-child { margin-top:0; }
 .after-reading .rich-document :where(h2) { font-size:clamp(26px,3vw,32px); }
 .after-post-meta { display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px; margin-bottom:16px; }
@@ -207,6 +219,9 @@ body.theme-after-hours { color:var(--ink); background:var(--paper); font:16px/1.
     .after-shell .after-account a:not(.button) { padding-inline:0; font-size:16px; }
     .after-shell .after-account a:not(.button):hover { background:transparent; }
     .after-main { padding-block:24px 32px; }
+    .after-main:has(>.after-post)>.public-breadcrumbs li:not(:nth-last-child(2)),
+    .after-main:has(>.after-post)>.public-breadcrumbs li:nth-last-child(2) svg { display:none; }
+    .after-main:has(>.after-post)>.public-breadcrumbs li:nth-last-child(2) a::before { content:"← "; }
     .after-main .page-content { font-size:17px; line-height:1.7; }
     .after-reading .post-main>.page-content { font-size:17px; }
     .after-post-heading h1 { font-size:clamp(32px,9vw,46px); }

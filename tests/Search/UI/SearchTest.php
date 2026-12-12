@@ -49,6 +49,7 @@ final class SearchTest extends WebTestCase
         self::assertSelectorExists('[data-search-type="page"] h2 a[href="/"]');
         self::assertSelectorExists('[data-search-type="post"] h2 a[href="/blog/needle-post"]');
         self::assertSelectorTextContains('[data-search-type="page"]', 'Needle page <script>');
+        self::assertSelectorCount(2, '.site-search-result h2 mark');
         self::assertSelectorNotExists('.site-search-result script');
         self::assertSelectorTextNotContains('main', 'PRIVATE');
         self::assertSelectorCount(1, '.site-search-result time');
@@ -66,6 +67,24 @@ final class SearchTest extends WebTestCase
         $this->browser->request('GET', '/search/results?q=%25');
         self::assertResponseIsSuccessful();
         self::assertSelectorCount(1, '.site-search-result');
+    }
+
+    public function testHighlightsEscapeLiteralMatchesAndKeepOriginalSpelling(): void
+    {
+        $pages = self::getContainer()->get(PageEditor::class);
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Straße <em>', 'street', $this->document('Straße and STRASSE <em> more 100%_!'));
+        $pages->publish($page->id, $page->version);
+        $this->browser->request('GET', '/search/results', ['q' => 'strasse']);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('.site-search-result h2 mark', 'Straße');
+        self::assertSelectorCount(2, '.site-search-result p mark');
+        self::assertSelectorTextSame('.site-search-result p', 'Straße and STRASSE <em> more 100%_!');
+        $this->browser->request('GET', '/search/results', ['q' => '<em>']);
+        self::assertSelectorTextSame('.site-search-result h2 mark', '<em>');
+        self::assertSelectorTextSame('.site-search-result p mark', '<em>');
+        self::assertSelectorNotExists('.site-search-result em');
+        $this->browser->request('GET', '/search/results', ['q' => '100%_!']);
+        self::assertSelectorTextSame('.site-search-result p mark', '100%_!');
     }
 
     public function testPublicPaginationKeepsTheQueryAndScopeWithNoDuplicateResults(): void

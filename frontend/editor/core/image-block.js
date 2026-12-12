@@ -18,6 +18,7 @@ export const ImageBlock = Node.create({
             src: { default: '' },
             alt: { default: '' },
             caption: { default: '' },
+            zoom: { default: true },
             size: { default: 'full' },
             width: { default: null },
             rotation: { default: 0 },
@@ -36,6 +37,7 @@ export const ImageBlock = Node.create({
                 src,
                 alt: element.querySelector('img')?.getAttribute('alt') || '',
                 caption: element.querySelector('figcaption')?.textContent || '',
+                zoom: element.dataset.zoom !== 'false',
                 size: element.dataset.size || 'full',
                 ...normalizeImageAdjustments({
                     width: element.dataset.width ? Number(element.dataset.width) : null,

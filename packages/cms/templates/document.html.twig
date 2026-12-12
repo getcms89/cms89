@@ -1,3 +1,7 @@
+{% macro viewerLabels(locale) %}
+    {{- {viewer: 'Image viewer', close: 'Close ×', closeLabel: 'Close image viewer', previous: '← Previous', previousImage: 'Previous image', next: 'Next →', nextImage: 'Next image', position: 'Image %index% of %total%', slideshow: 'Image slideshow', previousSlide: 'Previous slide', nextSlide: 'Next slide', actual: 'Actual size', fit: 'Fit image'}|map(label => label|trans({}, 'site_content', locale))|json_encode -}}
+{% endmacro %}
+
 {% macro marked(text, marks, index = 0) %}
     {%- if index >= marks|length -%}{{ text }}
     {%- else -%}
@@ -51,12 +55,21 @@
         {%- elseif context.mediaPreview|default(false) -%}<div class="composer-embed composer-embed-placeholder"><strong>{{ node.attrs.title }}</strong><p>Add an embed URL in the editor.</p></div>{%- endif -%}
     {%- elseif node.type == 'image' -%}
         {%- set dimensions = node.attrs.naturalWidth|default(null) and node.attrs.naturalHeight|default(null) -%}
-        <figure class="content-image" data-size="{{ node.attrs.size }}"{% if dimensions %} data-natural-width="{{ node.attrs.naturalWidth }}" data-natural-height="{{ node.attrs.naturalHeight }}"{% endif %}{% if node.attrs.width|default(null) %} data-width="{{ node.attrs.width }}" style="--image-width: {{ node.attrs.width }}%"{% endif %}{% if node.attrs.rotation|default(0) %} data-rotation="{{ node.attrs.rotation }}"{% endif %}{% if node.attrs.flipX|default(false) %} data-flip-x="true"{% endif %}{% if node.attrs.flipY|default(false) %} data-flip-y="true"{% endif %}{% if node.attrs.imageAlign|default('center') != 'center' %} data-image-align="{{ node.attrs.imageAlign }}"{% endif %}><div class="image-frame{{ dimensions ? ' has-dimensions' : '' }}"{% if dimensions %} style="--image-aspect: {{ node.attrs.naturalWidth }} / {{ node.attrs.naturalHeight }}; --image-ratio: {{ node.attrs.naturalWidth / node.attrs.naturalHeight }}"{% endif %}><img src="{{ path('content_image', {id: node.attrs.src|split('/')|last}) }}" alt="{{ node.attrs.alt }}" loading="lazy" decoding="async"></div>{% if node.attrs.caption %}<figcaption>{{ node.attrs.caption }}</figcaption>{% endif %}</figure>
+        {%- set source = path('content_image', {id: node.attrs.src|split('/')|last}) -%}
+        {%- set lead = context.leadImage|default(null) == node.attrs.src -%}
+        {%- set locale = site_language() -%}
+        {%- set zoom = (node.attrs.zoom ?? true) and not context.mediaPreview|default(false) -%}
+        <figure class="content-image"{% if not (node.attrs.zoom ?? true) %} data-zoom="false"{% endif %} data-size="{{ node.attrs.size }}"{% if dimensions %} data-natural-width="{{ node.attrs.naturalWidth }}" data-natural-height="{{ node.attrs.naturalHeight }}"{% endif %}{% if node.attrs.width|default(null) %} data-width="{{ node.attrs.width }}" style="--image-width: {{ node.attrs.width }}%"{% endif %}{% if node.attrs.rotation|default(0) %} data-rotation="{{ node.attrs.rotation }}"{% endif %}{% if node.attrs.flipX|default(false) %} data-flip-x="true"{% endif %}{% if node.attrs.flipY|default(false) %} data-flip-y="true"{% endif %}{% if node.attrs.imageAlign|default('center') != 'center' %} data-image-align="{{ node.attrs.imageAlign }}"{% endif %}><div class="image-frame{{ dimensions ? ' has-dimensions' : '' }}"{% if dimensions %} style="--image-aspect: {{ node.attrs.naturalWidth }} / {{ node.attrs.naturalHeight }}; --image-ratio: {{ node.attrs.naturalWidth / node.attrs.naturalHeight }}"{% endif %}>
+            {{- '' -}}<img src="{{ source }}" alt="{{ node.attrs.alt }}" {% if lead %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+            {% if zoom %}
+                <a class="image-zoom" href="{{ source }}" data-image-zoom aria-label="{{ node.attrs.alt ? 'Open %alt%'|trans({'%alt%':node.attrs.alt}, 'site_content', locale) : 'Enlarge image'|trans({}, 'site_content', locale) }}" data-gallery-labels="{{ _self.viewerLabels(locale) }}"></a>
+            {% endif %}
+        </div>{% if node.attrs.caption %}<figcaption>{{ node.attrs.caption }}</figcaption>{% endif %}</figure>
     {%- elseif node.type == 'gallery' -%}
         {%- set gallery = document_gallery(node.attrs) -%}
         {%- set gallery_locale = site_language() -%}
-        {%- set gallery_labels = {viewer: 'Image viewer', close: 'Close ×', closeLabel: 'Close image viewer', previous: '← Previous', previousImage: 'Previous image', next: 'Next →', nextImage: 'Next image', position: 'Image %index% of %total%', slideshow: 'Image slideshow', previousSlide: 'Previous slide', nextSlide: 'Next slide'}|map(label => label|trans({}, 'site_content', gallery_locale)) -%}
-        <figure class="content-gallery" data-type="gallery"{% if gallery.galleryId|default(null) %} data-gallery-id="{{ gallery.galleryId }}"{% endif %} data-gallery-layout="{{ gallery.layout }}" data-columns="{{ gallery.columns }}" data-gallery-lightbox="{{ gallery.lightbox ? 'true' : 'false' }}" data-gallery-labels="{{ gallery_labels|json_encode }}" aria-label="{{ 'Image gallery'|trans({}, 'site_content', gallery_locale) }}">
+        {%- set gallery_labels = _self.viewerLabels(gallery_locale) -%}
+        <figure class="content-gallery" data-type="gallery"{% if gallery.galleryId|default(null) %} data-gallery-id="{{ gallery.galleryId }}"{% endif %} data-gallery-layout="{{ gallery.layout }}" data-columns="{{ gallery.columns }}" data-gallery-lightbox="{{ gallery.lightbox ? 'true' : 'false' }}" data-gallery-labels="{{ gallery_labels }}" aria-label="{{ 'Image gallery'|trans({}, 'site_content', gallery_locale) }}">
             <div class="gallery-items">{% for image in gallery.images %}{% set id = image.src|split('/')|last %}<figure class="gallery-item" data-gallery-source="{{ image.src }}">{% if gallery.lightbox %}<a href="{{ path('content_image', {id:id}) }}" aria-label="{{ image.alt ? 'Open %alt%'|trans({'%alt%': image.alt}, 'site_content', gallery_locale) : 'Open image %index%'|trans({'%index%': loop.index}, 'site_content', gallery_locale) }}">{% endif %}<img src="{{ path('media_image_variant', {id:id,width:640}) }}" srcset="{{ path('media_image_variant', {id:id,width:320}) }} 320w, {{ path('media_image_variant', {id:id,width:640}) }} 640w, {{ path('media_image_variant', {id:id,width:1280}) }} 1280w" sizes="(max-width: 600px) 100vw, {{ (100 / gallery.columns)|round }}vw" alt="{{ image.alt }}" loading="lazy" decoding="async">{% if gallery.lightbox %}</a>{% endif %}{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endfor %}</div>
         </figure>
     {%- elseif node.type == 'file' -%}
@@ -81,7 +94,12 @@
             {%- set widths = widths|merge([width]) -%}{%- set total = total + (width > 0 ? width : 120) -%}
             {%- if width == 0 -%}{%- set fixed = false -%}{%- endif -%}
         {%- endfor -%}{%- endfor -%}
-        <div class="table-scroll" role="region" aria-label="{{ 'Content table'|trans({}, 'site_content', site_language()) }}" tabindex="0"><table style="{{ fixed ? 'width' : 'min-width' }}: {{ total }}px"><colgroup>{% for width in widths %}<col{% if width > 0 %} style="width: {{ width }}px"{% endif %}>{% endfor %}</colgroup><tbody>{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</tbody></table></div>
+        {% set locale = site_language() %}
+        <div class="table-scroll" role="region" aria-label="{{ 'Content table'|trans({}, 'site_content', locale) }}" tabindex="0"
+             data-table-tools="{{ 'More columns'|trans({}, 'site_content', locale) }}"
+             data-previous="{{ 'Scroll left'|trans({}, 'site_content', locale) }}" data-next="{{ 'Scroll right'|trans({}, 'site_content', locale) }}">
+            <table{% if (node.attrs.pinFirstColumn ?? null) is not null %} data-pin-first-column="{{ node.attrs.pinFirstColumn ? 'true' : 'false' }}"{% endif %} style="{{ fixed ? 'width' : 'min-width' }}: {{ total }}px"><colgroup>{% for width in widths %}<col{% if width > 0 %} style="width: {{ width }}px"{% endif %}>{% endfor %}</colgroup><tbody>{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</tbody></table>
+        </div>
     {%- elseif node.type == 'tableRow' -%}<tr>{% for child in node.content|default([]) %}{{ _self.node(child, context) }}{% endfor %}</tr>
     {%- elseif node.type in ['tableCell', 'tableHeader'] -%}{% set tag = node.type == 'tableHeader' ? 'th' : 'td' %}<{{ tag }} colspan="{{ node.attrs.colspan }}" rowspan="{{ node.attrs.rowspan }}">{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</{{ tag }}>
     {%- elseif node.type == 'blockquote' -%}<blockquote>{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</blockquote>

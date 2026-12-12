@@ -527,12 +527,20 @@ test('editing an image inside a column updates that placement through the real p
                 .querySelector('input').value,
             'Original',
         );
+        const zoom = [...target.querySelectorAll('label')]
+            .find((label) => label.textContent.includes('When readers select this image'))
+            .querySelector('select');
+        assert.equal(zoom.value, 'enlarge');
+        zoom.value = 'inline';
+        zoom.dispatchEvent(new window.Event('change', { bubbles: true }));
         caption.value = 'After';
         caption.dispatchEvent(new window.Event('input', { bubbles: true }));
         target.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
         await settle();
         assert.equal(closed, true);
         assert.equal(editor.state.doc.nodeAt(position).attrs.caption, 'After');
+        assert.equal(editor.state.doc.nodeAt(position).attrs.zoom, false);
+        assert.match(editor.getHTML(), /data-zoom="false"/);
         assert.equal(editor.getText().includes('Other column'), true);
     } finally {
         editor.destroy();

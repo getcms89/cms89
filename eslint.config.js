@@ -6,6 +6,7 @@ import globals from 'globals';
 export default [
     {
         ignores: [
+            '.claude/worktrees/',
             'node_modules/',
             'vendor/',
             'var/',

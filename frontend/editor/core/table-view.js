@@ -57,7 +57,8 @@ class InlineTableView extends TableView {
                 /* A removed DOM cell is refreshed on the next transaction. */
             }
         };
-        this.onScroll = () => {
+        this.onScroll = (event) => {
+            if (event.target === this.menu) return;
             if (this.menu.matches(':popover-open')) this.menu.hidePopover();
             this.positionHandles();
         };
@@ -152,6 +153,7 @@ class InlineTableView extends TableView {
             axis === 'row'
                 ? ['tableRowBefore', 'tableRowAfter', 'tableToggleHeading', 'tableDeleteRow']
                 : ['tableColumnBefore', 'tableColumnAfter', 'tableToggleHeading', 'tableDeleteColumn'];
+        if (axis === 'column') items.push('tablePin:auto', 'tablePin:on', 'tablePin:off');
         this.openMenu(handle, axis === 'row' ? 'Row actions' : 'Column actions', items, axis);
     }
     openCell(anchor) {
@@ -178,7 +180,17 @@ class InlineTableView extends TableView {
             const item = document.createElement('button');
             item.type = 'button';
             item.textContent = action.label;
-            item.setAttribute('role', 'menuitem');
+            if ('pinFirstColumn' in action) {
+                if (action.pinFirstColumn === null) {
+                    const heading = document.createElement('span');
+                    heading.className = 'context-menu-label menu-section';
+                    heading.textContent = 'First column for readers';
+                    this.menu.append(heading);
+                }
+                item.setAttribute('role', 'menuitemradio');
+                item.setAttribute('aria-label', 'First column for readers: ' + action.label);
+                item.setAttribute('aria-checked', String(this.node.attrs.pinFirstColumn === action.pinFirstColumn));
+            } else item.setAttribute('role', 'menuitem');
             item.className = action.danger ? 'danger-action' : '';
             item.disabled = !canRunAction(this.editor, id, context);
             item.addEventListener('click', () => {
@@ -233,6 +245,20 @@ class InlineTableView extends TableView {
 }
 
 export const InlineTable = Table.extend({
+    addAttributes() {
+        return {
+            ...this.parent?.(),
+            pinFirstColumn: {
+                default: null,
+                parseHTML: (element) => {
+                    const pin = element.dataset.pinFirstColumn;
+                    return pin === 'true' || pin === 'false' ? pin === 'true' : null;
+                },
+                renderHTML: ({ pinFirstColumn }) =>
+                    typeof pinFirstColumn === 'boolean' ? { 'data-pin-first-column': String(pinFirstColumn) } : {},
+            },
+        };
+    },
     addNodeView() {
         return ({ node, view, HTMLAttributes, getPos, editor }) =>
             new InlineTableView(node, this.options.cellMinWidth, view, HTMLAttributes, getPos, editor);

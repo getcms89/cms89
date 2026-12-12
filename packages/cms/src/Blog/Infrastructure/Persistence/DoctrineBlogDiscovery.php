@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Cms89\Cms\Blog\Infrastructure\Persistence;
 
 use Cms89\Cms\Blog\Application\BlogDiscovery;
+use Cms89\Cms\Blog\Application\PublishedPost;
 use Cms89\Cms\Blog\Contracts\DiscoveredPost;
 use Cms89\Cms\Blog\Contracts\PostSearchResults;
 use Cms89\Cms\Blog\Contracts\PublishedCategory;
 use Cms89\Cms\Blog\Domain\TagName;
 use Cms89\Cms\Shared\Persistence\LikePattern;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -35,6 +37,25 @@ final readonly class DoctrineBlogDiscovery implements BlogDiscovery
         );
 
         return array_map(self::post(...), $this->connection->fetchAllAssociative($sql));
+    }
+
+    public function related(PublishedPost $post): array
+    {
+        $parameters = ['current' => $post->id];
+        $types = [];
+        $score = '';
+        if ($post->taxonomyIds) {
+            $score = '(SELECT COUNT(*) FROM blog_post_taxonomies r
+                WHERE r.post_id = blog_posts.id AND r.published = :published AND r.term_id IN (:terms)) DESC, ';
+            $parameters += ['terms' => $post->taxonomyIds, 'published' => true];
+            $types = ['terms' => ArrayParameterType::STRING, 'published' => ParameterType::BOOLEAN];
+        }
+        $sql = $this->connection->getDatabasePlatform()->modifyLimitQuery(
+            'SELECT id, published_title, published_slug, published_at, published_show_date FROM blog_posts WHERE '.self::LIVE.
+            ' AND id <> :current ORDER BY '.$score.'published_at DESC, id DESC', 3,
+        );
+
+        return array_map(self::post(...), $this->connection->fetchAllAssociative($sql, $parameters, $types));
     }
 
     public function categories(): array

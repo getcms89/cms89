@@ -1,3 +1,13 @@
+{% macro title(title, page = 1) %}
+    {%- set name = site_identity().name -%}
+    {%- set suffix = ' · ' ~ name -%}
+    {%- set title = title|trim -%}
+    {%- if title ends with suffix %}{% set title = title|slice(0, -(suffix|length)) %}{% endif -%}
+    {{- title -}}
+    {%- if page > 1 %} · {{ 'Page %page%'|trans({'%page%': page}, 'site_blog', site_language()) }}{% endif -%}
+    {%- if title != name %}{{ suffix }}{% endif -%}
+{% endmacro %}
+
 {% macro meta(seo, title, description, canonical, type = 'website', fallback_image = null) %}
     {% set search_title = seo.title|default('') ?: title %}
     {% set search_description = seo.description|default('') ?: description %}

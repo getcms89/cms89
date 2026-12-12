@@ -1,6 +1,17 @@
 {% macro toc(items) %}
 {% set site_locale = site_language() %}
-{% if items %}<nav class="post-toc" aria-label="{{ 'On this page'|trans({}, 'site_blog', site_locale) }}"><details open><summary>{{ 'On this page'|trans({}, 'site_blog', site_locale) }}</summary><ol>{% for item in items %}<li{% if item.level > 2 %} class="toc-subheading"{% endif %}><a href="#{{ item.anchor }}">{{ item.title }}</a></li>{% endfor %}</ol></details></nav>{% endif %}
+{% if items %}
+<nav class="post-toc" aria-label="{{ 'On this page'|trans({}, 'site_blog', site_locale) }}">
+    <details{% if items|length <= 6 %} open{% endif %}>
+        <summary>{{ 'On this page'|trans({}, 'site_blog', site_locale) }}{% if items|length > 6 %} ({{ items|length }}){% endif %}</summary>
+        <ol>
+            {% for item in items %}
+                <li{% if item.level > 2 %} class="toc-subheading"{% endif %}><a href="#{{ item.anchor }}">{{ item.title }}</a></li>
+            {% endfor %}
+        </ol>
+    </details>
+</nav>
+{% endif %}
 {% endmacro %}
 {% macro series(series) %}
 {% set site_locale = site_language() %}

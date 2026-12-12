@@ -6,9 +6,9 @@ namespace Cms89\Cms\Blog\UI\Presentation;
 
 use Cms89\Cms\Blog\Application\PostFeedSettings;
 use Cms89\Cms\Blog\Application\PostQueries;
+use Cms89\Cms\Blog\Application\PostViews;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Content\Contracts\BlockPresentation;
-use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Cms89\Cms\Content\Contracts\DynamicBlockRenderer;
 use Cms89\Cms\Site\Contracts\SiteIdentityProvider;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
@@ -24,7 +24,6 @@ final readonly class BlogPostsBlockRenderer implements DynamicBlockRenderer
         private PostQueries $posts,
         private UrlGeneratorInterface $urls,
         private TaxonomyCatalog $taxonomy,
-        private DocumentFormat $documents,
         private RequestStack $requests,
         private SiteIdentityProvider $site,
         private TranslatorInterface $translator,
@@ -108,10 +107,9 @@ final readonly class BlogPostsBlockRenderer implements DynamicBlockRenderer
                     $tags[] = $item;
                 }
             }
-            $words = preg_match_all('/[\\p{L}\\p{N}]+(?:[\\\'’][\\p{L}\\p{N}]+)*/u', $this->documents->plainText($post->document)) ?: 0;
             $metadata[$post->id] = [
                 'categories' => $categories, 'tags' => $tags,
-                'readingMinutes' => max(1, (int) ceil($words / 200)),
+                'readingMinutes' => PostViews::readingMinutes($post->plainText),
             ];
         }
 

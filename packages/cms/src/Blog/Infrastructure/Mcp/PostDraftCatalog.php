@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Blog\Infrastructure\Mcp;
 
+use Cms89\Cms\Blog\Application\PostViews;
+use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Domain\PostRepository;
 use Cms89\Cms\Mcp\Contracts\DraftCatalog;
 use Cms89\Cms\Shared\Persistence\LikePattern;
 use Doctrine\DBAL\Connection;
@@ -12,13 +15,31 @@ use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 #[AutoconfigureTag('app.mcp_draft_catalog')]
 final readonly class PostDraftCatalog implements DraftCatalog
 {
-    public function __construct(private Connection $db)
+    public function __construct(private Connection $db, private PostRepository $posts)
     {
     }
 
     public function type(): string
     {
         return 'post';
+    }
+
+    public function published(string $id): ?array
+    {
+        $post = $this->posts->find($id);
+        if (null === $post) {
+            return null;
+        }
+        try {
+            $view = PostViews::published($post);
+        } catch (PostMissing) {
+            return null;
+        }
+        $data = get_object_vars($view);
+        $data['excerpt'] = $view->summary;
+        unset($data['plainText'], $data['summary']);
+
+        return $data;
     }
 
     public function search(string $query, int $offset, int $limit): array

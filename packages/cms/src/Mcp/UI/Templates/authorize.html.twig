@@ -16,6 +16,7 @@
         {{ form_start(form) }}
         {{ form_errors(form) }}
         {{ form_row(form.permissions) }}
+        {{ form_row(form.extras) }}
         <div class="mcp-consent-actions">{{ form_widget(form.allow) }}{{ form_widget(form.deny) }}</div>
         {{ form_end(form) }}
     {% endif %}

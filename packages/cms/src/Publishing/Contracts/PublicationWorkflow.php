@@ -8,6 +8,15 @@ interface PublicationWorkflow
 {
     public function state(string $type, string $id): array;
 
+    /** Hold the publishing lock through commit so scheduling cannot race a draft change.
+     * @template T
+     *
+     * @param callable(): T $save
+     *
+     * @return T
+     */
+    public function whileUnscheduled(string $type, string $id, callable $save): mixed;
+
     public function schedule(
         string $type,
         string $id,

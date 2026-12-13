@@ -12,7 +12,7 @@ use Symfony\Component\Clock\ClockInterface;
 
 final readonly class Connections
 {
-    public const SCOPES = ['read', 'draft', 'preview'];
+    public const SCOPES = ['read', 'draft', 'preview', 'upload', 'organize', 'taxonomy'];
     public const int MAX_DAYS = 365;
     /** How long a signed-in app's access token lasts before the app refreshes it. */
     public const int TOKEN_SECONDS = 3600;

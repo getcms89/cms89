@@ -6,7 +6,10 @@ namespace App\Tests\Mcp;
 
 use App\Tests\Support\McpStdioClient;
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Contracts\PageEditor;
+use Cms89\Cms\Content\Domain\Page;
+use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Mcp\Application\Connections;
 use Composer\InstalledVersions;
@@ -29,7 +32,10 @@ final class StdioWorkflowTest extends KernelTestCase
         $em = self::getContainer()->get(EntityManagerInterface::class);
         TestDatabase::reset($em);
         $user = self::getContainer()->get(ManageUsers::class)->create('stdio@mcp.test', 'test-password-123', 'editor', 'Local editor', 'stdio-editor');
-        $connection = self::getContainer()->get(Connections::class)->create($user->id, 'Desktop client', ['read', 'draft', 'preview'], 7, 'https://cms.example.test/site');
+        $settings = self::getContainer()->get(\Cms89\Cms\Site\Contracts\SiteConfiguration::class);
+        $site = $settings->get();
+        $settings->saveIdentity($site->version, [...$site->identity, 'writingGuide' => 'Cite original reports.']);
+        $connection = self::getContainer()->get(Connections::class)->create($user->id, 'Desktop client', ['read', 'draft', 'preview', 'upload'], 7, 'https://cms.example.test/site');
         $client = new McpStdioClient($connection['token'], $em->getConnection());
         try {
             self::assertSame(['name' => 'CMS89', 'version' => InstalledVersions::getPrettyVersion('cms89/cms')], array_intersect_key($client->server['serverInfo'], ['name' => 0, 'version' => 0]));
@@ -43,6 +49,8 @@ final class StdioWorkflowTest extends KernelTestCase
             self::assertNotContains('delete_content', $names);
             $guide = $client->request('resources/read', ['uri' => 'cms://editor-guide']);
             self::assertStringContainsString('expectedVersion', $guide['result']['contents'][0]['text']);
+            $writing = $client->request('resources/read', ['uri' => 'cms://writing-guide']);
+            self::assertSame('Cite original reports.', $writing['result']['contents'][0]['text']);
             $context = McpStdioClient::data($client->tool('get_editor_context'));
             self::assertSame(1, $context['documentVersion']);
             $resource = $client->request('resources/read', ['uri' => 'cms://editor-context']);
@@ -54,7 +62,11 @@ final class StdioWorkflowTest extends KernelTestCase
             $created = McpStdioClient::data($client->tool('create_draft', $args));
             self::assertSame('draft', $created['status']);
             self::assertSame('https://cms.example.test/site/admin/editor/pages/'.$created['id'], $created['editUrl']);
-            $quick = McpStdioClient::data($client->tool('create_draft', ['type' => 'post', 'title' => 'A quick note', 'document' => ['content' => $doc['content']]]));
+            $image = McpStdioClient::data($client->tool('upload_image', ['filename' => 'Chart.png', 'base64' => 'iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==', 'alt' => 'Chart']));
+            self::assertSame('image', $image['block']['type']);
+            $quick = McpStdioClient::data($client->tool('create_draft', ['type' => 'post', 'title' => 'A quick note', 'metadata' => ['featuredImage' => $image['featuredImage']], 'document' => ['content' => $doc['content']]]));
+            $checked = McpStdioClient::data($client->tool('check_draft', ['type' => 'post', 'id' => $quick['id']]));
+            self::assertStringNotContainsString('featured image', implode(' ', $checked['issues']));
             self::assertSame('a-quick-note', $quick['slug']);
             self::assertSame($created, McpStdioClient::data($client->tool('create_draft', $args)));
             $read = McpStdioClient::data($client->tool('get_content', ['type' => 'page', 'id' => $created['id']]));
@@ -69,6 +81,14 @@ final class StdioWorkflowTest extends KernelTestCase
             $em->clear();
             $p = self::getContainer()->get(PageEditor::class)->get($created['id']);
             self::assertSame('draft', $p->status);
+            // A human publishes the post, then changes the blog address while the client stays open.
+            self::getContainer()->get(PostEditor::class)->publish($quick['id'], $quick['version']);
+            $liveUrl = static fn () => McpStdioClient::data($client->tool('search_published', ['query' => 'quick note']))['items'][0]['url'];
+            self::assertSame('/site/blog/a-quick-note', $liveUrl());
+            $blog = new Page('Blog', 'journal', 'Notes.', routeKey: 'blog.index');
+            $blog->publish();
+            self::getContainer()->get(PageRepository::class)->save($blog);
+            self::assertSame('/site/journal/a-quick-note', $liveUrl());
             self::getContainer()->get(Connections::class)->revoke($user->id, $connection['connection']->id);
             $denied = $client->tool('get_content', ['type' => 'page', 'id' => $created['id']]);
             self::assertTrue($denied['result']['isError']);

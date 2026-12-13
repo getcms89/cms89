@@ -6,6 +6,7 @@ namespace Cms89\Cms\Mcp\Application;
 
 use Cms89\Cms\Mcp\Domain\Action;
 use Cms89\Cms\Mcp\Domain\McpStore;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -17,14 +18,13 @@ final readonly class ToolRunner
         private McpStore $store,
         private ClockInterface $clock,
         private LockFactory $locks,
+        private PublicationWorkflow $publishing,
     ) {
     }
 
     public function read(callable $read): array
     {
-        $this->access->require('read');
-
-        return $read();
+        return $read($this->access->require('read')->scopes);
     }
 
     public function write(string $scope, string $tool, string $requestId, array $input, callable $write): array
@@ -39,19 +39,26 @@ final readonly class ToolRunner
             throw new UserFacingError('This request is already running. Retry with the same requestId.');
         }
         try {
-            return $this->store->transaction(function () use ($connection, $tool, $requestId, $hash, $write): array {
-                if ($receipt = $this->store->action($connection->id, $requestId)) {
-                    if (!hash_equals($receipt->inputHash, $hash)) {
-                        throw new UserFacingError('This requestId was already used with different arguments.');
-                    }
-
-                    return $receipt->result;
+            if ($receipt = $this->store->action($connection->id, $requestId)) {
+                if (!hash_equals($receipt->inputHash, $hash)) {
+                    throw new UserFacingError('This requestId was already used with different arguments.');
                 }
+
+                return $receipt->result;
+            }
+            $commit = function () use ($connection, $tool, $requestId, $hash, $write): array {
                 $result = $write();
                 $this->store->record(new Action($connection, $requestId, $hash, $tool, $result, $this->clock->now()));
 
                 return $result;
-            });
+            };
+
+            // Scheduling uses the latest saved version. Protect both the edit and its receipt.
+            if ('update_draft' === $tool) {
+                return $this->publishing->whileUnscheduled($input['type'], $input['id'], $commit);
+            }
+
+            return $this->store->transaction($commit);
         } finally {
             $lock->release();
         }

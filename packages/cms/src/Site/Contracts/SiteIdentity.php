@@ -11,7 +11,7 @@ final class SiteIdentity
 {
     public static function defaults(): array
     {
-        return ['name' => 'CMS89', 'tagline' => 'A place for words worth sharing.', 'logo' => null, 'icon' => null, 'sharingImage' => null, 'contactEmail' => '', 'socialLinks' => [], 'timezone' => 'UTC', 'language' => 'en'];
+        return ['name' => 'CMS89', 'tagline' => 'A place for words worth sharing.', 'logo' => null, 'icon' => null, 'sharingImage' => null, 'contactEmail' => '', 'socialLinks' => [], 'timezone' => 'UTC', 'language' => 'en', 'writingGuide' => ''];
     }
 
     public static function normalize(array $data): array
@@ -27,6 +27,10 @@ final class SiteIdentity
             }
             $data[$field] = trim($data[$field]);
         }
+        if (!is_string($data['writingGuide']) || mb_strlen($data['writingGuide']) > 8000 || str_contains($data['writingGuide'], "\0")) {
+            throw new UserFacingError('Keep the writing guide within 8,000 characters.');
+        }
+        $data['writingGuide'] = trim($data['writingGuide']);
         if ('' === $data['name']) {
             throw new UserFacingError('Give your site a name.');
         }

@@ -8,6 +8,7 @@ use Cms89\Cms\Content\Contracts\Event\PagePublished;
 use Cms89\Cms\Content\Contracts\Event\PageUnpublished;
 use Cms89\Cms\Content\Contracts\PageLibrary;
 use Symfony\Bundle\FrameworkBundle\Routing\Attribute\AsRoutingConditionService;
+use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -15,6 +16,7 @@ use Symfony\Contracts\Service\ResetInterface;
  * The first path segment of every blog URL: the Blog page's address, /blog until someone renames it.
  * Read once per request, and again after a page is published or unpublished.
  */
+#[AutoconfigureTag('app.mcp_reset')]
 #[AsRoutingConditionService(alias: 'blog_address')]
 final class BlogAddress implements ResetInterface
 {

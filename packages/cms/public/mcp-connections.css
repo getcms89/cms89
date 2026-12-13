@@ -71,23 +71,23 @@
     flex-wrap: wrap;
     margin-top: 16px;
 }
-.mcp-consent fieldset {
+:is(.mcp-consent, .mcp-advanced) fieldset {
     border: 0;
     margin: 0 0 16px;
     padding: 0;
 }
-.mcp-consent #consent_permissions {
+:is(#consent_permissions, #consent_extras, #connection_extras) {
     display: grid;
     grid-template-columns: auto 1fr;
     align-items: center;
     gap: 10px;
     margin: 8px 0;
 }
-.mcp-consent #consent_permissions input {
+:is(#consent_permissions, #consent_extras, #connection_extras) input {
     width: auto;
     margin: 0;
 }
-.mcp-consent #consent_permissions label {
+:is(#consent_permissions, #consent_extras, #connection_extras) label {
     margin: 0;
     font-weight: 400;
 }

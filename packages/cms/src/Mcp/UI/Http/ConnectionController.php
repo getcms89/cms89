@@ -9,6 +9,7 @@ use Cms89\Cms\Identity\Contracts\IntegrationAccounts;
 use Cms89\Cms\Mcp\Application\Connections;
 use Cms89\Cms\Mcp\UI\ClientSetup;
 use Cms89\Cms\Mcp\UI\Form\ConnectionType;
+use Cms89\Cms\Mcp\UI\Form\ExtraPermissionsType;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -40,9 +41,7 @@ final class ConnectionController extends AbstractController
             $status = 422;
             if ($form->isValid()) {
                 $data = $form->getData();
-                $scopes = match ($data['permissions']) {
-                    'read' => ['read'],'draft' => ['read', 'draft'],'preview' => ['read', 'draft', 'preview'], default => throw $this->createAccessDeniedException(),
-                };
+                $scopes = ExtraPermissionsType::scopes($data);
                 try {
                     $created = $connections->create($owner, $data['name'], $scopes, (int) $data['days'], $request->getSchemeAndHttpHost().$request->getBasePath());
                     // Render the credential once in this no-store response; never put it in a session, URL or flash.

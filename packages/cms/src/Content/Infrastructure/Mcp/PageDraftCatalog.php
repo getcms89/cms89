@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Content\Infrastructure\Mcp;
 
+use Cms89\Cms\Content\Contracts\PageMissing;
+use Cms89\Cms\Content\Contracts\PublishedPages;
 use Cms89\Cms\Mcp\Contracts\DraftCatalog;
 use Cms89\Cms\Shared\Persistence\LikePattern;
 use Doctrine\DBAL\Connection;
@@ -12,13 +14,25 @@ use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 #[AutoconfigureTag('app.mcp_draft_catalog')]
 final readonly class PageDraftCatalog implements DraftCatalog
 {
-    public function __construct(private Connection $db)
+    public function __construct(private Connection $db, private PublishedPages $pages)
     {
     }
 
     public function type(): string
     {
         return 'page';
+    }
+
+    public function published(string $id): ?array
+    {
+        try {
+            $data = get_object_vars($this->pages->byId($id));
+        } catch (PageMissing) {
+            return null;
+        }
+        unset($data['content']);
+
+        return $data;
     }
 
     public function search(string $query, int $offset, int $limit): array

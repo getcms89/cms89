@@ -6,11 +6,14 @@ namespace Cms89\Cms\History\Application;
 
 use Cms89\Cms\History\Contracts\RevisionDocument;
 use Cms89\Cms\History\Contracts\RevisionMissing;
+use Cms89\Cms\History\Contracts\RevisionReader;
 use Cms89\Cms\History\Contracts\RevisionView;
 use Cms89\Cms\History\Domain\Revision;
 use Cms89\Cms\History\Domain\RevisionRepository;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
-final readonly class RevisionQueries
+#[AsAlias(RevisionReader::class)]
+final readonly class RevisionQueries implements RevisionReader
 {
     public function __construct(private RevisionRepository $revisions, private RevisionSources $sources)
     {

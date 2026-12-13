@@ -47,8 +47,13 @@ final readonly class StdioConnection
         $user = $this->users->loadUserByIdentifier($account['email']);
         $this->tokens->setToken(new UsernamePasswordToken($user, 'cms_mcp', $user->getRoles()));
         $this->context->bind($connection->id);
-        $context = \Symfony\Component\Routing\RequestContext::fromUri($connection->siteUrl);
-        $context->setParameters($this->router->getContext()->getParameters());
-        $this->router->setContext($context);
+        // Keep the site's routing context, including its dynamic blog address.
+        $origin = \Symfony\Component\Routing\RequestContext::fromUri($connection->siteUrl);
+        $this->router->getContext()
+            ->setBaseUrl($origin->getBaseUrl())
+            ->setHost($origin->getHost())
+            ->setScheme($origin->getScheme())
+            ->setHttpPort($origin->getHttpPort())
+            ->setHttpsPort($origin->getHttpsPort());
     }
 }

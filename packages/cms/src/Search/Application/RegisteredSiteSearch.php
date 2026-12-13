@@ -8,9 +8,12 @@ use Cms89\Cms\Search\Contracts\SearchItem;
 use Cms89\Cms\Search\Contracts\SearchPage;
 use Cms89\Cms\Search\Contracts\SearchProvider;
 use Cms89\Cms\Search\Contracts\SearchText;
+use Cms89\Cms\Search\Contracts\SiteSearch;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
-final readonly class RegisteredSiteSearch
+#[AsAlias(SiteSearch::class)]
+final readonly class RegisteredSiteSearch implements SiteSearch
 {
     /** @var array<string, SearchProvider> */
     private array $providers;

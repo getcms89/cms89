@@ -124,20 +124,50 @@ final readonly class Drafts
         return ['type' => $type, ...get_object_vars($this->item($type, $id))];
     }
 
+    /** @return array<string, mixed> */
+    public function published(string $type, string $id): array
+    {
+        $draft = $this->get($type, $id);
+        $live = $this->catalogs[$type]->published($id) ?? throw new UserFacingError('This content has no published version.');
+        $live['publishedAt'] = $live['publishedAt']->format(DATE_ATOM);
+
+        return ['type' => $type, ...$live, ...self::comparison($draft, $live)];
+    }
+
+    /**
+     * @param array<string, mixed> $draft
+     * @param array<string, mixed> $snapshot
+     *
+     * @return array{draftVersion:int,changedFields:list<string>}
+     */
+    public static function comparison(array $draft, array $snapshot): array
+    {
+        $changed = [];
+        foreach ($snapshot as $field => $value) {
+            if (array_key_exists($field, $draft) && $draft[$field] !== $value) {
+                $changed[] = $field;
+            }
+        }
+
+        return ['draftVersion' => $draft['version'], 'changedFields' => $changed];
+    }
+
     private function summary(string $type, EditorPage|EditorPost $item): array
     {
         return ['type' => $type, 'id' => $item->id, 'title' => $item->title, 'slug' => $item->slug, 'version' => $item->version, 'status' => $item->status, 'hasUnpublishedChanges' => $item->hasUnpublishedChanges];
     }
 
-    public function create(string $type, string $title, ?string $slug, array $document): array
+    /** @param array<string, mixed> $metadata */
+    public function create(string $type, string $title, ?string $slug, array $document, array $metadata = []): array
     {
         $this->type($type);
         $id = bin2hex(random_bytes(16));
         $slug = null === $slug || '' === trim($slug) ? $this->freeSlug($type, $title) : $slug;
-        $document = self::document($document);
-        $item = 'page' === $type ? $this->pages->save($id, 0, $title, $slug, $document) : $this->posts->save($id, 0, $title, $slug, $document);
+        if (array_intersect(['title', 'document', 'slug'], array_keys($metadata))) {
+            throw new UserFacingError('Supply title, slug and document outside metadata.');
+        }
 
-        return $this->summary($type, $item);
+        return $this->save($type, $id, 0, [...compact('title', 'slug', 'document'), ...$metadata]);
     }
 
     /**
@@ -166,6 +196,18 @@ final readonly class Drafts
         if ($expectedVersion < 1 || $item->version !== $expectedVersion) {
             throw new UserFacingError('Content changed. Read it again and review the current draft before retrying with a new requestId.');
         }
+
+        return $this->save($type, $id, $expectedVersion, $changes, get_object_vars($item));
+    }
+
+    /**
+     * @param array<array-key, mixed> $changes
+     * @param array<string, mixed>    $current
+     *
+     * @return array<string, mixed>
+     */
+    private function save(string $type, string $id, int $expectedVersion, array $changes, array $current = []): array
+    {
         $allowed = ['title', 'slug', 'document', 'showTitle', 'showDate', 'seo', ...('page' === $type ? ['sidebar'] : ['excerpt', 'featuredImage', 'taxonomyIds', 'reading'])];
         if (!$changes || array_is_list($changes) || array_diff(array_keys($changes), $allowed)) {
             throw new UserFacingError('Provide supported draft fields only. Publication and status cannot be changed through MCP.');
@@ -184,20 +226,22 @@ final readonly class Drafts
         if (is_array($changes['document'] ?? null)) {
             $changes['document'] = self::document($changes['document']);
         }
-        $current = get_object_vars($item);
         $values = [...$current, ...$changes];
         foreach (['seo', ...('post' === $type ? ['reading'] : [])] as $field) {
             if (array_key_exists($field, $changes)) {
-                $values[$field] = array_replace($current[$field], $changes[$field]);
+                $values[$field] = array_replace($current[$field] ?? [], $changes[$field]);
             }
         }
-        if ('post' === $type && is_array($changes['featuredImage'] ?? null) && is_array($current['featuredImage'])) {
+        if ('post' === $type && is_array($changes['featuredImage'] ?? null) && is_array($current['featuredImage'] ?? null)) {
             $values['featuredImage'] = array_replace($current['featuredImage'], $changes['featuredImage']);
         }
+        // Null preserves stored defaults without normalizing unrelated settings on a title-only edit.
+        $seo = isset($changes['seo']) ? $values['seo'] : null;
+        $reading = isset($changes['reading']) ? $values['reading'] : null;
         try {
             $saved = 'page' === $type
-                ? $this->pages->save($id, $expectedVersion, $values['title'], $values['slug'], $values['document'], $values['showTitle'], $values['showDate'], $values['seo'], $values['sidebar'])
-                : $this->posts->save($id, $expectedVersion, $values['title'], $values['slug'], $values['document'], $values['showTitle'], $values['showDate'], $values['excerpt'], $values['featuredImage'], $values['taxonomyIds'], $values['seo'], $values['reading']);
+                ? $this->pages->save($id, $expectedVersion, $values['title'], $values['slug'], $values['document'], $values['showTitle'] ?? true, $values['showDate'] ?? true, $seo, $changes['sidebar'] ?? null)
+                : $this->posts->save($id, $expectedVersion, $values['title'], $values['slug'], $values['document'], $values['showTitle'] ?? true, $values['showDate'] ?? true, $values['excerpt'] ?? '', $values['featuredImage'] ?? null, $values['taxonomyIds'] ?? [], $seo, $reading);
         } catch (EditConflict|PostConflict) {
             throw new UserFacingError('Content changed. Read it again before retrying with a new requestId.');
         }

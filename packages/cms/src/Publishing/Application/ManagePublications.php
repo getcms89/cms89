@@ -80,6 +80,17 @@ final class ManagePublications implements PublicationWorkflow
         return $draft;
     }
 
+    public function whileUnscheduled(string $type, string $id, callable $save): mixed
+    {
+        return $this->locked($type, $id, function () use ($type, $id, $save): mixed {
+            if (null !== $this->records->schedule($type, $id)) {
+                throw new UserFacingError('This draft has a publication schedule. Ask the editor to review it in the CMS before making changes.');
+            }
+
+            return $save();
+        });
+    }
+
     public function schedule(
         string $type,
         string $id,

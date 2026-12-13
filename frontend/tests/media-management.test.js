@@ -192,6 +192,48 @@ test('browsing remembers grid/list and sends sort, usage and archive filters wit
     assert.ok(next.target.querySelector('.media-list-view'));
 });
 
+test('library shortcuts reset unrelated filters and distinguish historical files from unused files', async () => {
+    const retained = { ...image, usages: [{ type: 'revision', title: 'Previous draft', id: 'history' }] };
+    const queries = [];
+    const { target } = create({
+        overrides: {
+            list: async (query) => {
+                queries.push(query);
+                return {
+                    items: query.usage === 'history' ? [retained] : [],
+                    total: query.usage === 'history' ? 1 : 0,
+                    offset: 0,
+                    summary: { active: 29, archived: 3, unused: 19, unfiled: 14, history: 1, bytes: 250000 },
+                };
+            },
+        },
+    });
+    await settle();
+    assert.match(button(target, 'All media').textContent, /29/);
+    assert.match(target.querySelector('.media-storage').textContent, /250 KB/);
+    for (const [label, usage, status] of [
+        ['Archived', 'all', 'archived'],
+        ['Unused', 'unused', 'active'],
+        ['History only', 'history', 'active'],
+    ]) {
+        button(target, label).click();
+        await settle();
+        assert.equal(queries.at(-1).usage, usage);
+        assert.equal(queries.at(-1).status, status);
+    }
+    assert.match(target.querySelector('.media-item-state').textContent, /History only/);
+    target.querySelector('[data-media-id]').click();
+    await settle();
+    assert.match(target.querySelector('.media-usage').textContent, /Previous draft/);
+    assert.equal(button(target, 'Delete permanently').disabled, true);
+    button(target, 'Select files').click();
+    await settle();
+    button(target, 'Select visible').click();
+    await settle();
+    assert.match(target.querySelector('.media-bulk-panel').textContent, /Selected file sizes/);
+    assert.equal(button(target, 'Delete selected…').disabled, true);
+});
+
 test('closing file details protects edits and returns keyboard focus to the file in the grid', async () => {
     const { target } = create();
     await settle();

@@ -39,6 +39,12 @@ whether the draft is saved or the live version is up to date. **View live** open
 the published page or post. When there are newer changes in the draft, look for
 that link under **More**.
 
+The toolbar stays visible while you write. Scroll **Settings** separately
+from the document, or switch to **Outline** to jump to a heading. On phones,
+open **Settings & outline** at the bottom of the editor. Closing the panel
+returns you to the same part of the text. **More → Keyboard shortcuts** lists
+the writing shortcuts.
+
 The editor's back link returns to the same library search, status and results
 page, or to the Overview or Scheduled list you came from. It saves pending
 changes before returning. If the save fails, your work stays in the editor so
@@ -147,12 +153,15 @@ Uploads are saved in the reusable site media library before insertion. **All med
 is the default in the Media workspace; image, PDF, and video pickers narrow the
 library to the relevant type. Search display names and original filenames, switch
 between a remembered grid or list, and sort by date, name or file size. Filter by
-media type, **Unused**, **Used in live content**, or **Archived**; editor pickers also offer
+media type, **Unused**, **History only**, **Used in live content**, or **Archived**. Editor pickers also offer
 **Used in this page/post** for saved draft and live uses. An image in a saved
 gallery counts as used even if that gallery has not been published.
 
-Uploading does not ask for a destination. Choose or drop files to upload them,
-including up to twenty files in one batch. Each file has its own result; retry
+Choose a collection before uploading, or keep **No collection**. Choosing or
+dropping files starts the upload immediately. If an active file matches,
+**Reuse existing** keeps the original name, collection and metadata. Choose
+**Save separate copy** to keep an independent library entry for the same file.
+You can upload up to twenty files in one batch. Each file has its own result. Retry
 continues unfinished uploads without duplicating successes, including a response
 lost after the server saved a file. Stop interrupts the current request and pauses
 the queue. Results stay visible: review an uploaded file or continue to its details
@@ -233,11 +242,13 @@ Defaults apply to new insertions, while existing page/post/gallery text remains
 independent. Details show saved usages and whether the file is currently public.
 Copying a private file link does not make it public.
 
-In **Files**, choose **Select** for bulk collection changes, archive/restore, or
+In **Files**, choose **Select files** for bulk collection changes, archive/restore, or
 **Create gallery** from up to twenty selected images. **Select visible** selects
 only the items currently loaded. Archive hides files from new choices and keeps
 their existing embeds, URLs and metadata intact; switch to **Archived** to restore
-them. There is no permanent file deletion in this screen. Concurrent library
+them. **Unused** lists files eligible for permanent deletion. **History only**
+keeps files needed by previous revisions or active shared previews out of this
+list. Check for links shared outside CMS89 before deleting files. Concurrent library
 changes return a conflict instead of overwriting another editor's work.
 
 Select or hover an editor image for left/center/right alignment controls.

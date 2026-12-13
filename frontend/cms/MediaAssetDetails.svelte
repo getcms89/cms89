@@ -207,7 +207,8 @@
     {#if ondeleted}<div class="media-asset-delete"
             >{#if confirmDelete}<div class="media-discard media-delete-confirm" role="alert"
                     ><strong>Delete “{item.name}” for good?</strong><p
-                        >The file is removed from the library and from the server. This cannot be undone.</p
+                        >Check links pasted by hand or shared outside the CMS. They aren't tracked. This cannot be
+                        undone.</p
                     ><div
                         ><button type="button" class="media-danger-button" disabled={saving} onclick={remove}
                             >{saving ? 'Deleting…' : 'Delete permanently'}</button
@@ -226,12 +227,14 @@
                     disabled={saving || dirty || conflict || usedPlaces > 0}
                     onclick={askDelete}>Delete permanently</button
                 ><p
-                    >{usedPlaces
-                        ? 'Used in ' +
-                          usedPlaces +
-                          (usedPlaces === 1 ? ' place' : ' places') +
-                          '. Remove it from there first, or archive it instead.'
-                        : 'Not used anywhere. Removes the file for good.'}</p
+                    >{item.usages?.[0]?.type === 'revision'
+                        ? 'Kept for revision history. Archive this file to hide it from new selections.'
+                        : usedPlaces
+                          ? 'Used in ' +
+                            usedPlaces +
+                            (usedPlaces === 1 ? ' place' : ' places') +
+                            '. Remove it from there first, or archive it instead.'
+                          : 'Not used anywhere. Removes the file for good.'}</p
                 >{/if}</div
         >{/if}
     {#if error}<div class="media-metadata-error" role="alert"

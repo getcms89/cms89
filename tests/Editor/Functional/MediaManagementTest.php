@@ -191,9 +191,39 @@ final class MediaManagementTest extends WebTestCase
         self::assertSame(1, $this->response()['total']);
     }
 
-    private function upload(string $name, ?string $key = null, int $expected = 201): array
+    public function testDuplicateCheckOffersAnActiveItemWithoutChangingTheOriginalOrConsumingTheRetryKey(): void
     {
-        $this->browser->request('POST', '/admin/editor/media/upload', null === $key ? [] : ['uploadKey' => $key], [
+        $key = str_repeat('b', 32);
+        $first = $this->upload('First.png', $key, checkDuplicate: true);
+        $again = $this->upload('Retry.png', $key, checkDuplicate: true);
+        self::assertSame($first['id'], $again['id']);
+        $otherKey = str_repeat('c', 32);
+        $choice = $this->upload('Duplicate.png', $otherKey, 200, true);
+        self::assertSame($first['id'], $choice['duplicate']['id']);
+        self::assertSame('First.png', $choice['duplicate']['name']);
+        $this->browser->request('GET', '/admin/editor/media');
+        self::assertSame(1, $this->response()['total']);
+        self::assertNull($this->response()['summary']);
+
+        $copy = $this->upload('Copy.png', $otherKey);
+        self::assertNotSame($first['id'], $copy['id']);
+        self::assertSame($copy['id'], $this->upload('Retry of copy.png', $otherKey, checkDuplicate: true)['id']);
+        foreach ([$copy, $first] as $item) {
+            $this->json('POST', '/admin/editor/media/items/'.$item['id'].'/archive', ['version' => 1]);
+            self::assertResponseIsSuccessful();
+        }
+        $new = $this->upload('Active.png', checkDuplicate: true);
+        self::assertNotSame($copy['id'], $new['id']);
+        $this->browser->request('GET', '/admin/editor/media?usage=history&limit=1&search=unmatched&summary=1');
+        self::assertResponseIsSuccessful();
+        self::assertSame(0, $this->response()['total']);
+        self::assertSame(['active' => 1, 'unfiled' => 1, 'unused' => 1, 'history' => 0, 'archived' => 2, 'bytes' => $first['bytes']], $this->response()['summary']);
+    }
+
+    private function upload(string $name, ?string $key = null, int $expected = 201, bool $checkDuplicate = false): array
+    {
+        $params = array_filter(['uploadKey' => $key, 'checkDuplicate' => $checkDuplicate ? '1' : null]);
+        $this->browser->request('POST', '/admin/editor/media/upload', $params, [
             'file' => new UploadedFile($this->file, $name, 'image/png', test: true),
         ], ['HTTP_X_CSRF_TOKEN' => $this->csrf, 'HTTP_ACCEPT' => 'application/json']);
         self::assertResponseStatusCodeSame($expected);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Editor\UI\Http;
 
+use Cms89\Cms\Media\Contracts\DuplicateUpload;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -33,7 +34,9 @@ final class ImageUploadController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token. Reload the editor and try again.');
         }
         try {
-            $asset = $images->upload($image->getPathname(), $image->getClientOriginalName(), $payload?->folderId, $payload?->uploadKey);
+            $asset = $images->upload($image->getPathname(), $image->getClientOriginalName(), $payload?->folderId, $payload?->uploadKey, '1' === $payload?->checkDuplicate);
+        } catch (DuplicateUpload $duplicate) {
+            return $this->json(['duplicate' => $presenter->item($duplicate->item)], 200, ['Cache-Control' => 'no-store']);
         } catch (UserFacingError $e) {
             return $this->json(['message' => $e->getMessage()], 422);
         }

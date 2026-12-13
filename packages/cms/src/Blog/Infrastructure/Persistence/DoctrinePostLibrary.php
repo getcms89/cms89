@@ -17,7 +17,7 @@ final readonly class DoctrinePostLibrary implements PostLibrary
     {
     }
 
-    public function list(string $search, string $status, int $page): array
+    public function list(string $search, string $status, int $page, string $category = '', string $tag = '', string $series = ''): array
     {
         // PostgreSQL lowercases unquoted aliases.
         $as = $this->db->getDatabasePlatform()->quoteSingleIdentifier(...);
@@ -32,6 +32,19 @@ final readonly class DoctrinePostLibrary implements PostLibrary
                 OR COALESCE(series_id, '') <> COALESCE(published_series_id, '') OR show_toc <> published_show_toc)
                 THEN 1 ELSE 0 END AS {$as('hasUnpublishedChanges')}",
         );
+
+        // Match the editable version, like the title and slug in this list.
+        foreach (['category' => $category, 'tag' => $tag] as $type => $id) {
+            if ('' !== $id) {
+                $rows->andWhere("EXISTS (SELECT 1 FROM blog_post_taxonomies r
+                    JOIN blog_taxonomy_terms t ON t.id = r.term_id
+                    WHERE r.post_id = blog_posts.id AND r.draft AND t.type = '$type' AND r.term_id = :$type)")
+                    ->setParameter($type, $id);
+            }
+        }
+        if ('' !== $series) {
+            $rows->andWhere('series_id = :series')->setParameter('series', $series);
+        }
 
         return $this->pagination->read($rows, $search, $status, $page);
     }

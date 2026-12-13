@@ -13,6 +13,8 @@ final readonly class MediaUploadPayload
         public ?string $folderId = null,
         #[Assert\Regex('/^[a-f0-9]{32}$/D')]
         public ?string $uploadKey = null,
+        #[Assert\Choice(choices: ['0', '1'])]
+        public ?string $checkDuplicate = null,
     ) {
     }
 }

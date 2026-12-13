@@ -247,13 +247,21 @@ document.querySelectorAll('[data-server-library]').forEach((library) => {
     const count = library.querySelector('[data-result-count]');
     const create = library.closest('main')?.querySelector('[data-library-create]');
     const editBlog = library.querySelector('[data-library-edit-blog]');
+    const reset = library.querySelector('[data-library-reset]');
     let timer;
     let active;
+    function queryParameters() {
+        const params = new URLSearchParams();
+        for (const [name, value] of new FormData(form)) {
+            if (value.trim()) params.set(name, value.trim());
+        }
+        return params;
+    }
     async function refresh() {
         const controller = new AbortController();
         active = controller;
         const url = new URL(form.action, window.location.href);
-        url.search = new URLSearchParams(new FormData(form)).toString();
+        url.search = queryParameters().toString();
         try {
             const response = await fetch(url, {
                 signal: controller.signal,
@@ -277,8 +285,9 @@ document.querySelectorAll('[data-server-library]').forEach((library) => {
 
             const focused = document.activeElement;
             const restoreFocus = results.contains(focused) || pagination.contains(focused);
-            const focusKey = restoreFocus ? focused.dataset.libraryFocus : null;
-            const scrollLeft = results.querySelector('.table-wrap')?.scrollLeft ?? 0;
+            const focusKey = restoreFocus
+                ? (focused.closest('details')?.querySelector('summary') ?? focused).dataset.libraryFocus
+                : null;
             filters.forEach((filter, index) => {
                 const next = nextFilters[index];
                 filter.setAttribute('href', next.getAttribute('href'));
@@ -292,8 +301,7 @@ document.querySelectorAll('[data-server-library]').forEach((library) => {
                 create.setAttribute('href', updated.dataset.libraryCreateUrl);
             const newBlogHref = updated.querySelector('[data-library-edit-blog]')?.getAttribute('href');
             if (editBlog && newBlogHref) editBlog.setAttribute('href', newBlogHref);
-            const table = results.querySelector('.table-wrap');
-            if (table) table.scrollLeft = scrollLeft;
+            if (reset) reset.hidden = !url.search;
             if (restoreFocus) {
                 const replacement = [...library.querySelectorAll('[data-library-focus]')].find(
                     (element) => element.dataset.libraryFocus === focusKey,
@@ -306,17 +314,31 @@ document.querySelectorAll('[data-server-library]').forEach((library) => {
             if (!controller.signal.aborted) count.textContent = 'Search could not refresh. Select Search to retry.';
         }
     }
-    search.addEventListener('input', () => {
+    function schedule(delay) {
         clearTimeout(timer);
         active?.abort();
-        timer = setTimeout(refresh, 250);
+        timer = setTimeout(refresh, delay);
+    }
+    search.addEventListener('input', () => schedule(250));
+    library.querySelectorAll('select').forEach((select) => select.addEventListener('change', () => schedule(0)));
+    library.addEventListener('keydown', (event) => {
+        const menu = event.target.closest('.library-actions-menu[open]');
+        if (event.key !== 'Escape' || !menu) return;
+        menu.open = false;
+        menu.querySelector('summary').focus();
+    });
+    document.addEventListener('click', (event) => {
+        const menu = library.querySelector('.library-actions-menu[open]');
+        if (menu && !menu.contains(event.target)) menu.open = false;
     });
     library.addEventListener('click', (event) => {
         const filter = event.target.closest('a[data-library-filter]');
         if (!filter) return;
         const destination = new URL(filter.href);
-        if (search.value.trim()) destination.searchParams.set('q', search.value.trim());
-        else destination.searchParams.delete('q');
+        const params = queryParameters();
+        if (filter.dataset.libraryFilter === 'all') params.delete('status');
+        else params.set('status', filter.dataset.libraryFilter);
+        destination.search = params.toString();
         filter.href = destination.href;
     });
     form.addEventListener('submit', () => {
@@ -443,6 +465,30 @@ document.querySelectorAll('[data-review-menu], [data-workspace-account]').forEac
             event.preventDefault();
             menu.open = false;
             summary.focus();
+        }
+    });
+});
+
+// The compact desktop rail and the mobile menu have independent state.
+document.querySelectorAll('[data-compact-navigation]').forEach((button) => {
+    const key = 'cms89.compactNavigation';
+    const show = (compact) => {
+        document.documentElement.classList.toggle('compact-navigation', compact);
+        button.setAttribute('aria-pressed', String(compact));
+    };
+    button.hidden = false;
+    try {
+        show(window.localStorage.getItem(key) === '1');
+    } catch {
+        // Storage is optional.
+    }
+    button.addEventListener('click', () => {
+        const compact = button.getAttribute('aria-pressed') !== 'true';
+        show(compact);
+        try {
+            window.localStorage.setItem(key, compact ? '1' : '0');
+        } catch {
+            // Keep the choice for this screen.
         }
     });
 });

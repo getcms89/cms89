@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Media\Application;
 
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Application\ReadImage;
 use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Content\Domain\Page;
@@ -12,6 +13,8 @@ use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Media\Contracts\MediaUsageLookup;
 use Cms89\Cms\Media\Contracts\MediaUse;
+use Cms89\Cms\Publishing\Domain\DraftPreview;
+use Cms89\Cms\Publishing\Domain\PublicationRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -337,6 +340,111 @@ final class MediaLibraryTest extends KernelTestCase
         $remaining = $this->library->find($first->id)?->usages;
         self::assertCount(1, $remaining);
         self::assertSame($other->getId(), $remaining[0]->id);
+    }
+
+    public function testOlderDraftProtectsFilesUntilItsHistoryIsRemovedWithoutMakingThemPublic(): void
+    {
+        $asset = $this->library->upload($this->image, 'Retained.png');
+        $unused = $this->library->upload($this->image, 'Unused.png');
+        $archive = $this->library->upload($this->image, 'Archived.png');
+        $this->library->archive($archive->id, $archive->version);
+        $collection = $this->library->createFolder('Images');
+        $this->library->move($asset->id, $collection->id);
+        $page = new Page('First draft', 'first-draft', '', document: Document::fromArray(['version' => 1, 'type' => 'doc', 'content' => [
+            ['type' => 'image', 'attrs' => ['src' => '/media/images/'.$asset->id, 'alt' => 'Picture']],
+        ]]));
+        $repository = self::getContainer()->get(PageRepository::class);
+        $repository->save($page);
+        self::assertSame('page', $this->library->find($asset->id)->usages[0]->type);
+        self::assertSame(0, $this->library->list(usage: 'history')->total);
+        $page->revise('Next draft', 'first-draft', 'Text only');
+        $repository->save($page);
+        $history = $this->library->list(usage: 'history', withSummary: true);
+        self::assertSame([$asset->id], array_column($history->items, 'id'));
+        self::assertSame('revision', $history->items[0]->usages[0]->type);
+        self::assertSame('Next draft', $history->items[0]->usages[0]->title);
+        self::assertSame(['active' => 2, 'unfiled' => 1, 'unused' => 1, 'history' => 1, 'archived' => 1, 'bytes' => $asset->bytes], $history->summary);
+        self::assertSame([$unused->id], array_column($this->library->list(usage: 'unused')->items, 'id'));
+        self::assertSame(0, $this->library->list(contentType: 'page', contentId: $page->getId())->total);
+        self::assertNull(self::getContainer()->get(ReadImage::class)($asset->id, false));
+        $current = $history->items[0];
+        try {
+            $this->library->delete($current->id, $current->version);
+            self::fail('History must prevent permanent deletion.');
+        } catch (UserFacingError $e) {
+            self::assertStringContainsString('revision', $e->getMessage());
+        }
+        try {
+            $this->library->batch([['id' => $unused->id, 'version' => $unused->version], ['id' => $current->id, 'version' => $current->version]], 'delete');
+            self::fail('History must protect the whole batch.');
+        } catch (UserFacingError $e) {
+            self::assertStringContainsString('nothing was deleted', $e->getMessage());
+            self::assertNotNull($this->library->find($unused->id));
+        }
+        $repository->remove($repository->find($page->getId()));
+        self::assertSame(0, $this->library->list(usage: 'history')->total);
+        self::assertSame(2, $this->library->list(usage: 'unused')->total);
+    }
+
+    public function testActivePreviewKeepsFilesWithoutLeakingThePreviewUrlOrGrantingPublicAccess(): void
+    {
+        $asset = $this->library->upload($this->image, 'Private.png');
+        $snapshot = ['document' => Document::fromPlainText('Private')->toArray(), 'featuredImage' => ['src' => '/media/images/'.$asset->id]];
+        $previews = self::getContainer()->get(PublicationRepository::class);
+        $active = new DraftPreview('post', bin2hex(random_bytes(16)), 'Private preview', 1, $snapshot, new \DateTimeImmutable('+1 day'));
+        $previews->savePreview($active);
+        $use = $this->library->list(usage: 'history')->items[0]->usages[0];
+        self::assertSame('revision', $use->type);
+        self::assertNotSame($active->id, $use->id);
+        self::assertSame('Saved version', $use->title);
+        self::assertNull(self::getContainer()->get(ReadImage::class)($asset->id, false));
+        $previews->removePreview($active);
+        $previews->savePreview(new DraftPreview('post', $active->contentId, 'Expired', 1, $snapshot, new \DateTimeImmutable('-1 day')));
+        self::assertSame(1, $this->library->list(usage: 'unused')->total);
+    }
+
+    public function testHistoricalHeaderAndShareImageAreRetainedButLinkedGalleryPreviewsAreNot(): void
+    {
+        $header = $this->library->upload($this->image, 'Header.png');
+        $share = $this->library->upload($this->image, 'Share.png');
+        $preview = $this->library->upload($this->image, 'Stale preview.png');
+        $local = $this->library->upload($this->image, 'Local gallery.png');
+        $image = static fn (string $id): array => ['src' => '/media/images/'.$id, 'alt' => 'Image'];
+        $gallery = static fn (string $id, array $extra): array => ['type' => 'gallery', 'attrs' => [
+            'layout' => 'grid', 'columns' => 2, 'lightbox' => true, 'images' => [$image($id) + ['caption' => '']], ...$extra,
+        ]];
+        $document = ['version' => 1, 'type' => 'doc', 'content' => [
+            $gallery($local->id, []),
+            $gallery($preview->id, ['galleryId' => str_repeat('c', 32)]),
+        ]];
+        $editor = self::getContainer()->get(PostEditor::class);
+        $post = $editor->save(bin2hex(random_bytes(16)), 0, 'Post', 'post', $document, featuredImage: $image($header->id), seo: ['socialImage' => $image($share->id)]);
+        $editor->save($post->id, $post->version, $post->title, $post->slug, Document::fromPlainText('New draft')->toArray(), seo: []);
+        self::assertEqualsCanonicalizing([$header->id, $share->id, $local->id], array_column($this->library->list(usage: 'history')->items, 'id'));
+        self::assertSame([$preview->id], array_column($this->library->list(usage: 'unused')->items, 'id'));
+    }
+
+    public function testHistoricalLinksByStorageNameSurviveDeletionOfTheLastModernCopy(): void
+    {
+        file_put_contents($this->image, random_bytes(12), FILE_APPEND);
+        $modern = $this->library->upload($this->image, 'Shared.png');
+        $legacy = hash_file('sha256', $this->image).'.png';
+        $document = Document::fromArray(['version' => 1, 'type' => 'doc', 'content' => [
+            ['type' => 'image', 'attrs' => ['src' => '/media/images/'.$legacy, 'alt' => 'Legacy usage']],
+        ]]);
+        $repository = self::getContainer()->get(PageRepository::class);
+        $page = new Page('Legacy page', 'legacy', '', document: $document);
+        $repository->save($page);
+        $page->revise('Legacy page', 'legacy', 'Updated');
+        $repository->save($page);
+        $this->library->delete($modern->id, $modern->version);
+        self::assertNotNull($this->library->binary($legacy));
+        self::assertNull(self::getContainer()->get(ReadImage::class)($legacy, false));
+        $this->library->importLegacy();
+        self::assertSame('revision', $this->library->find($legacy)->usages[0]->type);
+        $repository->remove($page);
+        $this->library->delete($legacy, 1);
+        self::assertNull($this->library->binary($legacy));
     }
 
     public function testTargetedUsageQueriesDoNotHydratePagesAndTrackDeletion(): void

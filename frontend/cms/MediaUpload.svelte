@@ -5,7 +5,10 @@
         kind = 'all',
         busy = false,
         checkingSession = false,
-        collectionName = '',
+        folders = [],
+        excludedIds = [],
+        collectionId = $bindable(''),
+        onduplicate,
         items = [],
         onfiles,
         onstop,
@@ -29,6 +32,7 @@
     );
     const saved = $derived(items.filter((item) => item.status === 'saved').length);
     const failed = $derived(items.filter((item) => item.status === 'failed').length);
+    const duplicates = $derived(items.filter((item) => item.status === 'duplicate').length);
     const remaining = $derived(items.filter((item) => ['queued', 'uploading', 'stopped'].includes(item.status)).length);
     const current = $derived(items.findIndex((item) => item.status === 'uploading') + 1);
     const canRetry = $derived(
@@ -41,11 +45,13 @@
             ? 'Checking your session…'
             : busy
               ? 'Uploading ' + (current || saved + failed + 1) + ' of ' + items.length
-              : remaining
-                ? 'Upload stopped'
-                : failed
-                  ? 'Upload finished with ' + failed + ' ' + (failed === 1 ? 'file to review' : 'files to review')
-                  : saved + ' ' + (saved === 1 ? 'file saved' : 'files saved'),
+              : duplicates
+                ? 'Review matching files'
+                : remaining
+                  ? 'Upload stopped'
+                  : failed
+                    ? 'Upload finished with ' + failed + ' ' + (failed === 1 ? 'file to review' : 'files to review')
+                    : saved + ' ' + (saved === 1 ? 'file saved' : 'files saved'),
     );
     const typeLabel = (item) =>
         item.media?.kind === 'document' || /\.pdf$/i.test(item.name)
@@ -54,9 +60,14 @@
               ? 'Image'
               : 'File';
     const statusLabel = (status) =>
-        ({ queued: 'Waiting', uploading: 'Uploading…', saved: 'Saved', failed: 'Failed', stopped: 'Stopped' })[
-            status
-        ] || status;
+        ({
+            queued: 'Waiting',
+            uploading: 'Uploading…',
+            saved: 'Saved',
+            failed: 'Failed',
+            stopped: 'Stopped',
+            duplicate: 'Already in library',
+        })[status] || status;
 
     export function focusResults() {
         resultSummary?.focus({ preventScroll: true });
@@ -104,11 +115,18 @@
                 : kind === 'document'
                   ? 'Add PDF documents'
                   : 'Add files to your library'}</h3
-        ><p
-            >{collectionName
-                ? 'New files are added to ' + collectionName + '.'
-                : 'Saved to your site library. Collections are optional.'}</p
-        ></div
+        >{#if folders.length}<label class="media-upload-folder"
+                >Collection for new files
+                <select
+                    value={collectionId}
+                    onchange={(event) => (collectionId = event.currentTarget.value)}
+                    disabled={busy || canRetry || !!duplicates}
+                >
+                    <option value="">No collection</option>
+                    {#each folders as folder}<option value={folder.id}>{folder.name}</option>{/each}
+                </select></label
+            >
+        {:else}<p>Saved to your site library. Collections are optional.</p>{/if}</div
     >
     <div class="media-upload-dropzone" class:is-busy={busy}>
         <span class="media-upload-drop-icon" aria-hidden="true">↑</span>
@@ -155,7 +173,7 @@
             <div class="media-upload-summary" bind:this={resultSummary} tabindex="-1">
                 <div
                     ><strong role="status" aria-live="polite" aria-atomic="true">{summary}</strong><p
-                        >{saved} saved · {failed} failed · {remaining} remaining</p
+                        >{saved} saved · {failed} failed · {remaining + duplicates} remaining</p
                     ></div
                 >
                 {#if busy}<button type="button" class="media-outline-button" onclick={onstop}
@@ -184,7 +202,7 @@
                         data-selected={item.media && selectedIds.includes(item.media.id) ? 'true' : undefined}
                     >
                         <span class="media-upload-file-preview" aria-hidden="true"
-                            >{#if item.status === 'saved' && item.media?.thumbnailSrc}<img
+                            >{#if item.media?.thumbnailSrc}<img
                                     src={item.media.thumbnailSrc}
                                     alt=""
                                     loading="lazy"
@@ -195,7 +213,27 @@
                         >
                         <div class="media-upload-file-copy"
                             ><strong>{item.name}</strong><small>{typeLabel(item)} · {formatImageSize(item.bytes)}</small
-                            >{#if item.message}<p class="media-upload-message">{item.message}</p>{/if}</div
+                            >{#if item.message}<p class="media-upload-message">{item.message}</p>{/if}
+                            {#if item.status === 'duplicate'}
+                                <div class="media-upload-queue-actions">
+                                    {#if item.media && !excludedIds.includes(item.media.id)}
+                                        <button
+                                            type="button"
+                                            class="button button-small"
+                                            disabled={busy}
+                                            onclick={() => onduplicate(item.id, true)}>Reuse existing</button
+                                        >
+                                    {:else if item.media}
+                                        <small>Already in this gallery</small>
+                                    {/if}
+                                    <button
+                                        type="button"
+                                        class="media-outline-button"
+                                        disabled={busy}
+                                        onclick={() => onduplicate(item.id, false)}>Save separate copy</button
+                                    >
+                                </div>
+                            {/if}</div
                         >
                         <div class="media-upload-file-status"
                             ><span

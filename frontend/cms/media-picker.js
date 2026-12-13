@@ -15,6 +15,7 @@ export function mediaListUrl(
         usage = 'all',
         status = 'active',
         focus = null,
+        summary = false,
     } = {},
 ) {
     const url = new URL(base, 'http://cms.local');
@@ -23,6 +24,8 @@ export function mediaListUrl(
     url.searchParams.set('offset', String(offset));
     url.searchParams.set('limit', String(limit));
     if (focus) url.searchParams.set('focus', focus);
+    if (summary) url.searchParams.set('summary', '1');
+    else url.searchParams.delete('summary');
     if (['image', 'document', 'video'].includes(kind)) url.searchParams.set('kind', kind);
     if (sort !== 'newest') url.searchParams.set('sort', sort);
     if (usage !== 'all') url.searchParams.set('usage', usage);

@@ -14,7 +14,13 @@
     const date = (value) =>
         value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '';
     const usage = (item) =>
-        (item.usages || []).some((use) => use.published) ? 'Live' : item.usages?.length ? 'In use' : 'Unused';
+        (item.usages || []).some((use) => use.published)
+            ? 'Live'
+            : item.usages?.[0]?.type === 'revision'
+              ? 'History only'
+              : item.usages?.length
+                ? 'In use'
+                : 'Unused';
 </script>
 
 <ul class="media-image-grid" class:media-list-view={view === 'list'} aria-label="Media">

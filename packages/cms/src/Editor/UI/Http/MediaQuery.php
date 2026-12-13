@@ -25,12 +25,14 @@ final readonly class MediaQuery
         public ?string $kind = null,
         #[Assert\Choice(choices: ['newest', 'oldest', 'name', 'size'])]
         public string $sort = 'newest',
-        #[Assert\Choice(choices: ['all', 'unused', 'live'])]
+        #[Assert\Choice(choices: ['all', 'unused', 'live', 'history'])]
         public string $usage = 'all',
         #[Assert\Choice(choices: ['active', 'archived', 'all'])]
         public string $status = 'active',
         #[Assert\Regex('/\A[a-f0-9]{64}\.(?:jpg|png|webp|pdf|vid)\z/')]
         public ?string $focus = null,
+        #[Assert\Choice(choices: ['1'])]
+        public ?string $summary = null,
     ) {
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Media\Application;
 
+use Cms89\Cms\Media\Contracts\DuplicateUpload;
 use Cms89\Cms\Media\Contracts\ExternalVideo;
 use Cms89\Cms\Media\Contracts\ImageVariants;
 use Cms89\Cms\Media\Contracts\MediaConflict;
@@ -16,6 +17,7 @@ use Cms89\Cms\Media\Contracts\MediaPage;
 use Cms89\Cms\Media\Contracts\MediaSearch;
 use Cms89\Cms\Media\Contracts\MediaUsageLookup;
 use Cms89\Cms\Media\Contracts\MediaUse;
+use Cms89\Cms\Media\Contracts\RevisionMedia;
 use Cms89\Cms\Media\Domain\Asset;
 use Cms89\Cms\Media\Domain\DocumentStorage;
 use Cms89\Cms\Media\Domain\Folder;
@@ -24,11 +26,13 @@ use Cms89\Cms\Media\Domain\MediaRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
 #[AsAlias(MediaLibrary::class)]
 #[AsAlias(MediaSearch::class)]
 final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
 {
+    /** @param iterable<RevisionMedia> $revisions */
     public function __construct(
         private MediaRepository $repository,
         private ImageStorage $storage,
@@ -37,6 +41,8 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         // Lazy: variants are only needed when deleting, so reading media never builds the image pipeline.
         #[Autowire(lazy: true)]
         private ?ImageVariants $variants = null,
+        #[AutowireIterator('app.revision_media')]
+        private iterable $revisions = [],
     ) {
     }
 
@@ -45,6 +51,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         string $originalName,
         ?string $folderId = null,
         ?string $uploadKey = null,
+        bool $checkDuplicate = false,
     ): MediaItem {
         $this->requireFolder($folderId);
         if (null !== $uploadKey && !preg_match('/^[a-f0-9]{32}$/D', $uploadKey)) {
@@ -64,6 +71,13 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
         $extension = pathinfo($file->blobKey, PATHINFO_EXTENSION);
         $id = (null === $uploadKey ? bin2hex(random_bytes(32)) : hash('sha256', 'upload:'.$uploadKey)).'.'.$extension;
+        // An existing retry key must recover its own item or report a conflicting upload.
+        if ($checkDuplicate && (null === $uploadKey || null === $this->repository->find($id))) {
+            $copy = $this->repository->activeCopy($file->blobKey);
+            if (null !== $copy) {
+                throw new DuplicateUpload($this->view($copy));
+            }
+        }
         $asset = new Asset($id, $file->blobKey, $name, $file->mimeType, $width, $height, $file->bytes, $folderId);
         if (null === $uploadKey) {
             $this->repository->save($asset);
@@ -72,9 +86,11 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
             if ($asset->getBlobKey() !== $file->blobKey) {
                 throw new UserFacingError('This upload key was already used for another file. Start a new upload instead of retrying it.');
             }
+
+            return $this->view($asset);
         }
 
-        return $this->view($asset, $this->usage->forAssets([$asset->getId()]));
+        return $this->view($asset, []);
     }
 
     public function addVideo(string $url, ?string $name = null, ?string $folderId = null): MediaItem
@@ -90,7 +106,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
             $asset = $this->repository->find($id) ?? throw new \RuntimeException('The saved video could not be loaded.');
         }
 
-        return $this->view($asset, $this->usage->forAssets([$id]));
+        return $this->view($asset);
     }
 
     public function matchingFiles(string $query, int $limit): array
@@ -119,9 +135,10 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         string $usage = 'all',
         string $status = 'active',
         ?string $focus = null,
+        bool $withSummary = false,
     ): MediaPage {
         if (!in_array($sort, ['newest', 'oldest', 'name', 'size'], true)
-            || !in_array($usage, ['all', 'unused', 'live'], true) || !in_array($status, ['active', 'archived', 'all'], true)) {
+            || !in_array($usage, ['all', 'unused', 'live', 'history'], true) || !in_array($status, ['active', 'archived', 'all'], true)) {
             throw new UserFacingError('Choose a valid media sort, usage filter, and status.');
         }
         if (!in_array($kind, [null, 'image', 'document', 'video'], true)) {
@@ -146,19 +163,13 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
                 $this->usage->forContent($contentType, $contentId),
             )));
         }
-        $excluded = [];
-        if ('all' !== $usage) {
-            $used = [];
-            foreach ($this->usage->all() as $use) {
-                if (preg_match('/^[a-f0-9]{64}\\.(jpg|png|webp|pdf|vid)$/D', $use->assetId) && ('unused' === $usage || $use->published)) {
-                    $used[$use->assetId] = true;
-                }
-            }
-            if ('unused' === $usage) {
-                $excluded = array_keys($used);
-            } else {
-                $ids = null === $ids ? array_keys($used) : array_values(array_intersect($ids, array_keys($used)));
-            }
+        $uses = $withSummary || 'all' !== $usage ? $this->uses() : null;
+        $excluded = 'unused' === $usage ? array_keys($uses) : [];
+        if ('live' === $usage || 'history' === $usage) {
+            $matching = array_keys(array_filter($uses, static fn (array $places): bool => 'history' === $usage
+                ? 'revision' === $places[0]->type
+                : array_any($places, static fn (MediaUse $use): bool => $use->published)));
+            $ids = null === $ids ? $matching : array_values(array_intersect($ids, $matching));
         }
         $archived = 'all' === $status ? null : 'archived' === $status;
         $search = trim($search);
@@ -169,14 +180,80 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
             }
         }
         $assets = $this->repository->search($folderId, $search, $offset, $limit, $ids, $kind, $sort, $archived, $excluded);
-        $uses = $this->usage->forAssets(array_map(static fn (Asset $asset): string => $asset->getId(), $assets));
+        $uses ??= $this->uses(array_map(static fn (Asset $asset): string => $asset->getId(), $assets));
 
         return new MediaPage(
             array_map(fn (Asset $asset): MediaItem => $this->view($asset, $uses), $assets),
             $this->repository->count($folderId, $search, $ids, $kind, $archived, $excluded),
             $offset,
             $limit,
+            $withSummary ? $this->summary($uses) : null,
         );
+    }
+
+    /**
+     * Current uses always take precedence over a historical copy. History never
+     * contributes to public visibility or to the editor's "Used in this post".
+     *
+     * @param list<string>|null $ids
+     *
+     * @return array<string, non-empty-list<MediaUse>>
+     */
+    private function uses(?array $ids = null): array
+    {
+        $uses = [];
+        foreach (null === $ids ? $this->usage->all() : $this->usage->forAssets($ids) as $use) {
+            if (!str_starts_with($use->assetId, 'gallery:')) {
+                $uses[$use->assetId][] = $use;
+            }
+        }
+        if (null !== $ids && count($uses) === count($ids)) {
+            return $uses;
+        }
+        foreach ($this->revisions as $provider) {
+            $retained = $provider->references();
+            if (null !== $ids) {
+                $retained = array_intersect_key($retained, array_flip($ids));
+            }
+            foreach ($retained as $id => $revision) {
+                $uses[$id] ??= [$revision];
+            }
+        }
+
+        return $uses;
+    }
+
+    /**
+     * @param array<string, non-empty-list<MediaUse>> $uses
+     *
+     * @return array{active:int,unfiled:int,unused:int,history:int,archived:int,bytes:int}
+     */
+    private function summary(array $uses): array
+    {
+        $counts = ['active' => 0, 'unfiled' => 0, 'unused' => 0, 'history' => 0, 'archived' => 0, 'bytes' => 0];
+        $blobs = [];
+        foreach ($this->repository->inventory() as $item) {
+            $blob = $item['blobKey'];
+            if (null !== $blob && !isset($blobs[$blob])) {
+                $blobs[$blob] = true;
+                $counts['bytes'] += $item['bytes'];
+            }
+            if ($item['archived']) {
+                ++$counts['archived'];
+                continue;
+            }
+            ++$counts['active'];
+            if (null === $item['folderId']) {
+                ++$counts['unfiled'];
+            }
+            if (!isset($uses[$item['id']])) {
+                ++$counts['unused'];
+            } elseif ('revision' === $uses[$item['id']][0]->type) {
+                ++$counts['history'];
+            }
+        }
+
+        return $counts;
     }
 
     public function folders(): array
@@ -229,7 +306,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         $asset->move($folderId);
         $this->repository->save($asset);
 
-        return $this->view($asset, $this->usage->forAssets([$asset->getId()]));
+        return $this->view($asset);
     }
 
     public function update(string $id, int $version, string $name, string $alt = '', string $caption = ''): MediaItem
@@ -241,7 +318,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         $asset->update($name, $alt, $caption);
         $this->repository->save($asset);
 
-        return $this->view($asset, $this->usage->forAssets([$id]));
+        return $this->view($asset);
     }
 
     public function archive(string $id, int $version): MediaItem
@@ -272,7 +349,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         $asset->setArchived($archived);
         $this->repository->save($asset);
 
-        return $this->view($asset, $this->usage->forAssets([$id]));
+        return $this->view($asset);
     }
 
     public function batch(array $items, string $action, ?string $folderId = null): array
@@ -311,7 +388,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
                 }
                 $this->repository->save($asset);
             }
-            $uses = $this->usage->forAssets(array_keys($assets));
+            $uses = $this->uses(array_keys($assets));
 
             return array_values(array_map(fn (Asset $asset): MediaItem => $this->view($asset, $uses), $assets));
         });
@@ -339,16 +416,20 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
     /** @param list<Asset> $assets */
     private function requireUnused(array $assets): void
     {
-        $uses = $this->usage->forAssets(array_map(static fn (Asset $asset): string => $asset->getId(), $assets));
+        $uses = $this->uses(array_map(static fn (Asset $asset): string => $asset->getId(), $assets));
         if ([] === $uses) {
             return;
         }
         if (1 === count($assets)) {
-            $places = count(array_unique(array_map(static fn (MediaUse $use): string => $use->type.':'.$use->id, $uses)));
+            $where = reset($uses);
+            if ('revision' === $where[0]->type) {
+                throw new UserFacingError('A saved revision still needs this file. Archive it instead.');
+            }
+            $places = count(array_unique(array_map(static fn (MediaUse $use): string => $use->type.':'.$use->id, $where)));
 
             throw new UserFacingError(sprintf('This item is still used in %d %s. Remove it from %s first, or archive it instead.', $places, 1 === $places ? 'place' : 'places', 1 === $places ? 'there' : 'them'));
         }
-        $used = count(array_unique(array_map(static fn (MediaUse $use): string => $use->assetId, $uses)));
+        $used = count($uses);
 
         throw new UserFacingError(sprintf('%d of the selected files %s still used, so nothing was deleted. Filter by Usage: Unused to find files you can delete, or archive them instead.', $used, 1 === $used ? 'is' : 'are'));
     }
@@ -360,11 +441,18 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
      */
     private function discardFiles(array $assets): void
     {
+        $blobs = [];
         foreach ($assets as $asset) {
             $this->variants?->forget($asset->getId());
             $blob = $asset->getBlobKey();
-            // Keep a file another item shares, or that older content still links by its storage name.
-            if (null === $blob || $this->repository->hasBlob($blob) || [] !== $this->usage->forAssets([$blob])) {
+            if (null !== $blob) {
+                $blobs[$blob] = $asset;
+            }
+        }
+        // Check shared originals and any legacy links by storage name once per batch.
+        $retained = $this->uses(array_keys($blobs));
+        foreach (array_diff_key($blobs, $retained) as $blob => $asset) {
+            if ($this->repository->hasBlob($blob)) {
                 continue;
             }
             if ('document' === $asset->getKind()) {
@@ -392,7 +480,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
     {
         $asset = $this->repository->find($id);
 
-        return null === $asset ? null : $this->view($asset, $this->usage->forAssets([$asset->getId()]));
+        return null === $asset ? null : $this->view($asset);
     }
 
     public function binary(string $id): ?MediaFile
@@ -418,10 +506,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
     public function importLegacy(): int
     {
         $imported = 0;
-        $referenced = [];
-        foreach ($this->usage->all() as $use) {
-            $referenced[$use->assetId] = true;
-        }
+        $referenced = $this->uses();
         foreach ($this->storage->existing() as $file) {
             if (null !== $this->repository->find($file->blobKey)
                 || ($this->repository->hasBlob($file->blobKey) && !isset($referenced[$file->blobKey]))) {
@@ -448,15 +533,16 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
     }
 
-    /** @param list<MediaUse> $uses */
-    private function view(Asset $asset, array $uses): MediaItem
+    /** @param array<string, non-empty-list<MediaUse>>|null $uses */
+    private function view(Asset $asset, ?array $uses = null): MediaItem
     {
+        $uses ??= $this->uses([$asset->getId()]);
         $video = null === $asset->getSourceUrl() ? null : ExternalVideo::fromUrl($asset->getSourceUrl());
 
         return new MediaItem(
             $asset->getId(), $asset->getDisplayName(), $asset->getFolderId(), $asset->getMimeType(),
             $asset->getWidth(), $asset->getHeight(), $asset->getBytes(), $asset->getCreatedAt(),
-            array_values(array_filter($uses, static fn (MediaUse $use): bool => $use->assetId === $asset->getId())),
+            $uses[$asset->getId()] ?? [],
             $asset->getScope(), $asset->getKind(), $video?->sourceUrl, $video?->provider, $video?->embedUrl,
             $asset->getName(), $asset->getTitle(), $asset->getAlt(), $asset->getCaption(),
             $asset->getVersion(), $asset->isArchived(), $asset->getUpdatedAt(),

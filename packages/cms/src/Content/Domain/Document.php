@@ -500,7 +500,7 @@ final readonly class Document
     /** @return list<string> Referenced library IDs, including reusable external videos. */
     public function mediaIds(): array
     {
-        return $this->collectMediaIds(false);
+        return self::collectMediaIds($this->data, false);
     }
 
     /** Index shared galleries by identity so later changes do not retain stale image usage.
@@ -509,11 +509,17 @@ final readonly class Document
      */
     public function mediaReferenceIds(): array
     {
-        return $this->collectMediaIds(true);
+        return self::collectMediaIds($this->data);
     }
 
-    /** @return list<string> */
-    private function collectMediaIds(bool $sharedReferences): array
+    /**
+     * Read a stored document without invoking today's plugin validators on older revisions.
+     *
+     * @param array<string, mixed> $document
+     *
+     * @return list<string>
+     */
+    public static function collectMediaIds(array $document, bool $sharedReferences = true): array
     {
         $ids = [];
         $visit = static function (array $node) use (&$visit, &$ids, $sharedReferences): void {
@@ -534,7 +540,7 @@ final readonly class Document
                 $visit($child);
             }
         };
-        $visit($this->data);
+        $visit($document);
 
         return array_values(array_unique($ids));
     }

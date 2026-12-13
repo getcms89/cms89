@@ -119,6 +119,22 @@ final readonly class DoctrineMediaRepository implements MediaRepository
         return 0 < $this->em->getRepository(Asset::class)->count(['blobKey' => $blobKey]);
     }
 
+    public function activeCopy(string $blobKey): ?Asset
+    {
+        return $this->em->getRepository(Asset::class)->findOneBy(
+            ['scope' => 'site', 'archived' => false, 'blobKey' => $blobKey],
+            ['createdAt' => 'ASC', 'id' => 'ASC'],
+        );
+    }
+
+    public function inventory(): iterable
+    {
+        return $this->em->createQueryBuilder()
+            ->select('a.id, a.blobKey, a.bytes, a.archived, a.folderId')->from(Asset::class, 'a')
+            ->where('a.scope = :scope')->setParameter('scope', 'site')
+            ->getQuery()->toIterable();
+    }
+
     public function search(
         ?string $folderId,
         string $search,

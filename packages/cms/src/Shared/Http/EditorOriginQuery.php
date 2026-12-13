@@ -20,10 +20,13 @@ final readonly class EditorOriginQuery
         #[Assert\Regex('/\A[a-f0-9]{64}\.(?:jpg|png|webp|pdf|vid)\z/')] public ?string $asset = null,
         #[Assert\Regex('/\A(?:[a-f0-9]{32}|unfiled)\z/')] public ?string $folderId = null,
         #[Assert\Choice(choices: ['image', 'document', 'video'])] public ?string $kind = null,
-        #[Assert\Choice(choices: ['unused', 'live'])] public ?string $usage = null,
+        #[Assert\Choice(choices: ['unused', 'live', 'history'])] public ?string $usage = null,
         #[Assert\Choice(choices: ['oldest', 'name', 'size'])] public ?string $sort = null,
         #[Assert\Choice(choices: ['archived'])] public ?string $mediaStatus = null,
         #[Assert\Range(min: 0, max: 100000)] public int $offset = 0,
+        #[Assert\Regex(LibraryQuery::FILTER_ID)] public string $category = '',
+        #[Assert\Regex(LibraryQuery::FILTER_ID)] public string $tag = '',
+        #[Assert\Regex(LibraryQuery::FILTER_ID)] public string $series = '',
     ) {
     }
 
@@ -69,7 +72,7 @@ final readonly class EditorOriginQuery
 
     private function libraryParameters(): array
     {
-        return (new LibraryQuery($this->q, $this->status, $this->page))->parameters();
+        return (new LibraryQuery($this->q, $this->status, $this->page, $this->category, $this->tag, $this->series))->parameters();
     }
 
     /** @return array<string, int|string> */

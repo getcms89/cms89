@@ -74,12 +74,13 @@ test('choosing files explains immediate shared storage and limits, then passes t
     const selected = [];
     const { target } = create({
         kind: 'image',
-        collectionName: 'Brand assets',
+        folders: [{ id: 'brand', name: 'Brand assets' }],
+        collectionId: 'brand',
         onfiles: (files) => selected.push(files),
     });
     assert.match(target.textContent, /20 files at a time/);
     assert.match(target.textContent, /Upload starts immediately/);
-    assert.match(target.textContent, /added to Brand assets/);
+    assert.equal(target.querySelector('select').value, 'brand');
     assert.match(target.textContent, /20 megapixels/);
     const input = target.querySelector('input[type=file]');
     assert.match(input.accept, /\.jpeg/);
@@ -95,7 +96,7 @@ test('choosing files explains immediate shared storage and limits, then passes t
     await settle();
     assert.deepEqual(selected, [[file]]);
     assert.equal(input.value, '');
-    assert.equal(target.querySelector('select'), null);
+    assert.equal(target.querySelector('select').value, 'brand');
 });
 
 test('the whole upload panel accepts file drops while ignoring text and safely blocking drops during an active batch', async () => {

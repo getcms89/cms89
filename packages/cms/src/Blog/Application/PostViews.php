@@ -30,11 +30,7 @@ final class PostViews
             throw new PostMissing();
         }
         $plainText = $post->getPublishedText() ?? '';
-        $excerpt = $post->getPublishedExcerpt() ?? '';
-        if ('' === $excerpt) {
-            $text = trim(preg_replace('/\s+/u', ' ', $plainText) ?? '');
-            $excerpt = mb_strlen($text) > 220 ? mb_substr($text, 0, 219).'…' : $text;
-        }
+        $excerpt = self::excerpt($post->getPublishedExcerpt(), $plainText);
 
         return new PublishedPost(
             $post->getId(), $post->getPublishedTitle(), $post->getPublishedSlug(),
@@ -43,6 +39,16 @@ final class PostViews
             $post->getPublishedTaxonomyIds(), $post->getPublishedSeo(), $post->getPublishedReading(),
             $post->getPublishedExcerpt() ?? '', $plainText,
         );
+    }
+
+    public static function excerpt(?string $summary, ?string $plainText): string
+    {
+        if (null !== $summary && '' !== $summary) {
+            return $summary;
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', $plainText ?? '') ?? '');
+
+        return mb_strlen($text) > 220 ? mb_substr($text, 0, 219).'…' : $text;
     }
 
     public static function readingMinutes(string $text): int

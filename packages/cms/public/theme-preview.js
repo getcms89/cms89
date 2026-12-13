@@ -68,7 +68,7 @@
                 link.href = liveVersion(base);
                 continue;
             }
-            if (link.hasAttribute('download')) continue;
+            if (link.hasAttribute('download') || link.type === 'application/rss+xml') continue;
             let url;
             try {
                 url = new URL(link.getAttribute('href'), base);

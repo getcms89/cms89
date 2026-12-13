@@ -2,11 +2,18 @@
 {% set sidebar_content_kind = 'archive' %}
 {% import '@cms/_seo.html.twig' as search %}
 {% set site_locale = site_language() %}
+{% set feed = url('blog_term_rss', {type:term.type, slug:term.slug}) %}
 {% block title %}{{ term.name }}{{ page_number > 1 ? ' · ' ~ 'Page %page%'|trans({'%page%': page_number}, 'site_blog', site_locale) : '' }} · {{ site_identity().name }}{% endblock %}
-{% block page_meta %}{{ search.meta({}, term.name, 'Posts about %term%.'|trans({'%term%': term.name}, 'site_blog', site_locale), page_number > 1 ? url(archive_route, {slug:term.slug,page:page_number}) : url(archive_route, {slug:term.slug})) }}{% endblock %}
+{% block page_meta %}
+    {{ search.meta({}, term.name, 'Posts about %term%.'|trans({'%term%': term.name}, 'site_blog', site_locale), page_number > 1 ? url(archive_route, {slug:term.slug,page:page_number}) : url(archive_route, {slug:term.slug})) }}
+    <link rel="alternate" type="application/rss+xml" title="{{ term.name }} · {{ site_identity().name }} · RSS" href="{{ feed }}">
+{% endblock %}
 {% block body %}
 {% set back_link %}<a class="back-link" href="{{ path('blog_index') }}">← {{ 'All posts'|trans({}, 'site_blog', site_locale) }}</a>{% endset %}
-{% set heading %}<header class="blog-heading"><p class="eyebrow">{{ (term.type == 'category' ? 'Category' : 'Tag')|trans({}, 'site_blog', site_locale) }}</p><h1>{{ term.name }}</h1><p>{{ 'Explore related stories.'|trans({}, 'site_blog', site_locale) }}</p></header>{% endset %}
+{% set heading %}
+    <header class="blog-heading"><p class="eyebrow">{{ (term.type == 'category' ? 'Category' : 'Tag')|trans({}, 'site_blog', site_locale) }}</p><h1>{{ term.name }}</h1><p>{{ 'Explore related stories.'|trans({}, 'site_blog', site_locale) }}</p></header>
+    {% include '@blog/public/_subscribe.html.twig' with {feed:feed, locale:site_locale} only %}
+{% endset %}
 {% set content %}{% include feed_template %}{% endset %}
 {% set fallback %}<section class="blog-archive">{{ back_link }}{{ heading }}{{ content }}</section>{% endset %}
 {{ theme_render('archive', {archive:{title:term.name,kind:term.type,page:page_number,showTitle:true,showDate:false},urls:{home:path('cms89_home'),blog:path('blog_index')}}, {backLink:back_link,header:heading,content:content}, fallback) }}

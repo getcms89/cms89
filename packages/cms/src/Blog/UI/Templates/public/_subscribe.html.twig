@@ -1,0 +1,5 @@
+{% import '@cms/_icons.html.twig' as icons %}
+<div class="rss-subscribe">
+    <a class="rss-link" href="{{ feed }}" type="application/rss+xml">{{ icons.icon('rss', 16) }} {{ 'Subscribe via RSS'|trans({}, 'site_blog', locale) }}</a>
+    <button type="button" hidden data-copy-feed data-copied="{{ 'Link copied'|trans({}, 'site_blog', locale) }}" aria-live="polite">{{ 'Copy feed URL'|trans({}, 'site_blog', locale) }}</button>
+</div>

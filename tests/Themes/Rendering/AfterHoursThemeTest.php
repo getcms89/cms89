@@ -102,6 +102,7 @@ final class AfterHoursThemeTest extends WebTestCase
         self::assertSelectorExists('.after-footer-links .site-contact-links a[href="mailto:hello@example.test"]:not(.site-social-link)');
         self::assertSelectorExists('.after-footer-links .site-contact-links a.site-social-link[href="https://example.test/@notes"]');
         self::assertSelectorCount(1, '.after-footer .site-contact-links');
+        self::assertSelectorCount(1, 'footer .rss-link[href="/feed.xml"]');
         // However many links follow, the name and tagline keep a readable column while the links wrap, and the email
         // button's white text sits on the deepened accent, darker still on hover, so any accent stays readable.
         $css = $this->themeStylesheets($crawler);

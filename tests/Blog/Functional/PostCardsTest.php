@@ -238,6 +238,9 @@ final class PostCardsTest extends WebTestCase
         self::assertSelectorExists('.blog-featured-image img[alt="A meaningful header"]');
         $this->browser->request('GET', '/blog');
         self::assertSelectorExists('.blog-card-image img[src="'.$asset['src'].'/sizes/640"][loading="lazy"][srcset]');
+        $this->browser->request('GET', '/feed.xml');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('<media:thumbnail url="http://localhost'.$asset['src'].'/sizes/1280"', $this->browser->getResponse()->getContent());
         $this->browser->request('GET', $asset['src']);
         self::assertResponseIsSuccessful();
     }

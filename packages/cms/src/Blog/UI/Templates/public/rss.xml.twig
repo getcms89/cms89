@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+{% set site = site_identity() %}
+{% set title = term ? term.name ~ ' · ' ~ site.name : site.name %}
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+        <title>{{ title }}</title>
+        <link>{{ term ? url('blog_' ~ term.type, {slug:term.slug}) : url('cms89_home') }}</link>
+        <atom:link href="{{ term ? url('blog_term_rss', {type:term.type, slug:term.slug}) : url('blog_rss') }}" rel="self" type="application/rss+xml"/>
+        <description>{{ term ? 'Posts about %term%.'|trans({'%term%': term.name}, 'site_blog', site.language) : (site.tagline ?: title) }}</description>
+        <language>{{ site.language }}</language>
+        {% for post in posts %}
+        <item>
+            <title>{{ post.title }}</title>
+            <link>{{ url('blog_post', {slug:post.slug}) }}</link>
+            <guid isPermaLink="false">cms89:post:{{ post.id }}</guid>
+            <pubDate>{{ post.publishedAt|date('D, d M Y H:i:s O', 'UTC') }}</pubDate>
+            <dc:creator>{{ site.name }}</dc:creator>
+            {# Feed readers parse descriptions as HTML after decoding the XML. #}
+            <description>{{ post.excerpt|e|e }}</description>
+            {% if post.featuredImage %}
+            <media:thumbnail url="{{ url('media_image_variant', {id:post.featuredImage.src|split('/')|last, width:1280}) }}"/>
+            {% endif %}
+        </item>
+        {% endfor %}
+    </channel>
+</rss>

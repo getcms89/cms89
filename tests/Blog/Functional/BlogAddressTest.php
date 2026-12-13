@@ -80,6 +80,15 @@ final class BlogAddressTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('main', 'Notes.');
         self::assertSelectorExists('main a[href="/journal/moving-story"]');
+        self::assertSelectorExists('head link[rel="alternate"][href="http://localhost/feed.xml"]');
+        self::assertSelectorExists('main a.rss-link[href="/feed.xml"]');
+        self::assertSelectorExists('main button[hidden][data-copy-feed]');
+        self::assertSelectorExists('script[src^="/bundles/cms89cms/rss.js"]');
+        $this->browser->request('GET', '/journal/category/news/feed.xml');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('<link>http://localhost/journal/moving-story</link>', $this->browser->getResponse()->getContent());
+        $this->browser->request('GET', '/blog/category/news/feed.xml');
+        self::assertResponseRedirects('/journal/category/news/feed.xml', 301);
         $this->browser->request('GET', '/journal/moving-story');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('h1', 'Moving story');

@@ -17,6 +17,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="{{ theme.settings.accent }}">
     <title>{% block title %}{{ identity.name }}{% endblock %}</title>
+    <link rel="alternate" type="application/rss+xml" title="{{ identity.name }} · RSS" href="{{ url('blog_rss') }}">
     {% if identity.icon %}<link rel="icon" type="image/{{ identity.icon.src ends with '.png' ? 'png' : (identity.icon.src ends with '.webp' ? 'webp' : 'jpeg') }}" href="{{ path('content_image',{id:identity.icon.src|split('/')|last}) }}">{% endif %}
     {% block page_meta %}{% endblock %}
     {% if theme.preview %}<meta name="robots" content="noindex,nofollow">{% endif %}
@@ -61,13 +62,15 @@
 {% set theme_contact %}{% if identity.contactEmail or identity.socialLinks %}<nav class="site-contact-links" aria-label="{{ 'Contact and social links'|trans({}, 'site_navigation', public_locale) }}">{% if identity.contactEmail %}<a href="mailto:{{ identity.contactEmail }}">{{ 'Email'|trans({}, 'site_navigation', public_locale) }}</a>{% endif %}{{ social.links(identity.socialLinks) }}</nav>{% endif %}{% endset %}
 {# A quiet way in for the site's own people, kept separate so themes with their own footer can still show it. #}
 {% set theme_account_link %}{% if is_granted('ROLE_EDITOR') %}<a href="{{ path('admin_home') }}"{% if theme.preview %} data-theme-preview-navigation{% endif %}>{{ 'Workspace'|trans({}, 'site_navigation', public_locale) }} {{ icons.icon('arrow',14) }}</a>{% elseif not app.user %}<a href="{{ path('cms89_login') }}">{{ 'Sign in'|trans({}, 'site_navigation', public_locale) }} {{ icons.icon('arrow',14) }}</a>{% endif %}{% endset %}
-{% set theme_footer %}{{ theme_contact }}<footer class="site-footer"><a class="brand-word" href="{{ path('cms89_home') }}">{{ identity.name }}<span class="status-dot"></span></a>{% if theme_site.tagline|trim %}<span>{{ theme_site.tagline }}</span>{% endif %}{{ theme_account_link }}</footer>{% endset %}
+{% set theme_feed_link %}<a class="rss-link" href="{{ path('blog_rss') }}" type="application/rss+xml">{{ icons.icon('rss', 16) }} RSS</a>{% endset %}
+{% set theme_footer %}{{ theme_contact }}<footer class="site-footer"><a class="brand-word" href="{{ path('cms89_home') }}">{{ identity.name }}<span class="status-dot"></span></a>{% if theme_site.tagline|trim %}<span>{{ theme_site.tagline }}</span>{% endif %}{{ theme_feed_link }}{{ theme_account_link }}</footer>{% endset %}
 {% set theme_fallback %}{{ theme_header }}<main id="main" class="site-main">{{ theme_content }}</main>{{ theme_footer }}{% endset %}
 {% if theme.error|default(null) %}<p class="form-alert" role="status">{{ theme.error }}</p>{% endif %}
-{% set rendered_theme = theme_render('layout',{site:theme_site,mediaPreview:force_public_layout|default(false)},{brand:theme_brand,navigation:theme_navigation,account:theme_account,header:theme_header,content:theme_content,footer:theme_footer,contactLinks:theme_contact,accountLink:theme_account_link},theme_fallback) %}
+{% set rendered_theme = theme_render('layout',{site:theme_site,mediaPreview:force_public_layout|default(false)},{brand:theme_brand,navigation:theme_navigation,account:theme_account,header:theme_header,content:theme_content,footer:theme_footer,contactLinks:theme_contact,accountLink:theme_account_link,feedLink:theme_feed_link},theme_fallback) %}
 {{ rendered_theme }}
 {% if (public_menu|filter(item=>item.children is not empty)|length > 0 or 'data-navigation-toggle' in rendered_theme) and not (force_public_layout|default(false)) %}<script type="module" src="{{ asset('bundles/cms89cms/navigation.js') }}"></script>{% endif %}
 {% if not theme.preview and not (force_public_layout|default(false)) %}
+    {% if 'data-copy-feed' in rendered_theme %}<script type="module" src="{{ asset('bundles/cms89cms/rss.js') }}"></script>{% endif %}
     {% if 'data-gallery-lightbox="true"' in rendered_theme or 'data-gallery-layout="slideshow"' in rendered_theme or 'data-image-zoom' in rendered_theme %}<script type="module" src="{{ asset('bundles/cms89cms/galleries.js') }}"></script>{% endif %}
     {% if 'data-reading-article' in rendered_theme or 'data-table-tools' in rendered_theme %}<script type="module" src="{{ asset('bundles/cms89cms/reading.js') }}"></script>{% endif %}
 {% endif %}

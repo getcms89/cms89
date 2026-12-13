@@ -672,6 +672,39 @@
     margin: 0 auto;
     padding: 64px 0 80px;
 }
+.rss-subscribe {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    margin: 8px 0 16px;
+    font-size: 0.875rem;
+}
+.rss-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    color: inherit;
+    text-decoration: none;
+}
+.rss-subscribe button {
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+.rss-link:hover,
+.rss-subscribe button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.rss-subscribe input {
+    max-width: 100%;
+}
 .blog-heading {
     padding-bottom: 34px;
     border-bottom: 1px solid var(--line);

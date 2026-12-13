@@ -16,4 +16,11 @@ interface DocumentFormat
 
     /** @return list<string> File IDs and gallery:<id> references for usage projections. */
     public function mediaReferenceIds(array $document): array;
+
+    /**
+     * @param array<string, mixed> $snapshot
+     *
+     * @return list<string> files retained by a saved revision or shared preview
+     */
+    public function snapshotMediaIds(array $snapshot): array;
 }

@@ -1,6 +1,6 @@
 {% import '@cms/_icons.html.twig' as ui %}
 {% set icon = icon|default('page') %}
-{% set filtered = query.q|trim != '' or query.status != 'all' %}
+{% set filtered = query.parameters(1) is not empty %}
 {% set context = query.parameters(library.page) %}
 {% set back = context ? {back: context} : {} %}
 <section class="library content-library" aria-label="{{ plural|capitalize }} library" data-server-library data-library-create-url="{{ path(create_route, back) }}">
@@ -20,7 +20,7 @@
                 <span class="content-library-empty-icon">{{ ui.icon(filtered ? 'search' : icon, 24) }}</span>
                 {% if filtered %}
                     <h2>No matching {{ plural }}</h2>
-                    <p>Try a different title or URL, or change the status filter.</p>
+                    <p>Try a different title or URL, or change the filters.</p>
                     <a class="button button-secondary" data-library-focus="clear" href="{{ path(route) }}">Clear filters</a>
                 {% else %}
                     <h2>No {{ plural }} yet</h2>
@@ -94,14 +94,23 @@
                                         {% endif %}
                                         {% if published %}
                                             <a class="button button-secondary button-small" href="{{ is_homepage ? path('cms89_home') : path(live_route, {slug: item.publishedSlug}) }}" data-library-focus="view-{{ item.id }}" aria-label="View {{ item.title }}">{{ ui.icon('external', 15) }} View</a>
-                                            <form action="{{ path(action_route, action_parameters|merge({action: 'unpublish'})) }}" method="post">
-                                                <input type="hidden" name="_token" value="{{ csrf_token(csrf_prefix ~ 'unpublish_' ~ item.id) }}">
-                                                <input type="hidden" name="version" value="{{ item.version }}">
-                                                <button class="button button-secondary button-small" data-library-focus="unpublish-{{ item.id }}" type="submit">Unpublish</button>
-                                            </form>
                                         {% endif %}
-                                        {% if not is_blog_page %}
-                                            <a class="icon-button danger-text" href="{{ path(delete_route, action_parameters) }}" data-library-focus="delete-{{ item.id }}" aria-label="Delete {{ item.title }}" title="Delete">{{ ui.icon('trash', 17) }}</a>
+                                        {% if published or not is_blog_page %}
+                                            <details class="library-actions-menu" name="library-actions">
+                                                <summary class="icon-button" aria-label="More actions for {{ item.title }}" data-library-focus="more-{{ item.id }}">⋯</summary>
+                                                <div>
+                                                    {% if published %}
+                                                        <form action="{{ path(action_route, action_parameters|merge({action: 'unpublish'})) }}" method="post">
+                                                            <input type="hidden" name="_token" value="{{ csrf_token(csrf_prefix ~ 'unpublish_' ~ item.id) }}">
+                                                            <input type="hidden" name="version" value="{{ item.version }}">
+                                                            <button class="text-link" data-library-focus="unpublish-{{ item.id }}" type="submit">Unpublish</button>
+                                                        </form>
+                                                    {% endif %}
+                                                    {% if not is_blog_page %}
+                                                        <a class="text-link danger-text" href="{{ path(delete_route, action_parameters) }}" data-library-focus="delete-{{ item.id }}" aria-label="Delete {{ item.title }}">Delete…</a>
+                                                    {% endif %}
+                                                </div>
+                                            </details>
                                         {% endif %}
                                     </div>
                                 </td>

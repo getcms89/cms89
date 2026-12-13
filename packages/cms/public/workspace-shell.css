@@ -184,6 +184,53 @@
     font-size: 0.72rem;
     opacity: 0.72;
 }
+.sidebar-compact {
+    display: none;
+}
+@media (min-width: 801px) {
+    .sidebar-compact:not([hidden]) {
+        display: flex;
+        margin: 3px 10px;
+        width: auto;
+        flex: none;
+    }
+    .sidebar-compact[aria-pressed='false'] svg {
+        transform: rotate(180deg);
+    }
+    .compact-navigation .admin-layout {
+        --rail-width: 72px;
+    }
+    .compact-navigation
+        .sidebar
+        :is(
+            .sidebar-section,
+            .sidebar-items > li > .sidebar-link > span:first-of-type,
+            .sidebar-compact > span,
+            .sidebar-account-identity,
+            .sidebar-brand > span:last-child
+        ) {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        padding: 0;
+    }
+    .compact-navigation .sidebar :is(.sidebar-subitems, .sidebar-account > summary > svg) {
+        display: none;
+    }
+    .compact-navigation :is(.sidebar-items > li > .sidebar-link, .sidebar-compact, .sidebar-account > summary) {
+        justify-content: center;
+        min-height: 41px;
+    }
+    .compact-navigation .sidebar-count {
+        position: absolute;
+        inset: 0 0 auto auto;
+    }
+    .compact-navigation .sidebar-account-links {
+        width: 200px;
+    }
+}
 
 .sidebar-account {
     position: relative;

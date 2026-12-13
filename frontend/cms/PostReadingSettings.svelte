@@ -1,8 +1,14 @@
 <script>
-    import { untrack } from 'svelte';
-    let { value = {}, options = [], request, manageUrl, disabled = false, onchange, onbusy = () => {} } = $props();
+    let {
+        value = {},
+        options = $bindable([]),
+        request,
+        manageUrl,
+        disabled = false,
+        onchange,
+        onbusy = () => {},
+    } = $props();
     const id = $props.id();
-    let items = $state(untrack(() => options));
     let title = $state('');
     let error = $state('');
     let busy = $state(false);
@@ -11,7 +17,7 @@
     async function refresh() {
         error = '';
         try {
-            items = (await request('GET')).items;
+            options = (await request('GET')).items;
         } catch (e) {
             error = e.message;
         }
@@ -24,10 +30,10 @@
         error = '';
         try {
             const item = await request('POST', { title });
-            items = [...items, item].sort((a, b) => a.title.localeCompare(b.title));
+            options = [...options, item].sort((a, b) => a.title.localeCompare(b.title));
             update({ seriesId: item.id });
             title = '';
-            dialog.close();
+            dialog?.close();
         } catch (e) {
             error = e.message;
         } finally {
@@ -37,8 +43,8 @@
     }
 </script>
 
-<section class="settings-section" aria-label="Reading settings">
-    <p class="eyebrow">Reading</p>
+<details class="settings-section" aria-label="Reading settings">
+    <summary>Reading</summary>
     {#if error && !dialog?.open}<p class="form-alert" role="alert">{error}</p>{/if}
     <label for={id + '-series'}>Post series</label>
     <select
@@ -47,7 +53,7 @@
         {disabled}
         onchange={(event) => update({ seriesId: event.currentTarget.value || null })}
     >
-        <option value="">No series</option>{#each items as item}<option value={item.id}>{item.title}</option>{/each}
+        <option value="">No series</option>{#each options as item}<option value={item.id}>{item.title}</option>{/each}
     </select>
     <div class="series-field-actions"
         ><button
@@ -75,7 +81,7 @@
         /><span>Show table of contents</span></label
     >
     <p class="microcopy">Built from section headings when the post has at least two. Visitors can collapse it.</p>
-</section>
+</details>
 <dialog
     bind:this={dialog}
     class="post-series-dialog"

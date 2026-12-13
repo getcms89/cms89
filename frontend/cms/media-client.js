@@ -194,11 +194,12 @@ export function createMediaClient(
             });
             return response.gallery || response;
         },
-        async upload(file, folderId = null, { uploadKey, ...options } = {}) {
+        async upload(file, folderId = null, { uploadKey, checkDuplicate, ...options } = {}) {
             const body = new FormData();
             body.append(config.mediaUploadUrl ? 'file' : 'image', file);
             if (folderId) body.append('folderId', folderId);
             if (uploadKey) body.append('uploadKey', uploadKey);
+            if (checkDuplicate) body.append('checkDuplicate', '1');
             return item(
                 await request(config.mediaUploadUrl || config.imageUploadUrl, {
                     ...options,

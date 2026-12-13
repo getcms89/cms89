@@ -6,11 +6,13 @@ namespace Cms89\Cms\Media\Contracts;
 
 interface MediaLibrary
 {
+    /** @throws DuplicateUpload when the caller opts in and an active copy exists */
     public function upload(
         string $temporaryPath,
         string $originalName,
         ?string $folderId = null,
         ?string $uploadKey = null,
+        bool $checkDuplicate = false,
     ): MediaItem;
 
     public function addVideo(string $url, ?string $name = null, ?string $folderId = null): MediaItem;
@@ -27,6 +29,7 @@ interface MediaLibrary
         string $usage = 'all',
         string $status = 'active',
         ?string $focus = null,
+        bool $withSummary = false,
     ): MediaPage;
 
     /** @return list<MediaFolder> */

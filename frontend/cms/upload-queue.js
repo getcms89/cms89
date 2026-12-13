@@ -62,13 +62,21 @@ export class MediaUploadQueue {
         }
         return this.run();
     }
-    async run() {
+    resolveDuplicate(key, reuse) {
+        const entry = this.entries.find((item) => item.key === key);
+        if (this.running || entry?.status !== 'duplicate' || (reuse && !entry.media)) return;
+        // Keep this decision across timeouts and retries of the same file.
+        entry.reuseId = reuse ? entry.media.id : null;
+        entry.status = 'queued';
+        return this.run([entry]);
+    }
+    async run(entries = this.entries) {
         if (this.destroyed || !this.entries.some((entry) => entry.status === 'queued')) return null;
         this.running = true;
         this.stopped = false;
         this.notify();
         try {
-            for (const entry of this.entries) {
+            for (const entry of entries) {
                 if (this.stopped || this.destroyed) break;
                 if (entry.status !== 'queued') continue;
                 const invalid = uploadError(entry.file, this.kind);
@@ -87,8 +95,22 @@ export class MediaUploadQueue {
                     const item = await this.upload(entry.file, this.folderId, {
                         signal: this.controller.signal,
                         uploadKey: entry.key,
+                        checkDuplicate: entry.reuseId === undefined,
+                        reuseId: entry.reuseId,
                     });
                     if (this.destroyed) return null;
+                    if (entry.reuseId && item.archived) {
+                        this.unavailable(entry);
+                        continue;
+                    }
+                    if (item.duplicate) {
+                        entry.status = 'duplicate';
+                        entry.media = item.duplicate;
+                        entry.message =
+                            'Identical to “' + entry.media.name + '”. Reusing keeps its current collection.';
+                        continue;
+                    }
+                    if (entry.reuseId) entry.message = 'Reused from your library.';
                     entry.status = 'saved';
                     entry.retryable = false;
                     entry.media = item;
@@ -99,6 +121,10 @@ export class MediaUploadQueue {
                     }
                 } catch (reason) {
                     if (this.destroyed) return null;
+                    if (entry.reuseId && [404, 410].includes(reason.status)) {
+                        this.unavailable(entry);
+                        continue;
+                    }
                     entry.status = this.stopped ? 'stopped' : 'failed';
                     entry.message = this.stopped
                         ? 'Stopped. Retry to continue.'
@@ -120,6 +146,11 @@ export class MediaUploadQueue {
         const result = this.state();
         await this.onComplete(result);
         return result;
+    }
+    unavailable(entry) {
+        entry.status = 'duplicate';
+        entry.media = null;
+        entry.message = 'The original is no longer available. Save a separate copy or clear the results.';
     }
     stop() {
         this.stopped = true;

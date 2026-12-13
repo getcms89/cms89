@@ -18,6 +18,11 @@ interface MediaRepository
 
     public function hasBlob(string $blobKey): bool;
 
+    public function activeCopy(string $blobKey): ?Asset;
+
+    /** @return iterable<array{id: string, blobKey: ?string, bytes: int, archived: bool, folderId: ?string}> */
+    public function inventory(): iterable;
+
     /** @param list<string>|null $assetIds
      * @param list<string> $excludedIds
      *

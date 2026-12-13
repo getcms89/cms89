@@ -109,7 +109,7 @@ test('the editor factory round-trips a document without CMS configuration', (t) 
     assert.equal(saved.content[1].content[0].text, 'Hello 🚀');
     assert.equal(saved.content[1].content[0].marks[0].type, 'bold');
     assert.deepEqual(documentStats(editor), {
-        words: 4,
+        words: 3,
         outline: [{ title: 'A heading', level: 2, pos: 0 }],
     });
 

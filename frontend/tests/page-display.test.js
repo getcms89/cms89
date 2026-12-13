@@ -2354,6 +2354,76 @@ test('the settings panel preference follows the browser across pages and posts w
     assert.ok(reopened.target.querySelector('.writing-settings'));
 });
 
+test('outline navigation clears both sticky bars and leaves the settings form intact', async (t) => {
+    const doc = documentWith('Storage and electricity');
+    doc.content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Method' }] });
+    const { target, requests } = create(postConfiguration({ document: doc }));
+    await settle();
+    const field = target.querySelector('.post-excerpt');
+    field.closest('details').open = true;
+    await enterExcerpt(target, 'My draft');
+    button(target, 'Outline · 1').click();
+    await settle();
+    assert.ok(field.closest('[hidden]'));
+    const toolbar = target.querySelector('.editor-toolbars');
+    Object.defineProperty(toolbar, 'offsetHeight', { value: 80 });
+    t.mock.method(target.querySelector('.tiptap h2'), 'getBoundingClientRect', () => ({ top: 500 }));
+    const scroll = t.mock.method(window, 'scrollBy', () => {});
+    button(target, 'Method').click();
+    await settle();
+    assert.deepEqual(scroll.mock.calls[0].arguments, [0, 404]);
+    assert.equal(target.querySelector('.tiptap').editor.state.selection.$from.parent.textContent, 'Method');
+    button(target, 'Settings').click();
+    await settle();
+    assert.equal(field.closest('[hidden]'), null);
+    assert.equal(field.closest('details').open, true);
+    assert.equal(target.querySelector('.post-excerpt').value, 'My draft');
+    assert.equal(requests.length, 0);
+});
+
+test('mobile settings use a modal drawer without scrolling the article or changing desktop preferences', async (t) => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    t.after(() => window.happyDOM.setViewport({ width, height }));
+    window.happyDOM.setViewport({ width: 390, height: 844 });
+    const { target, requests } = create();
+    await settle();
+    const scroll = t.mock.method(window, 'scrollTo', () => {});
+    assert.equal(target.querySelector('.writing-settings'), null);
+    button(target, 'Settings & outline').click();
+    await settle();
+    const drawer = target.querySelector('dialog.writing-settings');
+    assert.ok(drawer.open);
+    button(target, 'Close settings').click();
+    await settle();
+    assert.equal(target.querySelector('.writing-settings'), null);
+    button(target, 'Document settings').click();
+    await settle();
+    target.querySelector('dialog.writing-settings').dispatchEvent(new window.Event('cancel'));
+    await settle();
+    assert.equal(target.querySelector('.writing-settings'), null);
+    assert.equal(scroll.mock.callCount(), 0);
+    window.happyDOM.setViewport({ width, height });
+    await settle();
+    assert.ok(target.querySelector('aside.writing-settings'));
+    assert.equal(window.localStorage.getItem('cms89.editor.settings'), null);
+    assert.equal(requests.length, 0);
+});
+
+test('reading time uses 200 words per minute, including media captions and excluding punctuation', async () => {
+    const doc = documentWith('l’énergie '.repeat(198) + 'solar-powered …');
+    doc.content.push({
+        type: 'image',
+        attrs: { src: '/media/images/' + 'a'.repeat(64) + '.png', alt: 'ignored alternative text', caption: 'Germany' },
+    });
+    const { target } = create(postConfiguration({ document: doc }));
+    await settle();
+    assert.match(target.querySelector('.writing-footer').textContent, /201\s+words.*2 min read/);
+    button(target, 'Keyboard shortcuts').click();
+    await settle();
+    assert.ok(target.querySelector('dialog.writing-shortcuts').open);
+});
+
 test('focus mode does not replace the remembered settings preference', async () => {
     const { target } = create();
     await settle();
@@ -2479,6 +2549,12 @@ test('inline series creation in the composed editor selects and saves the new se
     button(target, 'Create and select').click();
     await settle();
     assert.equal(target.querySelector('dialog[aria-label="Create a post series"]').open, false);
+    const toggle = target.querySelector('button[aria-label="Post settings"]');
+    toggle.click();
+    await settle();
+    assert.equal(target.querySelector('[aria-label="Reading settings"]'), null);
+    toggle.click();
+    await settle();
     assert.equal(target.querySelector('[aria-label="Reading settings"] select').value, seriesId);
     await save(target);
     assert.equal(requests.at(-1).payload.reading.seriesId, seriesId);
@@ -2643,6 +2719,7 @@ test('find passage selects current review quotes without modifying or saving the
     button(excerptFinding, 'Find passage').click();
     await settle();
     const excerpt = target.querySelector('.post-excerpt');
+    assert.ok(excerpt.closest('details').open);
     assert.equal(window.document.activeElement, excerpt);
     assert.equal(excerpt.value.slice(excerpt.selectionStart, excerpt.selectionEnd), 'short preview');
 

@@ -53,6 +53,13 @@
     max-height: 128px;
 }
 .site-settings-save {
+    position: sticky;
+    bottom: 8px;
+    z-index: 3;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 14px;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -60,8 +67,17 @@
     margin: 18px 0;
 }
 .site-settings-save > .microcopy {
+    flex: 1 1 130px;
     max-width: 650px;
     margin: 0;
+}
+.site-settings-form :is(input, select, textarea, button) {
+    scroll-margin-bottom: 130px;
+}
+@media (max-height: 480px) {
+    .site-settings-save {
+        position: static;
+    }
 }
 @media (max-width: 850px) {
     .site-identity-images {

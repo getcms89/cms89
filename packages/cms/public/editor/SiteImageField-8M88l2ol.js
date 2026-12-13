@@ -1,6 +1,6 @@
-import { B as G, p as ee, i as T, c as v, f, s as k, e as ae, g as J } from "./disclose-version-DnKMrAoz.js";
-import { x as K, I as te, J as re, K as w, M, O as se, P as ne, Q as le, R as ie, S as P, U as oe, T as ve, E as ce, j as U, a as D, e as x, h as A, i as ue, p as de, v as me, b as R, c as O, s as E, d as fe, g as r, f as ge, o as H, l as L } from "./main-_ERURwQ8.js";
-import { p as j } from "./props-BGxWWuyw.js";
+import { B as G, p as ee, i as T, c as v, f, s as E, e as ae, g as J } from "./disclose-version-EelCp4jS.js";
+import { y as K, J as te, K as re, M as C, O as M, P as se, Q as ne, R as le, S as ie, T as P, U as oe, V as ve, E as ce, k as U, u as D, f as x, i as A, j as ue, p as de, w as me, b as R, c as O, s as I, d as fe, g as r, h as ge, o as H, m as L } from "./main-DjWZs5Hv.js";
+import { p as j } from "./props-B0mcWBEh.js";
 import { i as q } from "./image-policy-dzrPpgfP.js";
 const pe = 0, z = 1, be = 2;
 function _e(h, n, g, s, l) {
@@ -8,10 +8,10 @@ function _e(h, n, g, s, l) {
   K(() => {
     var b = M, _ = n(), S = !1;
     if (te(_)) {
-      var C = ve(), y = !1;
+      var w = ve(), y = !1;
       const i = (m) => {
         if (!S) {
-          y = !0, C(!1), M === b && b.deactivate(), se.ensure();
+          y = !0, w(!1), M === b && b.deactivate(), se.ensure();
           try {
             m();
           } finally {
@@ -21,11 +21,11 @@ function _e(h, n, g, s, l) {
       };
       _.then((m) => {
         i(() => {
-          w(p, m), c.ensure(z, s && ((I) => s(I, p)));
+          C(p, m), c.ensure(z, s && ((k) => s(k, p)));
         });
       }, (m) => {
         i(() => {
-          if (w(d, m), c.ensure(be, l && ((I) => l(I, d))), !l)
+          if (C(d, m), c.ensure(be, l && ((k) => l(k, d))), !l)
             throw d.v;
         });
       }), re(() => {
@@ -34,7 +34,7 @@ function _e(h, n, g, s, l) {
         });
       });
     } else
-      w(p, _), c.ensure(z, s && ((i) => s(i, p)));
+      C(p, _), c.ensure(z, s && ((i) => s(i, p)));
     return () => {
       S = !0;
     };
@@ -47,7 +47,7 @@ function he(h, n, g) {
     s.ensure(l, l && ((a) => g(a, l)));
   }, ce);
 }
-var ye = f('<div class="site-image-preview svelte-1hnn1nd"><img loading="lazy" class="svelte-1hnn1nd"/></div>'), Ie = f('<div class="site-image-empty svelte-1hnn1nd">No image selected</div>'), Ne = f('<button type="button" class="text-link">Remove</button>'), ke = f('<label class="svelte-1hnn1nd">Alternative text<input type="text" maxlength="255" class="svelte-1hnn1nd"/></label>'), Ee = f('<p role="alert">The media library could not load. Reload the page to try again.</p>'), Se = f('<p role="status">Opening media library…</p>'), Te = f('<div class="site-image-field" role="group"><!> <div class="site-image-actions svelte-1hnn1nd"><button type="button" class="button button-secondary button-small"> </button><!></div> <!> <!></div>');
+var ye = f('<div class="site-image-preview svelte-1hnn1nd"><img loading="lazy" class="svelte-1hnn1nd"/></div>'), ke = f('<div class="site-image-empty svelte-1hnn1nd">No image selected</div>'), Ne = f('<button type="button" class="text-link">Remove</button>'), Ee = f('<label class="svelte-1hnn1nd">Alternative text<input type="text" maxlength="255" class="svelte-1hnn1nd"/></label>'), Ie = f('<p role="alert">The media library could not load. Reload the page to try again.</p>'), Se = f('<p role="status">Opening media library…</p>'), Te = f('<div class="site-image-field" role="group"><!> <div class="site-image-actions svelte-1hnn1nd"><button type="button" class="button button-secondary button-small"> </button><!></div> <!> <!></div>');
 function Re(h, n) {
   const g = ee();
   de(n, !0);
@@ -69,43 +69,43 @@ function Re(h, n) {
     var S = (e) => {
       var t = ye(), u = H(t);
       x(() => {
-        k(u, "src", r(a).src), k(u, "alt", r(a).alt);
+        E(u, "src", r(a).src), E(u, "alt", r(a).alt);
       }), v(e, t);
-    }, C = (e) => {
-      var t = Ie();
+    }, w = (e) => {
+      var t = ke();
       v(e, t);
     };
     T(_, (e) => {
-      r(a) ? e(S) : e(C, -1);
+      r(a) ? e(S) : e(w, -1);
     });
   }
-  var y = E(_, 2), i = O(y), m = H(i, !0), I = E(i);
+  var y = I(_, 2), i = O(y), m = H(i, !0), k = I(i);
   {
     var Q = (e) => {
       var t = Ne();
       A("click", t, () => c(null)), v(e, t);
     };
-    T(I, (e) => {
+    T(k, (e) => {
       r(a) && e(Q);
     });
   }
-  var B = E(y, 2);
+  var B = I(y, 2);
   {
-    var Z = (e) => {
-      var t = ke(), u = E(O(t));
+    var V = (e) => {
+      var t = Ee(), u = I(O(t));
       x(() => {
-        k(t, "for", g + "-alt"), k(u, "id", g + "-alt"), ae(u, r(a).alt);
+        E(t, "for", g + "-alt"), E(u, "id", g + "-alt"), ae(u, r(a).alt);
       }), A("input", u, (o) => c({ ...r(a), alt: o.currentTarget.value })), v(e, t);
     };
     T(B, (e) => {
-      r(a) && e(Z);
+      r(a) && e(V);
     });
   }
-  var V = E(B, 2);
+  var Z = I(B, 2);
   {
     var W = (e) => {
       var t = J(), u = L(t);
-      _e(u, () => import("./MediaLibrary-CefCqSMI.js").then((o) => o.af), (o) => {
+      _e(u, () => import("./MediaLibrary-nfoReOxc.js").then((o) => o.af), (o) => {
         var N = Se();
         v(o, N);
       }, (o, N) => {
@@ -122,16 +122,16 @@ function Re(h, n) {
           } });
         }), v(o, F);
       }, (o) => {
-        var N = Ee();
+        var N = Ie();
         v(o, N);
       }), v(e, t);
     };
-    T(V, (e) => {
+    T(Z, (e) => {
       r(d) && e(W);
     });
   }
   x(() => {
-    k(b, "aria-label", l()), ge(m, r(a) ? "Change image" : "Choose image");
+    E(b, "aria-label", l()), ge(m, r(a) ? "Change image" : "Choose image");
   }), A("click", i, () => {
     R(d, !0);
   }), v(h, b), ue();

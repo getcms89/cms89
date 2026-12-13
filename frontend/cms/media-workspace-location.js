@@ -23,7 +23,7 @@ export function readMediaLocation(url) {
                   : { kind: 'all' },
         kind: options(params, 'kind', ['image', 'document', 'video'], 'all'),
         status: options(params, 'status', ['archived'], 'active'),
-        usage: options(params, 'usage', ['unused', 'live'], 'all'),
+        usage: options(params, 'usage', ['unused', 'history', 'live'], 'all'),
         sort: options(params, 'sort', ['oldest', 'name', 'size'], 'newest'),
         offset: /^\d{1,6}$/.test(offset) && Number(offset) <= MAX_MEDIA_OFFSET ? Number(offset) : 0,
     };

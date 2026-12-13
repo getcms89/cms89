@@ -1,6 +1,7 @@
 <script>
     import { onMount, untrack, tick } from 'svelte';
     import PublicationPanel from './PublicationPanel.svelte';
+    import WritingSettings from './WritingSettings.svelte';
     import DraftReviewPanel from './DraftReviewPanel.svelte';
     import DraftRecoveryBanner from './DraftRecoveryBanner.svelte';
     import PublishNowDialog from './PublishNowDialog.svelte';
@@ -33,6 +34,7 @@
     const resolveGallery = initial.galleryItemUrl ? (id, options) => media.gallery(id, options) : null;
     const tags = createTagClient(initial);
     let taxonomyTerms = $state.raw(initial.taxonomyTerms || []);
+    let seriesOptions = $state.raw(initial.seriesOptions || []);
     let pendingMetadataCreates = $state(0);
     const customBlocks = createCustomBlocks(initial);
     let root;
@@ -85,7 +87,14 @@
     let editorActions;
     let editorActionsTrigger;
     let exitFocusButton = $state(null);
+    let shortcuts;
+    let actionsHeight = $state(0);
+    let titleWidth = $state(0);
+    let compact = $state(window.innerWidth <= 950);
+    let drawerOpen = $state(false);
+    let showOutline = $state(false);
     let settingsOpen = $state(readEditorSettings());
+    const settingsVisible = $derived(!focusMode && (compact ? drawerOpen : settingsOpen));
     let publicationSettingsRequested = $state(false);
     let outline = $state.raw([]);
     let words = $state(0);
@@ -167,6 +176,7 @@
 
     $effect(() => {
         title;
+        titleWidth;
         requestAnimationFrame(resizeTitle);
     });
     const requests = createEditorRequests({ csrf: initial.csrf, contentLabel, pageId: () => pageId });
@@ -379,10 +389,10 @@
             else chain.setNodeSelection(from);
             chain.scrollIntoView().run();
         } else {
-            if (field === 'excerpt' && (!settingsOpen || focusMode)) {
-                settingsOpen = true;
-                focusMode = false;
-                await tick();
+            if (field === 'excerpt') {
+                await showSettings();
+                const details = excerptField?.closest('details');
+                if (details) details.open = true;
             }
             if (!canLocate()) return null;
             const input = field === 'title' ? titleField : excerptField;
@@ -404,27 +414,55 @@
         (focusMode ? exitFocusButton : editorActionsTrigger)?.focus({ preventScroll: true });
     }
 
+    function resizeEditor() {
+        compact = window.innerWidth <= 950;
+        if (!compact) drawerOpen = false;
+    }
+
     function closeSettings() {
-        settingsOpen = false;
+        if (compact) drawerOpen = false;
+        else {
+            settingsOpen = false;
+            rememberEditorSettings(false);
+        }
         publicationSettingsRequested = false;
-        rememberEditorSettings(false);
-        editorActionsTrigger.focus();
     }
 
     async function showSettings(publication = false, focus = null) {
+        if (editorActions.open) editorActionsTrigger.focus({ preventScroll: true });
         editorActions.open = false;
-        if (publishOptions) publishOptions.open = false;
-        settingsOpen = true;
+        if (publishOptions?.open) {
+            publishOptions.querySelector('summary').focus({ preventScroll: true });
+            publishOptions.open = false;
+        }
+        if (compact) drawerOpen = true;
+        else {
+            settingsOpen = true;
+            if (!publication) rememberEditorSettings(true);
+        }
+        showOutline = false;
         publicationSettingsRequested = publication;
-        if (!publication) rememberEditorSettings(true);
         focusMode = false;
         await tick();
         const panel = root?.querySelector(publication ? '.publication-panel' : '.writing-settings');
         const details = publication ? panel?.querySelector('details') : null;
         if (details) details.open = true;
-        panel?.focus({ preventScroll: true });
-        panel?.scrollIntoView({ block: 'nearest' });
+        if (publication || !compact) panel?.focus({ preventScroll: true });
+        if (publication) panel?.scrollIntoView({ block: 'nearest' });
         if (focus) publicationFocus = { field: focus };
+    }
+
+    async function jumpToHeading(position) {
+        if (compact) {
+            closeSettings();
+            await tick();
+        }
+        if (!editor || editor.isDestroyed) return;
+        editor.commands.focus(position + 1, { scrollIntoView: false });
+        // Both sticky bars can wrap, particularly after opening the sidebar.
+        const top = actionsHeight + root.querySelector('.editor-toolbars').offsetHeight + 16;
+        const heading = editor.view.nodeDOM(position);
+        if (heading) window.scrollBy(0, heading.getBoundingClientRect().top - top);
     }
 
     function closePreview() {
@@ -753,8 +791,15 @@
     });
 </script>
 
-<div class:focus-mode={focusMode} class="block-editor-shell" bind:this={root}>
-    <div class="editor-topbar">
+<svelte:window onresize={resizeEditor} />
+
+<div
+    class:focus-mode={focusMode}
+    class="block-editor-shell"
+    bind:this={root}
+    style:--editor-actions-height={actionsHeight + 'px'}
+>
+    <div class="editor-topbar" bind:offsetHeight={actionsHeight}>
         <div class="editor-context">
             {#if focusMode}
                 <button
@@ -824,6 +869,14 @@
                 <div class="editor-actions-menu-items">
                     <button type="button" disabled={locked || !editor} onclick={() => showSettings()}
                         >Document settings</button
+                    >
+                    <button
+                        type="button"
+                        onclick={() => {
+                            editorActions.open = false;
+                            editorActionsTrigger.focus({ preventScroll: true });
+                            shortcuts.showModal();
+                        }}>Keyboard shortcuts</button
                     >
                     {#if savedVersion > 0 && initial.historyUrl}<a href={historyUrl()}>History</a>{/if}
                     {#if liveUrl && canPublish}<a href={liveUrl} target="_blank" rel="noopener noreferrer"
@@ -970,7 +1023,7 @@
         <p class="settings-note" role="status">Editorial review is unavailable for this draft.</p>
     {/if}
 
-    <div class="writing-layout" class:settings-hidden={!settingsOpen || focusMode}>
+    <div class="writing-layout" class:settings-hidden={!settingsVisible || compact}>
         <RichTextEditor
             {customBlocks}
             {resolveGallery}
@@ -1014,6 +1067,7 @@
                     placeholder={'Untitled ' + contentLabel}
                     maxlength="200"
                     bind:this={titleField}
+                    bind:clientWidth={titleWidth}
                     bind:value={title}
                     disabled={locked}
                     onkeydown={(event) => {
@@ -1034,13 +1088,17 @@
                     ><span
                         >{words}
                         {words === 1 ? 'word' : 'words'} <span>·</span>
-                        {Math.max(1, Math.ceil(words / 220))} min read</span
-                    ><button
-                        class="text-link"
-                        type="button"
-                        disabled={!dirty || saving || locked || conflict}
-                        onclick={() => save().catch(() => {})}>{saving ? 'Saving…' : 'Save draft'}</button
-                    ></div
+                        {Math.max(1, Math.ceil(words / 200))} min read</span
+                    >
+                    {#if compact && !focusMode}
+                        <button class="text-link" type="button" disabled={locked} onclick={() => showSettings()}
+                            >Settings &amp; outline</button
+                        >
+                    {:else}
+                        <button class="text-link" type="button" onclick={() => shortcuts.showModal()}
+                            >Keyboard shortcuts</button
+                        >
+                    {/if}</div
                 >
             {/snippet}
             {#snippet toolbarActions()}
@@ -1048,25 +1106,23 @@
                         type="button"
                         aria-label={contentTitle + ' settings'}
                         title={contentTitle + ' settings'}
-                        aria-pressed={settingsOpen}
+                        aria-pressed={settingsVisible}
                         disabled={locked}
-                        onclick={() => {
-                            settingsOpen = !settingsOpen;
-                            rememberEditorSettings(settingsOpen);
-                        }}>☷</button
+                        onclick={() => (settingsVisible ? closeSettings() : showSettings())}>☷</button
                     >{/if}
             {/snippet}
         </RichTextEditor>
 
-        {#if settingsOpen && !focusMode}
-            <aside class="writing-settings" aria-label={contentTitle + ' settings'} tabindex="-1">
+        {#if settingsVisible}
+            <WritingSettings
+                label={contentTitle + ' settings'}
+                {outline}
+                {compact}
+                bind:showOutline
+                onjump={jumpToHeading}
+                onclose={closeSettings}
+            >
                 <section class="settings-section">
-                    <div class="writing-settings-heading">
-                        <h2>{contentTitle} settings</h2>
-                        <button type="button" class="button button-secondary button-small" onclick={closeSettings}
-                            >Close settings</button
-                        >
-                    </div>
                     <span class="badge badge-{publication}"
                         ><span class="status-dot"></span>{scheduleLabel ||
                             (publication === 'published' ? 'Published' : 'Draft')}</span
@@ -1113,8 +1169,8 @@
                     {/key}
                 {/if}
                 {#if isPost}
-                    <section class="settings-section featured-image-settings">
-                        <p class="eyebrow">Featured image</p>
+                    <details class="settings-section featured-image-settings">
+                        <summary>Featured image and excerpt</summary>
                         {#if featuredImage}
                             <img class="featured-image-preview" src={featuredImage.src} alt={featuredImage.alt || ''} />
                             <label for={instanceId + '-featured-alt'}>Alternative text</label>
@@ -1153,8 +1209,6 @@
                             >Used as the post header and its thumbnail in blog cards. Choose an existing library image
                             or upload one to reuse.</p
                         >
-                    </section>
-                    <section class="settings-section">
                         <label for={excerptId}>Excerpt</label>
                         <textarea
                             id={excerptId}
@@ -1172,11 +1226,11 @@
                         <p class="microcopy"
                             >Shown in the blog listing. Leave it empty to use a short summary of your content.</p
                         >
-                    </section>
+                    </details>
                 {/if}
                 {#if isPost && initial.seriesUrl}<PostReadingSettings
                         value={reading}
-                        options={initial.seriesOptions || []}
+                        bind:options={seriesOptions}
                         request={(method, data) => requestMetadata(initial.seriesUrl, method, data)}
                         manageUrl={initial.manageSeriesUrl}
                         disabled={locked || conflict}
@@ -1213,8 +1267,8 @@
                         socialPickerOpen = true;
                     }}
                 />
-                <section class="settings-section"
-                    ><p class="eyebrow">Display</p>
+                <details class="settings-section"
+                    ><summary>Display</summary>
                     <label class="page-display-option"
                         ><input
                             type="checkbox"
@@ -1241,7 +1295,7 @@
                         >Keep a title to find this {contentLabel} in the admin, menus and browser tabs. You can hide it on
                         the website and add your own heading in the content.</p
                     >
-                </section>
+                </details>
                 {#if !isPost && initial.sidebarOptions}<SidebarSelection
                         value={sidebar}
                         options={initial.sidebarOptions}
@@ -1251,39 +1305,25 @@
                             changed();
                         }}
                     />{/if}
-                <section class="settings-section"
-                    ><p class="eyebrow">On this {contentLabel}</p>
-                    {#if outline.length}<nav aria-label="Document outline"
-                            >{#each outline as heading}<button
-                                    type="button"
-                                    class="outline-item"
-                                    class:subheading={heading.level > 2}
-                                    onclick={() =>
-                                        editor
-                                            .chain()
-                                            .focus(heading.pos + 1)
-                                            .scrollIntoView()
-                                            .run()}>{heading.title}</button
-                                >{/each}</nav
-                        >
-                    {:else}<p class="microcopy">Headings will appear here as your page takes shape.</p>{/if}
-                </section>
-                <section class="settings-section writing-shortcuts"
-                    ><p class="eyebrow">A little help</p><p><kbd>/</kbd> Insert a block</p><p
-                        ><kbd>:</kbd> Add an emoji</p
-                    ><p><kbd>Ctrl / ⌘ B</kbd> Make it bold</p><p><kbd>Ctrl / ⌘ Z</kbd> Undo a change</p><p
-                        ><kbd>Ctrl / ⌘ S</kbd> Save draft</p
-                    ></section
-                >
                 {#if publication === 'published'}<button
                         class="text-link danger-text unpublish-button"
                         type="button"
                         disabled={locked || recoveryReview || conflict || pendingMetadataCreates > 0}
                         onclick={() => publish('unpublish')}>Unpublish {contentLabel}</button
                     >{/if}
-            </aside>
+            </WritingSettings>
         {/if}
     </div>
+
+    <dialog class="writing-shortcuts" bind:this={shortcuts} aria-label="Keyboard shortcuts">
+        <h2>Keyboard shortcuts</h2>
+        <p><kbd>/</kbd> Insert a block</p><p><kbd>:</kbd> Add an emoji</p>
+        <p><kbd>Ctrl / ⌘ B</kbd> Make it bold</p><p><kbd>Ctrl / ⌘ Z</kbd> Undo a change</p>
+        <p><kbd>Ctrl / ⌘ S</kbd> Save draft</p>
+        <button type="button" class="button button-secondary button-small" onclick={() => shortcuts.close()}
+            >Close</button
+        >
+    </dialog>
 
     {#if socialPickerOpen}<MediaLibrary
             {media}

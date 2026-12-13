@@ -64,17 +64,7 @@
                 ? 'document'
                 : kind,
     );
-    let kindFilter = $state(
-        untrack(() =>
-            standalone
-                ? location?.kind || 'all'
-                : typeof onSelectImage === 'function' || typeof onSelectImages === 'function'
-                  ? 'image'
-                  : kind === 'file'
-                    ? 'document'
-                    : kind,
-        ),
-    );
+    let kindFilter = $state(untrack(() => (standalone && location?.kind ? location.kind : requestedKind)));
     let source = $state('');
     let displayTitle = $state('');
     let originalName = $state('');
@@ -93,7 +83,7 @@
     const unfinishedUploads = $derived(
         uploadRows.some(
             (item) =>
-                ['queued', 'uploading', 'stopped'].includes(item.status) ||
+                ['queued', 'uploading', 'stopped', 'duplicate'].includes(item.status) ||
                 (item.status === 'failed' && item.retryable),
         ),
     );
@@ -118,7 +108,9 @@
         !!location && (location.status === 'archived' || location.usage !== 'all' || location.sort !== 'newest'),
     );
     let items = $state.raw([]);
+    let inventory = $state.raw(null);
     let filter = $state.raw(location?.filter || { kind: 'all' });
+    let uploadFolder = $state(location?.filter?.id || '');
     let search = $state(location?.search || '');
     let total = $state(0);
     let firstOffset = $state(location?.offset || 0);
@@ -256,12 +248,22 @@
                 ? 'All videos'
                 : 'All media',
     );
+    const shortcuts = [
+        ['active', 'All media'],
+        ['unfiled', 'No collection'],
+        ['unused', 'Unused'],
+        ['history', 'History only'],
+        ['archived', 'Archived'],
+    ];
+    const currentView = $derived(
+        status === 'archived' ? 'archived' : usage !== 'all' ? usage : filter.kind === 'all' ? 'active' : filter.kind,
+    );
     const filterLabel = $derived(
         filter.kind === 'page'
             ? 'Used in this ' + contentLabel
             : filter.kind === 'unfiled'
               ? 'No collection'
-              : activeFolder?.name || allLabel,
+              : activeFolder?.name || (standalone && shortcuts.find(([key]) => key === currentView)?.[1]) || allLabel,
     );
     const selectedKind = $derived(selected ? mediaKind(selected) : requestedKind);
     const tabs = $derived([
@@ -367,15 +369,26 @@
         if (assetDetails) assetDetails.requestLeave(close);
         else close();
     }
+    function openView(view) {
+        const apply = () => {
+            if (standalone) {
+                selected = null;
+                source = '';
+                metadataDirty = false;
+                clearLinkedAsset();
+            }
+            search = '';
+            kindFilter = requestedKind;
+            usage = view === 'unused' || view === 'history' ? view : 'all';
+            status = view === 'archived' ? 'archived' : 'active';
+            chooseFilter({ kind: view === 'unfiled' ? 'unfiled' : 'all' });
+        };
+        if (assetDetails) assetDetails.requestLeave(apply);
+        else apply();
+    }
+
     function clearFilters() {
-        clearBulk();
-        search = '';
-        filter = { kind: 'all' };
-        kindFilter = requestedKind;
-        usage = 'all';
-        status = 'active';
-        renameFolderName = '';
-        loadImages(true);
+        openView('active');
         tick().then(() => browserPanel?.querySelector('input[type=search]')?.focus());
     }
 
@@ -408,12 +421,14 @@
                         usage,
                         status,
                         focus,
+                        summary: standalone,
                     },
                     { signal },
                 ),
             );
             if (response.stale || destroyed) return;
             const page = response.value;
+            inventory = page.summary ?? null;
             if (reset && offset > 0 && !page.items.length) return loadImages(true);
             const compatible = page.items.filter((item) => kindFilter === 'all' || mediaKind(item) === kindFilter);
             items = reset
@@ -814,7 +829,10 @@
     }
 
     const uploadQueue = new MediaUploadQueue({
-        upload: (file, folderId, options) => media.upload(file, folderId, options),
+        upload: async (file, folderId, { reuseId, ...options }) => {
+            if (!reuseId) return media.upload(file, folderId, options);
+            return media.item(reuseId, { signal: options.signal });
+        },
         onState: (state) => {
             uploadRows = state.items;
             uploading = state.running;
@@ -866,7 +884,7 @@
         clearBulk();
         try {
             await uploadQueue.start(files, {
-                folderId: filter.kind === 'folder' ? filter.id : null,
+                folderId: uploadFolder || null,
                 kind: requestedKind,
             });
         } catch (reason) {
@@ -883,7 +901,7 @@
             return confirmUploadDiscard('Replace unfinished uploads?', 'Replace batch', () => beginUpload(files));
         return beginUpload(files);
     }
-    async function retryUpload() {
+    async function resumeUpload(key, reuse) {
         if (busy) return;
         uploadDiscard = null;
         error = '';
@@ -895,7 +913,7 @@
             await media.refreshSession?.({ signal: controller.signal });
             if (destroyed || controller.signal.aborted) return;
             checkingUploadSession = false;
-            return await uploadQueue.retry();
+            return await (key ? uploadQueue.resolveDuplicate(key, reuse) : uploadQueue.retry());
         } catch (reason) {
             if (!destroyed && !controller.signal.aborted) {
                 error = reason.message || 'Your session could not be checked. Please retry.';
@@ -923,7 +941,9 @@
         search = '';
         usage = 'all';
         sort = 'newest';
-        filter = uploadQueue.folderId ? { kind: 'folder', id: uploadQueue.folderId } : { kind: 'all' };
+        const folderId = item ? item.folderId : uploadQueue.folderId;
+        const mixed = !item && uploadRows.some((row) => row.status === 'saved' && row.media.folderId !== folderId);
+        filter = folderId && !mixed ? { kind: 'folder', id: folderId } : { kind: 'all' };
         status = standalone && selected?.archived ? 'archived' : 'active';
         if (standalone) kindFilter = 'all';
         tab = 'library';
@@ -931,7 +951,7 @@
         const panel = (standalone ? !!item : !multiple && source) ? placementPanel : browserPanel;
         panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         panel?.focus({ preventScroll: true });
-        await loadImages(true);
+        await loadImages(true, 0, selected?.id);
     }
     function stopUpload() {
         uploadQueue.stop();
@@ -989,6 +1009,7 @@
     async function showTab(value) {
         const apply = async () => {
             if (linkedAsset && value !== tab) clearLinkedAsset();
+            if (value === 'upload' && !unfinishedUploads) uploadFolder = filter.kind === 'folder' ? filter.id : '';
             metadataDirty = false;
             tab = value;
             if (value !== 'library') {
@@ -1240,28 +1261,47 @@
                                     ></button
                                 >{/if}
                             <span class="media-section-label">Library</span>
-                            <button
-                                type="button"
-                                class:active={filter.kind === 'all'}
-                                aria-pressed={filter.kind === 'all'}
-                                disabled={busy}
-                                onclick={() => chooseFilter({ kind: 'all' })}>{allLabel}</button
-                            >
-                            {#if !standalone && config.page?.version > 0}<button
+                            {#if standalone}
+                                {#each shortcuts as [key, label]}
+                                    <button
+                                        type="button"
+                                        class="media-shortcut"
+                                        aria-label={label}
+                                        disabled={busy}
+                                        aria-pressed={currentView === key}
+                                        class:active={currentView === key}
+                                        onclick={() => openView(key)}
+                                    >
+                                        <span>{label}</span>{#if inventory}<small>{inventory[key]}</small>{/if}
+                                    </button>
+                                {/each}
+                                {#if inventory}<p class="media-storage"
+                                        >{formatImageSize(inventory.bytes)} of originals, including archives</p
+                                    >{/if}
+                            {:else}
+                                <button
                                     type="button"
-                                    class:active={filter.kind === 'page'}
-                                    aria-pressed={filter.kind === 'page'}
+                                    class:active={filter.kind === 'all'}
+                                    aria-pressed={filter.kind === 'all'}
                                     disabled={busy}
-                                    onclick={() => chooseFilter({ kind: 'page' })}
-                                    >{'Used in this ' + contentLabel}</button
-                                >{/if}
-                            <button
-                                type="button"
-                                class:active={filter.kind === 'unfiled'}
-                                aria-pressed={filter.kind === 'unfiled'}
-                                disabled={busy}
-                                onclick={() => chooseFilter({ kind: 'unfiled' })}>No collection</button
-                            >
+                                    onclick={() => chooseFilter({ kind: 'all' })}>{allLabel}</button
+                                >
+                                {#if !standalone && config.page?.version > 0}<button
+                                        type="button"
+                                        class:active={filter.kind === 'page'}
+                                        aria-pressed={filter.kind === 'page'}
+                                        disabled={busy}
+                                        onclick={() => chooseFilter({ kind: 'page' })}
+                                        >{'Used in this ' + contentLabel}</button
+                                    >{/if}
+                                <button
+                                    type="button"
+                                    class:active={filter.kind === 'unfiled'}
+                                    aria-pressed={filter.kind === 'unfiled'}
+                                    disabled={busy}
+                                    onclick={() => chooseFilter({ kind: 'unfiled' })}>No collection</button
+                                >
+                            {/if}
                             <span class="media-section-label">Collections</span>
                             {#each folders as folder}
                                 <button
@@ -1427,7 +1467,9 @@
                                             disabled={busy}
                                             onchange={(event) => changeQuery('usage', event.currentTarget.value)}
                                             ><option value="all">Any usage</option><option value="unused">Unused</option
-                                            ><option value="live">Used in live content</option></select
+                                            ><option value="history">History only</option><option value="live"
+                                                >Used in live content</option
+                                            ></select
                                         ></label
                                     >
                                     <label
@@ -1520,9 +1562,11 @@
                                             ? ' for “' + search.trim() + '”'
                                             : ''}{status === 'archived' ? ' · Archived' : ''}{usage === 'unused'
                                             ? ' · Unused'
-                                            : usage === 'live'
-                                              ? ' · Used in live content'
-                                              : ''}</span
+                                            : usage === 'history'
+                                              ? ' · Kept for revision history'
+                                              : usage === 'live'
+                                                ? ' · Used in live content'
+                                                : ''}</span
                                     ><button type="button" class="media-text-button" onclick={clearFilters}
                                         >Clear filters</button
                                     ></div
@@ -1602,7 +1646,10 @@
                                 kind={requestedKind}
                                 {busy}
                                 checkingSession={checkingUploadSession}
-                                collectionName={activeFolder?.name || ''}
+                                {folders}
+                                bind:collectionId={uploadFolder}
+                                {excludedIds}
+                                onduplicate={resumeUpload}
                                 items={uploadRows}
                                 selectedIds={standalone
                                     ? []
@@ -1613,7 +1660,7 @@
                                         : []}
                                 onfiles={upload}
                                 onstop={stopUpload}
-                                onretry={retryUpload}
+                                onretry={() => resumeUpload()}
                                 onclear={clearUploads}
                                 onview={viewUploaded}
                                 onreview={multiple ? null : viewUploaded}
@@ -1778,6 +1825,10 @@
                                         · {formatImageSize(selected.bytes)}{/if}</small
                                 ></div
                             >{:else}<p class="media-selected-info">Current {contentLabel} {insertLabel}</p>{/if}
+                        {#if standalone && selected}<MediaUsageList
+                                usages={selected.usages}
+                                editUrl={usageEditUrl}
+                            />{/if}
                         {#if !standalone}
                             {#if selectedKind === 'image' && multiple}
                                 <p class="media-placement-note"
@@ -1916,7 +1967,7 @@
                                     onclick={moveImage}>{moving ? 'Saving…' : 'Update collection'}</button
                                 ></details
                             >
-                            <MediaUsageList usages={selected.usages} editUrl={standalone ? usageEditUrl : null} />
+                            {#if !standalone}<MediaUsageList usages={selected.usages} />{/if}
                         {/if}
                     {:else}
                         <div class="media-placement-empty"

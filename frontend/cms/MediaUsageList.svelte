@@ -2,7 +2,14 @@
     // Lists where a media item is used; editUrl links entries the current screen can open.
     let { usages = [], editUrl = null } = $props();
 
-    const types = { page: 'Page', post: 'Post', gallery: 'Gallery', pattern: 'Pattern', theme: 'Theme area' };
+    const types = {
+        page: 'Page',
+        post: 'Post',
+        gallery: 'Gallery',
+        pattern: 'Pattern',
+        theme: 'Theme area',
+        revision: 'Revision history',
+    };
     const typeLabel = (type) => (Object.hasOwn(types, type) ? types[type] : type);
     const stateLabel = (usage) =>
         usage.draft && usage.published ? 'Draft and live' : usage.published ? 'Live' : 'Draft';

@@ -1,4 +1,5 @@
 <script>
+    import { formatImageSize } from './media-picker.js';
     // Actions for the files selected in the standalone media library.
     let {
         panel = $bindable(),
@@ -26,11 +27,14 @@
     const selection = $derived(selected.map((item) => item.id + ':' + item.version).join(','));
     const confirmDelete = $derived(!!selection && confirmedSelection === selection);
     const usedCount = $derived(selected.filter((item) => (item.usages || []).length).length);
+    const totalBytes = $derived(selected.reduce((total, item) => total + (item.bytes || 0), 0));
 </script>
 
 <aside class="media-placement media-bulk-panel" {id} bind:this={panel} tabindex="-1" aria-label="Selected files">
     <button type="button" class="media-text-button media-back-to-library" onclick={onback}>← Back to files</button>
     <h3>{selected.length} {selected.length === 1 ? 'file' : 'files'} selected</h3>
+    {#if selected.length}<p class="media-bulk-note" role="status">Selected file sizes · {formatImageSize(totalBytes)}</p
+        >{/if}
     <div class="media-bulk-selection"
         ><button type="button" class="media-text-button" disabled={busy || !visibleCount} onclick={onselectvisible}
             >Select visible{visibleCount > limit ? ' (up to ' + limit + ')' : ''}</button
@@ -74,7 +78,10 @@
             >{#if confirmDelete}<div class="media-discard media-delete-confirm" role="alert"
                     ><strong
                         >Delete {selected.length === 1 ? 'this file' : 'these ' + selected.length + ' files'} for good?</strong
-                    ><p>They are removed from the library and from the server. This cannot be undone.</p><div
+                    ><p
+                        >Check links pasted by hand or shared outside the CMS. They aren't tracked. This cannot be
+                        undone.</p
+                    ><div
                         ><button
                             type="button"
                             class="media-danger-button"

@@ -30,8 +30,8 @@
 </script>
 
 {#if isPost}
-    <section class="settings-section taxonomy-settings"
-        ><p class="eyebrow">Organize</p>
+    <details class="settings-section taxonomy-settings" open>
+        <summary>Categories and tags</summary>
         <fieldset disabled={locked}
             ><legend>Categories</legend>
             {#each terms.filter((term) => term.type === 'category') as item}<label class="page-display-option"
@@ -82,7 +82,7 @@
                     ? 'Choose up to 50 before saving.'
                     : 'Remove one to choose another.'}</p
             >{/if}
-    </section>
+    </details>
 {/if}
 <section class="settings-section seo-settings">
     <details

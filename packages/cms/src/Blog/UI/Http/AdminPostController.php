@@ -9,6 +9,8 @@ use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostLibrary;
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\SeriesCatalog;
+use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Content\Contracts\PageLibrary;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
 use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
@@ -31,13 +33,20 @@ final class AdminPostController extends AbstractController
     public function index(
         Request $request,
         PostLibrary $posts,
+        TaxonomyCatalog $taxonomy,
+        SeriesCatalog $series,
         PageLibrary $pages,
         PublicationQueue $queue,
         SiteConfiguration $site,
         #[MapQueryString(validationFailedStatusCode: 400)] LibraryQuery $query = new LibraryQuery(),
     ): Response {
-        $library = $posts->list($query->q, $query->status, $query->page);
+        $library = $posts->list($query->q, $query->status, $query->page, $query->category, $query->tag, $query->series);
+        $choices = ['category' => [], 'tag' => [], 'series' => array_column($series->all(), 'title', 'id')];
+        foreach ($taxonomy->list() as $term) {
+            $choices[$term->type][$term->id] = $term->name;
+        }
         $parameters = [
+            'post_filters' => $choices,
             'library' => $library,
             'query' => $query,
             'blog_page' => $pages->feature('blog.index'),

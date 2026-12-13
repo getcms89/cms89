@@ -3,11 +3,19 @@
     margin: 0;
 }
 .editor-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 18;
+    background: var(--paper);
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: 8px 12px;
+    padding-block: 8px;
+    margin-bottom: 8px;
     flex-wrap: wrap;
+}
+.block-editor-shell .editor-toolbars {
+    top: var(--editor-actions-height);
 }
 .editor-context {
     display: flex;
@@ -110,7 +118,7 @@
 }
 .writing-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 235px;
+    grid-template-columns: minmax(0, 1fr) 258px;
     align-items: start;
     gap: 18px;
 }
@@ -179,22 +187,94 @@
     cursor: default;
 }
 .writing-settings {
-    padding-top: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--ink);
+}
+aside.writing-settings {
     position: sticky;
-    top: 16px;
+    top: calc(var(--editor-actions-height) + 8px);
+}
+.writing-settings-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 8px 6px 12px 0;
+}
+.writing-settings-heading,
+.writing-settings-heading > div {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.writing-settings-heading {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+}
+.writing-settings-heading > div {
+    flex: 1;
+}
+.writing-settings-heading [aria-pressed] {
+    flex: 1;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 8px 5px;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+.writing-settings-heading [aria-pressed='true'] {
+    color: var(--ink);
+    border-color: var(--line);
+    background: var(--white);
+}
+.writing-settings-heading [aria-pressed]:hover,
+.outline-item:hover {
+    background: var(--sage);
+}
+dialog.writing-settings {
+    width: min(390px, 100%);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    inset: 0 0 0 auto;
+    margin: 0;
+    padding: 14px;
+    background: var(--paper);
+    border: 0;
+}
+dialog.writing-settings::backdrop,
+.writing-shortcuts::backdrop {
+    background: #102a2599;
+}
+html:has(dialog.writing-settings[open]) {
+    overflow: hidden;
 }
 .settings-section {
-    border-bottom: 1px solid #dce4d4;
-    padding-bottom: 16px;
-    margin-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 12px;
 }
 .settings-section .eyebrow {
     color: #7a8a6d;
     font-size: 0.62rem;
     margin-bottom: 8px;
 }
-.writing-settings-heading button {
-    display: none;
+details.settings-section > summary,
+.seo-settings summary {
+    font-size: 0.82rem;
+    font-weight: 650;
+    cursor: pointer;
+    padding: 4px 0;
+}
+details.settings-section[open] > summary {
+    margin-bottom: 10px;
 }
 .settings-section h2 {
     font-family: Georgia, serif;
@@ -283,37 +363,45 @@
     width: 100%;
     background: transparent;
     border: 0;
-    color: #527048;
-    padding: 6px 0;
-    font-size: 0.77rem;
+    color: var(--ink);
+    padding: 9px 5px;
+    font-size: 0.82rem;
     overflow-wrap: anywhere;
 }
 .outline-item.subheading {
-    padding-left: 13px;
-    color: #75856c;
+    padding-left: 18px;
+    color: var(--muted);
 }
-.outline-item:hover {
-    text-decoration: underline;
+.writing-shortcuts {
+    width: min(360px, calc(100vw - 32px));
+    padding: 22px;
+    background: var(--white);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.writing-shortcuts h2 {
+    font-size: 1.05rem;
+    margin-bottom: 18px;
 }
 .writing-shortcuts p {
     display: flex;
     gap: 12px;
     align-items: center;
-    color: #819073;
-    font-size: 0.7rem;
-    margin-bottom: 6px;
+    font-size: 0.85rem;
+    margin-bottom: 12px;
 }
 .block-editor-shell kbd {
     font:
-        0.62rem 'Segoe UI',
+        0.75rem 'Segoe UI',
         system-ui,
         -apple-system,
         sans-serif;
-    background: #edf1e7;
-    border: 1px solid #d7dfce;
+    background: var(--sage);
+    border: 1px solid var(--line);
     padding: 2px 5px;
     border-radius: 4px;
-    color: #647a55;
+    color: var(--ink);
     white-space: nowrap;
 }
 .unpublish-button {
@@ -444,7 +532,7 @@
 }
 @media (max-width: 1150px) {
     .writing-layout {
-        grid-template-columns: minmax(0, 1fr) 210px;
+        grid-template-columns: minmax(0, 1fr) 228px;
         gap: 16px;
     }
     .editor-save-status {
@@ -452,44 +540,13 @@
     }
 }
 @media (max-width: 950px) {
-    .writing-layout {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .writing-settings {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 16px;
-        position: static;
-    }
-    .writing-settings .writing-settings-heading {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        margin-bottom: 12px;
-    }
-    .writing-settings .writing-settings-heading h2 {
-        margin: 0;
-    }
-    .writing-settings .writing-settings-heading button {
-        display: inline-flex;
-        margin-inline-start: auto;
-    }
-    .writing-shortcuts {
-        display: none;
-    }
     .editor-topbar {
-        gap: 12px;
+        gap: 6px;
     }
 }
 @media (max-width: 720px) {
     .block-editor-shell {
         margin: 0;
-    }
-    .editor-topbar {
-        margin-bottom: 14px;
-        gap: 10px;
     }
     .editor-topbar .back-link {
         font-size: 0.74rem;
@@ -514,14 +571,6 @@
     .writing-footer {
         padding: 8px 12px;
         font-size: 0.61rem;
-    }
-    .writing-settings {
-        grid-template-columns: 1fr;
-        gap: 0;
-        padding: 12px 0;
-    }
-    .writing-settings .settings-section {
-        margin-bottom: 14px;
     }
     .document-title {
         font-size: 2rem;
@@ -828,10 +877,6 @@
     font-size: 0.8rem;
     font-weight: 600;
     margin: 4px 0 0;
-}
-.seo-settings summary {
-    cursor: pointer;
-    font-weight: 600;
 }
 .search-result-preview {
     padding: 10px;

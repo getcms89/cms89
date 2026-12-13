@@ -14,6 +14,8 @@
 ]) %}
 {% set actions = actions|merge([
     {label: 'Add a video link', route: 'admin_media_index', icon: 'plus', url: path('admin_media_index', {view: 'video'}), keywords: 'media youtube vimeo embed'},
+    {label: 'Browse unused media', route: 'admin_media_index', icon: 'image', url: path('admin_media_index', {usage: 'unused', sort: 'size'}), keywords: 'unused files cleanup largest'},
+    {label: 'Media without a collection', route: 'admin_media_index', icon: 'image', url: path('admin_media_index', {folderId: 'unfiled'}), keywords: 'unfiled no collection organize'},
     {label: 'Browse archived files', route: 'admin_media_index', icon: 'archive', url: path('admin_media_index', {status: 'archived'}), keywords: 'restore media archive'},
     {label: 'Create a series', route: 'admin_series_new', icon: 'plus', keywords: 'group related posts'},
     {label: 'Create a category', route: 'admin_taxonomy_new', icon: 'tag', url: path('admin_taxonomy_new', {type: 'category'}), keywords: 'add category taxonomy'},

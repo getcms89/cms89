@@ -128,6 +128,7 @@ test('library opens with all kinds and makes collections secondary without a req
     const { target, calls } = create();
     await settle();
     assert.equal(calls.list[0].filter.kind, 'all');
+    assert.equal(calls.list[0].summary, true);
     assert.equal(calls.list[0].kind, null);
     assert.equal(target.querySelectorAll('.media-image-grid li').length, 3);
     assert.ok(target.querySelector('.media-collection-tools:not([open])'));
@@ -153,7 +154,7 @@ test('choosing files uploads immediately with no collection inherited from an ea
     await settle();
     target.querySelector('[data-media-tab="upload"]').click();
     await settle();
-    assert.equal(target.querySelector('.media-upload-panel select'), null);
+    assert.equal(target.querySelector('.media-upload-panel select').value, '');
     await files(target, [new window.File(['%PDF-1.7'], 'Guide.pdf', { type: 'application/pdf' })]);
     assert.equal(calls.uploads.length, 1);
     assert.equal(calls.uploads[0].folderId, null);
@@ -173,7 +174,7 @@ test('uploading while browsing a collection adds files there and partial batch e
     await settle();
     target.querySelector('[data-media-tab="upload"]').click();
     await settle();
-    assert.match(target.querySelector('.media-upload-heading').textContent, /added to Campaign/);
+    assert.equal(target.querySelector('.media-upload-heading select').value, collection.id);
     await files(target, [
         new window.File(['image'], 'Photo.png', { type: 'image/png' }),
         new window.File(['script'], 'Bad.svg', { type: 'image/svg+xml' }),
@@ -192,10 +193,90 @@ test('uploading while browsing a collection adds files there and partial batch e
     assert.equal(target.querySelector('.media-selected-info strong').textContent, pdf.name);
 });
 
+test('choose a collection at upload and reuse an identical original without moving it', async () => {
+    const uploads = [];
+    let checks = 0;
+    const { target, calls } = create(
+        {},
+        {
+            refreshSession: async () => {
+                if (++checks === 1) throw new Error('A different account is signed in.');
+            },
+            upload: async (file, folderId, options) => {
+                uploads.push({ folderId, ...options });
+                return options.checkDuplicate ? { duplicate: image } : { ...image, folderId };
+            },
+        },
+    );
+    await settle();
+    target.querySelector('[data-media-tab="upload"]').click();
+    await settle();
+    const select = target.querySelector('.media-upload-heading select');
+    select.value = collection.id;
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await files(
+        target,
+        ['A.png', 'B.png'].map((name) => new window.File(['photo'], name, { type: 'image/png' })),
+    );
+    assert.equal(uploads[0].folderId, collection.id);
+    assert.equal(target.querySelectorAll('[data-upload-status="duplicate"]').length, 2);
+    button(target, 'Reuse existing').click();
+    await settle();
+    assert.match(target.textContent, /different account/);
+    assert.equal(target.querySelectorAll('[data-upload-status="duplicate"]').length, 2);
+    button(target, 'Reuse existing').click();
+    await settle();
+    assert.equal(uploads.length, 2);
+    assert.equal(calls.moves.length, 0);
+    button(target, 'Save separate copy').click();
+    await settle();
+    assert.equal(uploads.length, 3);
+    assert.equal(uploads[2].checkDuplicate, false);
+    assert.equal(uploads[2].uploadKey, uploads[1].uploadKey);
+    assert.equal(uploads[2].folderId, collection.id);
+    assert.equal(checks, 3);
+    assert.equal(target.querySelectorAll('[data-upload-status="saved"]').length, 2);
+});
+
+test('a duplicate archived before reuse needs an explicit choice to save a copy', async () => {
+    const { target } = create(
+        {},
+        {
+            upload: async (file, folderId, options) => (options.checkDuplicate ? { duplicate: image } : image),
+            item: async () => ({ ...image, archived: true }),
+        },
+    );
+    await settle();
+    target.querySelector('[data-media-tab="upload"]').click();
+    await settle();
+    await files(target, [new window.File(['photo'], 'A.png', { type: 'image/png' })]);
+    button(target, 'Reuse existing').click();
+    await settle();
+    assert.match(target.textContent, /no longer available/);
+    assert.doesNotMatch(target.textContent, /Reuse existing/);
+    button(target, 'Save separate copy').click();
+    await settle();
+    assert.ok(target.querySelector('[data-upload-status="saved"]'));
+});
+
+test('a gallery cannot reuse a duplicate it already contains', async () => {
+    const { target } = create(
+        { standalone: false, onSelectImages: () => {}, excludedIds: [image.id] },
+        { upload: async () => ({ duplicate: image }) },
+    );
+    await settle();
+    target.querySelector('[data-media-tab="upload"]').click();
+    await settle();
+    await files(target, [new window.File(['photo'], 'A.png', { type: 'image/png' })]);
+    assert.match(target.textContent, /Already in this gallery/);
+    assert.doesNotMatch(target.textContent, /Reuse existing/);
+});
+
 test('image-only selectors filter library and reject PDF uploads before any request', async () => {
     const { target, calls } = create({ standalone: false, onSelectImage: () => {} });
     await settle();
     assert.equal(calls.list[0].kind, 'image');
+    assert.equal(calls.list[0].summary, false);
     assert.equal(target.querySelectorAll('.media-image-grid li').length, 1);
     assert.equal(target.querySelector('[data-media-tab="video"]'), null);
     target.querySelector('[data-media-tab="upload"]').click();

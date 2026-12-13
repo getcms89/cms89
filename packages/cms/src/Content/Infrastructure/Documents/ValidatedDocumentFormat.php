@@ -52,6 +52,19 @@ final readonly class ValidatedDocumentFormat implements DocumentFormat
 
     public function mediaReferenceIds(array $document): array
     {
-        return Document::fromArray($this->normalize($document))->mediaReferenceIds();
+        return Document::collectMediaIds($this->normalize($document));
+    }
+
+    public function snapshotMediaIds(array $snapshot): array
+    {
+        $assets = Document::collectMediaIds($snapshot['document']);
+        foreach ([$snapshot['featuredImage'] ?? null, $snapshot['seo']['socialImage'] ?? null] as $image) {
+            if (isset($image['src'])) {
+                $assets[] = basename($image['src']);
+            }
+        }
+
+        // Linked galleries retain their current members, never stale preview images.
+        return array_values(array_filter($assets, static fn (string $id): bool => !str_starts_with($id, 'gallery:')));
     }
 }

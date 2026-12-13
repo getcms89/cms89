@@ -565,6 +565,11 @@ to an old slug does not create a loop. Redirects preserve query parameters and
 use 301 with no-store so future URL reuse remains possible. URL ownership is
 updated in the same transaction as publication, including optimistic conflicts.
 
+On desktop, **Compact navigation** switches the sidebar to icons. Your browser
+remembers the choice. In **Posts**, filter the editable versions by category,
+tag or series when those choices exist. The menu beside a post or page groups
+actions such as unpublishing or deleting the item.
+
 Open **Media** to browse the files shared across the site. **Add media** accepts
 images and PDFs. **Add video link** accepts YouTube and Vimeo URLs. Choose a file
 to edit its library name, default text or collection, see where it is used, or
@@ -574,6 +579,12 @@ files can be bookmarked. Use **Previous file** and **Next file** in the inspecto
 to review the current results. When you follow a page or post link under
 **Used in**, **Media** in the editor returns to that file and its filters.
 Files and Galleries remember their searches as you switch between them.
+The library shortcuts show totals for the whole library. **No collection** means
+unfiled. **Unused** means no saved use was found. **History only** covers files
+retained for revisions or unexpired shared previews. The storage total counts
+each original once, including archived originals, and excludes generated sizes.
+The selection total adds the sizes of the selected entries. Shared originals
+can therefore take up less disk space than this total.
 
 **Archive media** hides a file from new selections and keeps existing content
 working; you can restore it later. **Delete permanently** removes a file from
@@ -582,9 +593,12 @@ that nothing uses, drafts included, so remove the file from its pages, posts and
 galleries first, or archive it instead. To clean up several files, filter by
 **Usage: Unused**, choose **Select files**, then **Delete selected…**. To delete
 a collection, open it and choose **Delete collection**; its files stay in the
-library with no collection.
+library with no collection. During upload, choose the destination collection
+before adding files. When CMS89 recognizes the same file, you can reuse
+the existing entry or save a separate copy.
 
-From any admin screen, **Search workspace** (Ctrl+K or ⌘K) finds active media
+From any admin screen, **Search workspace** (Ctrl+K or ⌘K) offers shortcuts
+to unused media and files without a collection. It finds active media
 by file name, library name, alternative text or caption, plus saved galleries
 and patterns by name. Administrators can also find installed plugins and themes
 and jump straight to pending comments, a new user, or a backup task.

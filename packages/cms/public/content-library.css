@@ -101,6 +101,24 @@
     outline: none;
 }
 
+.content-library-facets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex-basis: 100%;
+    gap: 8px;
+}
+
+.content-library-facets:not(:has(select, a:not([hidden]))) {
+    display: none;
+}
+
+.content-library-facets select {
+    min-width: 0;
+    flex: 0 1 190px;
+    font-size: 0.85rem;
+}
+
 .content-library-table:focus-visible {
     outline-offset: -4px;
 }
@@ -110,7 +128,7 @@
 }
 
 .content-library-title-column {
-    width: 34%;
+    width: 40%;
 }
 .content-library-state-column {
     width: 18%;
@@ -119,7 +137,7 @@
     width: 14%;
 }
 .content-library-actions-column {
-    width: 34%;
+    width: 28%;
 }
 
 .content-library-table th,
@@ -240,6 +258,54 @@
     padding-inline: 10px;
 }
 
+.library-actions-menu {
+    position: relative;
+}
+
+.library-actions-menu summary {
+    font-size: 1.25rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.library-actions-menu summary::-webkit-details-marker {
+    display: none;
+}
+
+.library-actions-menu > div {
+    position: absolute;
+    z-index: 3;
+    inset-inline-end: 0;
+    top: 100%;
+    min-width: 132px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--white);
+    box-shadow: 0 6px 20px #0001;
+}
+
+tr:last-child .library-actions-menu > div {
+    top: auto;
+    bottom: 100%;
+}
+
+.library-actions-menu .text-link {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 8px 12px;
+    min-height: 40px;
+}
+
+.library-actions-menu .text-link:is(:hover, :focus-visible) {
+    background: var(--paper);
+}
+
+.library-actions-menu .danger-text {
+    color: var(--danger);
+}
+
 .content-library .content-library-footer {
     border-top: 1px solid var(--line);
     color: var(--muted);
@@ -351,6 +417,16 @@
         justify-content: flex-start;
     }
 
+    .library-actions-menu {
+        margin-inline-start: auto;
+    }
+
+    .content-library-facets select {
+        flex: 1 1 145px;
+        min-height: 44px;
+        font-size: 1rem;
+    }
+
     .content-library-mobile-label {
         display: block;
         color: var(--muted);
@@ -363,7 +439,7 @@
     .content-library-toolbar .button,
     .content-library-blog .text-link,
     .content-library-footer .button,
-    .content-library-actions :is(.button, .icon-button) {
+    .content-library-actions :is(.button, .icon-button, .text-link) {
         min-height: 44px;
     }
 

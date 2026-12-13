@@ -15,7 +15,9 @@
         {% if theme.areas %}
             <div class="theme-card-areas">
                 <span>Editable areas</span>
-                <ul>{% for area in theme.areas %}<li>{{ area.label }}</li>{% endfor %}</ul>
+                <ul>{% for key, area in theme.areas %}
+                    <li>{% if live %}<a class="text-link" href="{{ path('admin_theme_areas', {id:theme.id, _fragment:'area-title-' ~ key}) }}">Edit {{ area.label }}</a>{% else %}{{ area.label }}{% endif %}</li>
+                {% endfor %}</ul>
             </div>
         {% endif %}
         {% if live and live_fallback %}

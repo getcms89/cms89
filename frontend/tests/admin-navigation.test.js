@@ -34,6 +34,18 @@ test('settings warn about restored edits, allow their own save, and resume guard
     assert.equal(warnsBeforeLeaving(), false);
 });
 
+test('compact workspace navigation remembers its own choice without opening the phone menu', (t) => {
+    const { document, window, toggle } = setup(t);
+    const compact = document.querySelector('[data-compact-navigation]');
+    compact.click();
+    assert.equal(document.documentElement.classList.contains('compact-navigation'), true);
+    assert.equal(compact.getAttribute('aria-pressed'), 'true');
+    assert.equal(window.localStorage.getItem('cms89.compactNavigation'), '1');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    compact.click();
+    assert.equal(document.documentElement.classList.contains('compact-navigation'), false);
+});
+
 function setup(t) {
     const window = new Window({ url: 'https://cms.test/admin', width: 390, height: 844 });
     t.after(() => window.close());
@@ -42,6 +54,7 @@ function setup(t) {
         '<header class="workspace-header"><a class="brand" href="/admin">CMS89</a>',
         '<button type="button" class="sidebar-toggle" data-sidebar-toggle="workspace-sidebar" hidden aria-expanded="false" aria-controls="workspace-sidebar workspace-navigation extension-navigation workspace-account">Menu</button>',
         '<aside class="sidebar" id="workspace-sidebar">',
+        '<button hidden data-compact-navigation>Compact navigation</button>',
         '<nav id="workspace-navigation" aria-label="Editorial"><a class="sidebar-link" href="/admin/pages" aria-current="page">Pages</a></nav>',
         '<nav id="extension-navigation" aria-label="Extensions"><a class="sidebar-link" href="/admin/plugins">Plugins</a></nav>',
         '<details id="workspace-account" data-workspace-account><summary>Administrator</summary><a class="sidebar-link" href="/account">My account</a></details></aside>',

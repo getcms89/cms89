@@ -81,7 +81,9 @@ test('live server searches keep focus and ignore an older response', async (t) =
             '<nav data-library-status-links><a data-library-filter="draft" href="/admin/posts?status=draft">Drafts <span>' +
             label +
             '</span></a></nav>' +
-            '<form method="get" action="https://cms.test/admin/posts" data-library-query><input type="hidden" name="status" value="draft"><input name="q" type="search" data-library-search></form>' +
+            '<form id="library-query" method="get" action="https://cms.test/admin/posts" data-library-query><input type="hidden" name="status" value="draft"><input name="q" type="search" data-library-search></form>' +
+            '<select name="category" form="library-query"><option value="">All categories</option><option value="energy">Energy</option></select>' +
+            '<a data-library-reset hidden>Clear filters</a>' +
             '<div data-library-results>' +
             (includeResult ? '<a data-library-focus="example" href="/admin/editor/posts/example">Example</a>' : '') +
             '</div>' +
@@ -170,4 +172,26 @@ test('live server searches keep focus and ignore an older response', async (t) =
     await removeResult;
     assert.equal(document.activeElement, search);
     assert.equal(status.textContent, '0 posts');
+
+    const category = document.querySelector('[name="category"]');
+    category.value = 'energy';
+    category.dispatchEvent(new window.Event('change'));
+    const selected = scheduled();
+    assert.equal(requests[4].url.searchParams.get('category'), 'energy');
+    filter.addEventListener('click', (event) => event.preventDefault());
+    filter.click();
+    assert.equal(new URL(filter.href).searchParams.get('category'), 'energy');
+    requests[4].resolve({ ok: true, text: async () => markup('1 post') });
+    await selected;
+    assert.equal(document.querySelector('[data-library-reset]').hidden, false);
+    const results = document.querySelector('[data-library-results]');
+    results.innerHTML =
+        '<details class="library-actions-menu" open><summary>More</summary><button>Unpublish</button></details>';
+    const menu = results.querySelector('details');
+    menu.querySelector('button').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+    assert.equal(menu.open, false);
+    assert.equal(document.activeElement, menu.querySelector('summary'));
+    menu.open = true;
+    search.click();
+    assert.equal(menu.open, false);
 });

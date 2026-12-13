@@ -8,6 +8,10 @@ use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
+use Cms89\Cms\Blog\Domain\Series;
+use Cms89\Cms\Blog\Domain\SeriesRepository;
+use Cms89\Cms\Blog\Domain\TaxonomyRepository;
+use Cms89\Cms\Blog\Domain\TaxonomyTerm;
 use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
@@ -91,6 +95,49 @@ final class BlogTest extends WebTestCase
         $post = $posts->save(bin2hex(random_bytes(16)), 0, $title, $slug, $this->document('Story body for '.$title));
 
         return $publish ? $posts->publish($post->id, $post->version) : $post;
+    }
+
+    public function testLibraryCombinesFiltersOnEditableVersionsAndPreservesThemOnReturn(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(TaxonomyRepository::class);
+        $terms->insert($category = new TaxonomyTerm('category', 'Energy', 'energy'));
+        $terms->insert($tag = new TaxonomyTerm('tag', 'Storage', 'storage'));
+        $series = new Series(bin2hex(random_bytes(16)), 'Batteries', 'batteries');
+        self::getContainer()->get(SeriesRepository::class)->save($series);
+        $ids = [$category->getId(), $tag->getId()];
+        $reading = ['seriesId' => $series->getId(), 'showToc' => false];
+        $posts = self::getContainer()->get(PostEditor::class);
+        $doc = $this->document('Battery storage');
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Wind storage', 'wind', $doc, taxonomyIds: $ids, reading: $reading);
+        $live = $posts->save(bin2hex(random_bytes(16)), 0, 'Solar storage', 'solar', $doc, taxonomyIds: $ids, reading: $reading);
+        $live = $posts->publish($live->id, $live->version);
+        $posts->save($live->id, $live->version, $live->title, $live->slug, $doc, taxonomyIds: [$category->getId()], reading: $reading);
+        $posts->save(bin2hex(random_bytes(16)), 0, 'Other storage', 'other', $doc, taxonomyIds: $ids);
+
+        $filters = ['q' => 'storage', 'category' => $category->getId(), 'tag' => $tag->getId(), 'series' => $series->getId()];
+        $url = '/admin/posts?'.http_build_query($filters);
+        $crawler = $this->browser->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-result-count]', '1 post');
+        self::assertSelectorTextContains('tbody', 'Wind storage');
+        self::assertSelectorTextContains('[data-library-filter="published"]', '0');
+        self::assertSelectorTextContains('select[name="series"] option[selected]', 'Batteries');
+        self::assertSelectorExists('[data-library-reset][href="/admin/posts"]:not([hidden])');
+        self::assertSelectorExists('details.library-actions-menu a[aria-label="Delete Wind storage"]');
+        self::assertStringContainsString('back%5Btag%5D='.$tag->getId(), $crawler->filter('[data-library-edit-blog]')->attr('href'));
+        $editor = $this->browser->click($crawler->filter('[data-library-focus="open-'.$draft->id.'"]')->link());
+        $config = json_decode($editor->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($url, $config['listUrl']);
+
+        $crawler = $this->browser->request('GET', $url.'&page=12', server: ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertSelectorExists('form[action="/admin/posts/'.$draft->id.'/publish?'.http_build_query($filters).'"]');
+        $this->browser->submit($crawler->filter('form[action*="/publish?"]')->form());
+        self::assertResponseRedirects($url, 303);
+        $this->browser->request('GET', '/admin/posts?category='.$tag->getId());
+        self::assertSelectorTextContains('main h2', 'No matching posts');
+        $this->browser->request('GET', '/admin/posts?tag=invalid');
+        self::assertResponseStatusCodeSame(400);
     }
 
     public function testArchiveIsPublicAndVisitorsCannotEnterAnyPostAdministration(): void

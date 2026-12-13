@@ -62,7 +62,7 @@ final class SignInHttpTest extends WebTestCase
         self::assertSelectorTextContains('.mcp-consent', 'claude.ai');
         self::assertSelectorTextContains('.mcp-consent', 'editor@mcp.test');
         self::assertTrue($browser->getResponse()->headers->hasCacheControlDirective('no-store'));
-        $browser->submitForm('Allow', ['consent[permissions]' => 'draft']);
+        $browser->submitForm('Allow', ['consent[permissions]' => 'draft', 'consent[extras]' => ['upload', 'organize', 'taxonomy']]);
         self::assertResponseStatusCodeSame(303);
         $back = (string) $browser->getResponse()->headers->get('Location');
         self::assertStringStartsWith(self::CALLBACK.'?code=', $back);
@@ -75,9 +75,17 @@ final class SignInHttpTest extends WebTestCase
         self::assertTrue($browser->getResponse()->headers->hasCacheControlDirective('no-store'));
         self::assertSame('Bearer', $tokens['token_type']);
         self::assertSame(3600, $tokens['expires_in']);
-        self::assertSame('read draft', $tokens['scope']);
+        self::assertSame('read draft upload organize taxonomy', $tokens['scope']);
         self::assertMatchesRegularExpression('/^cms89_mcp_[a-f0-9]{64}$/D', $tokens['access_token']);
         self::assertMatchesRegularExpression('/^cms89_refresh_[a-f0-9]{64}$/D', $tokens['refresh_token']);
+
+        $this->mcp($browser, $tokens['access_token'], 'initialize', self::initialize());
+        $sessionId = (string) $browser->getResponse()->headers->get('Mcp-Session-Id');
+        $this->mcp($browser, $tokens['access_token'], 'notifications/initialized', null, $sessionId);
+        $upload = ['name' => 'upload_image', 'arguments' => ['filename' => 'Chart.png', 'alt' => 'Chart', 'base64' => 'iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==']];
+        $response = $this->mcp($browser, $tokens['access_token'], 'tools/call', $upload, $sessionId);
+        self::assertFalse($response['result']['isError'] ?? false);
+        self::assertStringContainsString('/media/images/', $response['result']['content'][0]['text']);
 
         // The code works once; using it again ends what it opened.
         $reused = $this->token($browser, ['grant_type' => 'authorization_code', 'code' => $answer['code'], 'redirect_uri' => self::CALLBACK, 'client_id' => $clientId, 'code_verifier' => $verifier]);
@@ -105,6 +113,10 @@ final class SignInHttpTest extends WebTestCase
         self::assertContains('create_draft', array_column($tools['result']['tools'], 'name'));
         $context = $this->mcp($browser, $tokens['access_token'], 'tools/call', ['name' => 'get_editor_context', 'arguments' => (object) []], $sessionId);
         self::assertFalse($context['result']['isError'] ?? false, json_encode($context, JSON_THROW_ON_ERROR));
+
+        $denied = $this->mcp($browser, $tokens['access_token'], 'tools/call', $upload, $sessionId);
+        self::assertTrue($denied['result']['isError']);
+        self::assertStringContainsString('upload access', $denied['result']['content'][0]['text']);
 
         // Refreshing replaces both tokens; the old ones stop working.
         $renewed = $this->token($browser, ['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token'], 'client_id' => $clientId]);

@@ -21,6 +21,7 @@ final readonly class PublicSiteIdentity implements SiteIdentityProvider
     public function get(): array
     {
         $identity = SiteIdentity::normalize($this->configuration->get()->identity);
+        unset($identity['writingGuide']);
         foreach (['logo', 'icon', 'sharingImage'] as $field) {
             if (null !== $identity[$field]) {
                 $identity[$field]['src'] = $this->urls->generate('content_image', ['id' => basename($identity[$field]['src'])]);

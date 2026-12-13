@@ -10,6 +10,7 @@ use Cms89\Cms\Identity\Contracts\IntegrationAccounts;
 use Cms89\Cms\Mcp\Application\SignIn;
 use Cms89\Cms\Mcp\Application\SignInError;
 use Cms89\Cms\Mcp\UI\Form\ConsentType;
+use Cms89\Cms\Mcp\UI\Form\ExtraPermissionsType;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Target;
@@ -134,9 +135,7 @@ final class SignInController extends AbstractController
                 return $back(['error' => 'access_denied', 'error_description' => 'The editor did not allow access.']);
             }
             if ($form->isValid()) {
-                $scopes = match ($form->get('permissions')->getData()) {
-                    'read' => ['read'], 'draft' => ['read', 'draft'], 'preview' => ['read', 'draft', 'preview'], default => throw $this->createAccessDeniedException(),
-                };
+                $scopes = ExtraPermissionsType::scopes($form->getData());
                 try {
                     $code = $signIn->approve($client, $owner, $redirect, (string) $query->codeChallenge, $scopes, self::issuer($request));
                 } catch (UserFacingError $error) {

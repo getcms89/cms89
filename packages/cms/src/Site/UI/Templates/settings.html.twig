@@ -21,6 +21,7 @@
 <section class="site-settings-card"><h2>Visitor accounts</h2><p class="muted">Choose whether visitors can join your site. Staff accounts are added in <a href="{{ path('admin_users') }}">Users</a>.</p>
 {% if mail_delivery_disabled %}<p class="form-alert" role="status">Email delivery is disabled in this environment. Configure MAILER_DSN, MAILER_FROM, and DEFAULT_URI before opening registration to visitors. Development messages can be inspected in Symfony’s profiler.</p>{% endif %}
 {{ form_row(form.registrationOpen) }}</section>
+<section class="site-settings-card" id="writing-guide"><h2>AI writing preferences</h2>{{ form_row(form.writingGuide) }}</section>
 <div class="site-settings-save"><button class="button" type="submit">Save site settings</button><p class="microcopy">Changes take effect immediately.</p></div>
 {{ form_end(form) }}
 <script type="module" src="{{ asset('bundles/cms89cms/editor/editor.js') }}"></script>

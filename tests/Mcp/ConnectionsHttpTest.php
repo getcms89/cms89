@@ -39,8 +39,14 @@ final class ConnectionsHttpTest extends WebTestCase
         // A token is the collapsed fallback; its setups appear once there is a token to put in them.
         self::assertSelectorNotExists('[data-mcp-advanced][open]');
         self::assertSelectorNotExists('[data-mcp-client]');
+        $values = $page->selectButton('Create token')->form()->getPhpValues();
+        unset($values['connection']['permissions']);
+        $values['connection']['name'] = 'No permission';
+        $browser->request('POST', '/admin/connections', $values);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorNotExists('[data-mcp-created]');
         $browser->enableProfiler();
-        $browser->submitForm('Create token', ['connection[name]' => 'Local assistant', 'connection[permissions]' => 'preview', 'connection[days]' => '7']);
+        $browser->submitForm('Create token', ['connection[name]' => 'Local assistant', 'connection[permissions]' => 'preview', 'connection[extras]' => ['upload'], 'connection[days]' => '7']);
         self::assertResponseStatusCodeSame(201);
         self::assertNull($browser->getProfile(), 'One-time credentials must not be kept in a profiler snapshot.');
         self::assertTrue($browser->getResponse()->headers->hasCacheControlDirective('no-store'));
@@ -48,7 +54,7 @@ final class ConnectionsHttpTest extends WebTestCase
         self::assertSame(1, preg_match('/^http:\/\/localhost\/mcp\nAuthorization: Bearer (cms89_mcp_[a-f0-9]{64})$/D', $setup->filter('#mcp-configuration-headers')->text(normalizeWhitespace: false), $match));
         $token = $match[1];
         $connection = self::getContainer()->get(Connections::class)->authenticate($token);
-        self::assertSame(['read', 'draft', 'preview'], $connection->scopes);
+        self::assertSame(['read', 'draft', 'preview', 'upload'], $connection->scopes);
         self::assertSelectorTextContains('[data-mcp-created]', 'Local assistant');
         // On the computer the site runs on, apps can also start the server themselves.
         self::assertSame(['headers', 'claude-desktop', 'other'], $setup->filter('[data-mcp-client]')->each(static fn ($client): string => $client->attr('data-mcp-client')));

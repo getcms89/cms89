@@ -44,6 +44,7 @@ final readonly class ContentTools
         return $this->runner->read(fn (): array => ['document' => $this->drafts->validate($document)]);
     }
 
+    /** @param array<string, mixed> $metadata */
     #[McpTool(name: 'create_draft', description: 'Create an unpublished page or post. Requires draft scope. The slug is made from the title when left out. Returns the new id, version and editUrl, the editor link for a person to review the draft. Read cms://editor-guide first.', annotations: new ToolAnnotations(readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false))]
     public function create(
         #[Schema(enum: ['page', 'post'])] string $type,
@@ -51,11 +52,17 @@ final readonly class ContentTools
         #[Schema(type: 'object', description: self::DOCUMENT)] array $document,
         #[Schema(maxLength: 160, description: 'Optional URL slug. Made from the title, and kept unique, when left out.')] ?string $slug = null,
         #[Schema(maxLength: 80, description: self::REQUEST_ID)] ?string $requestId = null,
+        #[Schema(type: 'object', description: 'Optional initial fields. Both: showTitle, showDate, seo. Page: sidebar. Post: excerpt, featuredImage, taxonomyIds, reading.')] array $metadata = [],
     ): array {
-        return $this->links->item($this->runner->write('draft', 'create_draft', $requestId, compact('type', 'title', 'slug', 'document'), fn (): array => $this->drafts->create($type, $title, $slug, $document)));
+        $input = compact('type', 'title', 'slug', 'document');
+        if ($metadata) {
+            $input['metadata'] = $metadata;
+        }
+
+        return $this->links->item($this->runner->write('draft', 'create_draft', $requestId, $input, fn (): array => $this->drafts->create($type, $title, $slug, $document, $metadata)));
     }
 
-    #[McpTool(name: 'update_draft', description: 'Update only the supplied draft fields, preserving all omitted metadata and the published version. Requires the expectedVersion from get_content and draft scope. Returns the new version and editUrl. Read cms://editor-guide first.', annotations: new ToolAnnotations(readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false))]
+    #[McpTool(name: 'update_draft', description: 'Scheduled content is protected. Update only the supplied draft fields, preserving all omitted metadata and the published version. Requires the expectedVersion from get_content and draft scope. Returns the new version and editUrl. Read cms://editor-guide first.', annotations: new ToolAnnotations(readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false))]
     public function update(
         #[Schema(enum: ['page', 'post'])] string $type,
         #[Schema(pattern: '^[a-f0-9]{32}$')] string $id,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Mcp\UI\Tools;
 
+use Cms89\Cms\Blog\Contracts\BlogTerms;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Mcp\UI\ToolCalls;
@@ -20,6 +21,7 @@ final readonly class ReferenceTools
         private PatternLibrary $patterns,
         private TaxonomyCatalog $terms,
         private SeriesCatalog $series,
+        private BlogTerms $blogTerms,
     ) {
     }
 
@@ -72,6 +74,16 @@ final readonly class ReferenceTools
 
             return ['items' => array_slice($items, $offset, $limit), 'total' => count($items), 'offset' => $offset, 'limit' => $limit];
         });
+    }
+
+    /** @return array{kind:string,id:string,name:string,slug:string} */
+    #[McpTool(name: 'create_blog_term', description: 'Find or create a category, tag or post series by name. Requires taxonomy access. Reuse its id in taxonomyIds or reading.seriesId.', annotations: new ToolAnnotations(destructiveHint: false, idempotentHint: true, openWorldHint: false))]
+    public function createTerm(
+        #[Schema(enum: ['category', 'tag', 'series'])] string $kind,
+        #[Schema(minLength: 1, maxLength: 100)] string $name,
+        #[Schema(maxLength: 80, description: ContentTools::REQUEST_ID)] ?string $requestId = null,
+    ): array {
+        return $this->runner->write('taxonomy', 'create_blog_term', $requestId, compact('kind', 'name'), fn (): array => $this->blogTerms->findOrCreate($kind, $name));
     }
 
     private function page(string $query, int $offset, int $limit): void

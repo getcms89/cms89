@@ -26,8 +26,13 @@ contracts. The CMS needs no AI provider key: the assistant brings its own model.
    - **Share preview links** to saved drafts. Anyone with a link can read that
      draft until it expires.
 
-   Publishing, deleting, settings, accounts, uploads and file access are not
-   tools, whatever you choose.
+   Separate optional checkboxes allow uploading images, organizing media and
+   creating blog categories, tags and series. These changes take effect in the
+   library immediately. Existing connections keep their previous permissions.
+   Reconnect the app or create a new token to opt in.
+
+   Publishing, scheduling, deletion, settings, accounts and filesystem access
+   remain unavailable through MCP.
 
 The connection then appears under **Your connections**, named after the app. It
 stays connected while you use it, and ends after 90 days without use or when you
@@ -110,6 +115,35 @@ After installing or updating code, clear the non-debug container:
 php bin/console cache:clear --env=prod --no-debug
 (or --env=dev for local development). Non-debug containers do not reload
 changed services on their own. Doctrine migrations must also run.
+
+## Preparing an illustrated draft
+
+1. An administrator can set **Site settings → AI writing preferences**. Every
+   connected assistant can read these preferences through `cms://writing-guide`
+   or `get_editor_context`. The latter also lists the permissions granted to this connection. Keep private information out of this field.
+2. Use `search_published` to find public title and body matches and copy their
+   URLs. Use `get_published`, `list_revisions` and `get_revision` to read earlier
+   text and compare it with the current saved draft.
+3. Use `list_collections` and `search_media` to find existing images. With
+   **Upload images** (`upload`), send `upload_image` the filename and standard
+   base64 data, plus alt, caption and optionally collectionId. The client must
+   be able to supply image bytes. The server accepts JPEG, PNG or WebP up to
+   2 MB and 20 megapixels. It never fetches a URL or reads a client path.
+   Use the returned block or featuredImage. Duplicate files retain their
+   original collection and metadata. Uploads remain in the library if a draft
+   is abandoned. Review them under **Media → Unused**.
+4. **Organize media** (`organize`) enables `create_collection`, `move_media` and
+   `create_gallery`. Use an item's current version when moving it. With
+   `taxonomy`, `create_blog_term` finds or creates a category, tag or series
+   by name. Category and tag names may appear on public archive pages before
+   a post is published.
+5. Pass optional `metadata` to `create_draft` for the same display, SEO and
+   post or page settings supported by `update_draft`. Run `check_draft` on
+   the saved version for editorial warnings and a private editor link.
+   Links are compared with the public sitemap, so unlisted destinations may
+   need manual review. External links are never fetched.
+6. Review and publish in the editor. MCP refuses edits to drafts with a
+   schedule because scheduled publication includes later saved edits.
 
 ## Workflow
 

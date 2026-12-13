@@ -68,6 +68,7 @@ final class SiteIdentitySettingsTest extends WebTestCase
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
         $this->browser->submitForm('Save site settings', [
             'site_identity[name]' => 'The curious journal',
+            'site_identity[writingGuide]' => 'Always cite the original study.',
             'site_identity[tagline]' => 'Stories worth sharing.',
             'site_identity[contactEmail]' => 'hello@example.test',
             'site_identity[logo]' => json_encode(['src' => $src, 'alt' => 'Our journal'], JSON_THROW_ON_ERROR),
@@ -76,6 +77,8 @@ final class SiteIdentitySettingsTest extends WebTestCase
             'site_identity[socialLinks]' => json_encode([['label' => 'Our profile <script>', 'url' => 'https://example.test/profile']], JSON_THROW_ON_ERROR),
         ]);
         self::assertResponseRedirects('/admin/site/settings', 303);
+        self::assertSame('Always cite the original study.', self::getContainer()->get(SiteConfiguration::class)->get()->identity['writingGuide']);
+        self::assertArrayNotHasKey('writingGuide', self::getContainer()->get(\Cms89\Cms\Site\Contracts\SiteIdentityProvider::class)->get());
         $cookies = $this->browser->getCookieJar()->all();
         $this->browser->restart();
         foreach (['after-hours', 'evergreen', 'mosaic'] as $theme) {

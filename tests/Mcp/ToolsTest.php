@@ -17,16 +17,19 @@ use Cms89\Cms\Mcp\UI\Resources\EditorResources;
 use Cms89\Cms\Mcp\UI\Tools\ContentTools;
 use Cms89\Cms\Mcp\UI\Tools\MediaTools;
 use Cms89\Cms\Mcp\UI\Tools\PreviewTools;
+use Cms89\Cms\Mcp\UI\Tools\ReferenceTools;
+use Cms89\Cms\Mcp\UI\Tools\ReviewTools;
 use Cms89\Cms\Media\Contracts\GalleryLibrary;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Doctrine\ORM\EntityManagerInterface;
+use Mcp\Exception\ToolCallException;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -66,7 +69,7 @@ final class ToolsTest extends KernelTestCase
         self::getContainer()->get(TokenStorageInterface::class)->setToken(new UsernamePasswordToken($user, 'cms_mcp', $user->getRoles()));
         self::getContainer()->get(ConnectionContext::class)->bind($created['connection']->id);
         // As the stdio server does on start: links point at the site the connection was made on.
-        self::getContainer()->get(RouterInterface::class)->setContext(RequestContext::fromUri($created['connection']->siteUrl));
+        self::getContainer()->get(RouterInterface::class)->getContext()->setHost('cms.example.test')->setScheme('https');
 
         return $created;
     }
@@ -93,13 +96,13 @@ final class ToolsTest extends KernelTestCase
         try {
             $tools->update('page', $created['id'], $before['version'], ['title' => 'Stale overwrite'], requestId: 'update-two');
             self::fail('Stale edits must fail.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('Content changed', $e->getMessage());
         }
         try {
             $tools->create('page', 'Different title', $this->doc('Other'), 'different-slug', requestId: 'create-one');
             self::fail('A receipt cannot be reused for different data.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('different arguments', $e->getMessage());
         }
         $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
@@ -107,6 +110,162 @@ final class ToolsTest extends KernelTestCase
         self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM mcp_actions'));
         self::assertSame($connection['connection']->id, $db->fetchOne('SELECT connection_id FROM mcp_actions WHERE request_id=?', ['update-one']));
         self::assertStringNotContainsString($connection['token'], json_encode($db->fetchAllAssociative('SELECT * FROM mcp_connections'), JSON_THROW_ON_ERROR));
+    }
+
+    public function testCompleteDraftWithImagesAndTaxonomyIsReadyForReviewInOneVersion(): void
+    {
+        $this->connect(['read', 'draft', 'upload', 'organize', 'taxonomy']);
+        $media = self::getContainer()->get(MediaTools::class);
+        $refs = self::getContainer()->get(ReferenceTools::class);
+        $review = self::getContainer()->get(ReviewTools::class);
+        $folder = $media->collection('Energy');
+        self::assertSame($folder['id'], $media->collection(' energy ')['id']);
+        $data = 'iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==';
+        $image = $media->upload('Chart.png', $data, 'Capacity by year', 'Source table', $folder['id'], 'chart');
+        self::assertFalse($image['reused']);
+        self::assertSame($image, $media->upload('Chart.png', $data, 'Capacity by year', 'Source table', $folder['id'], 'chart'));
+        $copy = $media->upload('Alias.png', $data, 'Different use');
+        self::assertTrue($copy['reused']);
+        self::assertSame('Different use', $copy['block']['attrs']['alt']);
+        self::assertSame('Source table', $copy['block']['attrs']['caption']);
+        self::assertSame($image['block'], $media->upload('Alias.png', $data)['block']);
+        self::assertSame($image['id'], $copy['id']);
+        self::assertSame('Capacity by year', $media->get($copy['id'])['block']['attrs']['alt']);
+        self::assertSame(1, $media->search(collectionId: $folder['id'])['total']);
+        self::assertSame(1, $media->collections()['items'][0]['count']);
+        $moved = $media->move($image['id'], $image['version']);
+        self::assertNull($moved['collectionId']);
+        self::assertSame(1, $media->search(collectionId: 'unfiled')['total']);
+        $gallery = $media->createGallery('Charts', [$image['id']], requestId: 'charts');
+        self::assertSame($gallery, $media->createGallery('Charts', [$image['id']], requestId: 'charts'));
+        $doc = $this->doc('Research findings');
+        $doc['content'][] = $image['block'];
+        $doc['content'][] = $media->gallery($gallery['id'])['block'];
+        foreach (['category', 'tag', 'series'] as $kind) {
+            $item = $refs->createTerm($kind, 'Storage');
+            self::assertSame($item, $refs->createTerm($kind, '  STORAGE  '));
+            $ids[$kind] = $item['id'];
+        }
+        $metadata = [
+            'featuredImage' => $image['featuredImage'], 'excerpt' => 'A summary',
+            'reading' => ['seriesId' => $ids['series'], 'showToc' => true],
+            'seo' => ['description' => 'A description'], 'taxonomyIds' => [$ids['category'], $ids['tag']],
+        ];
+        $post = $this->tools()->create('post', 'Storage matters', $doc, metadata: $metadata);
+        self::assertSame(1, $post['version']);
+        $read = $this->tools()->get('post', $post['id']);
+        self::assertSame('draft', $read['status']);
+        self::assertSame($image['featuredImage']['src'], $read['featuredImage']['src']);
+        self::assertSame($ids['series'], $read['reading']['seriesId']);
+        self::assertEqualsCanonicalizing($metadata['taxonomyIds'], $read['taxonomyIds']);
+        $check = $review->check('post', $post['id']);
+        self::assertSame([], $check['issues']);
+        self::assertSame($post['editUrl'], $check['editUrl']);
+        $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        self::assertStringNotContainsString($data, json_encode($db->fetchAllAssociative('SELECT * FROM mcp_actions'), JSON_THROW_ON_ERROR));
+    }
+
+    public function testOldConnectionsCannotUseAdditionalWritesAndImagePermissionRejectsOtherData(): void
+    {
+        $this->connect();
+        $media = self::getContainer()->get(MediaTools::class);
+        $refs = self::getContainer()->get(ReferenceTools::class);
+        foreach ([
+            'upload' => fn () => $media->upload('Chart.png', 'bad'),
+            'organize' => fn () => $media->collection('Energy'),
+            'taxonomy' => fn () => $refs->createTerm('category', 'Energy'),
+        ] as $permission => $call) {
+            try {
+                $call();
+                self::fail('An explicit scope must be required.');
+            } catch (ToolCallException $e) {
+                self::assertStringContainsString($permission.' access', $e->getMessage());
+            }
+        }
+        $this->connect(['read', 'upload']);
+        $truncated = substr('iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==', 0, 60);
+        foreach ([$truncated, 'not base64!', base64_encode('%PDF-1.6'), str_repeat('x', 2666668), str_repeat('x', 2666672)] as $data) {
+            try {
+                $media->upload('Chart.png', $data);
+                self::fail('Only bounded images may be uploaded.');
+            } catch (ToolCallException $e) {
+                self::assertSame(0, $media->search()['total']);
+            }
+        }
+        self::assertSame(['read', 'upload'], self::getContainer()->get(EditorResources::class)->editorContext()['scopes']);
+        $this->expectException(ToolCallException::class);
+        $this->expectExceptionMessage('draft access');
+        $this->tools()->create('page', 'Only a draft', $this->doc('Body'));
+    }
+
+    public function testMcpCannotChangeScheduledContentEvenWithDraftAccess(): void
+    {
+        $this->connect();
+        $workflow = self::getContainer()->get(PublicationWorkflow::class);
+        $review = self::getContainer()->get(ReviewTools::class);
+        foreach (['page', 'post'] as $type) {
+            $item = $this->tools()->create($type, 'Scheduled '.$type, $this->doc('Original'));
+            $id = $item['id'];
+            $edit = [$type, $id, $item['version'], ['title' => 'Approved title'], 'before-'.$type];
+            $item = $this->tools()->update(...$edit);
+            $state = $workflow->schedule($type, $id, $item['version'], $this->clock->now()->modify('+1 day'));
+            self::assertTrue($review->check($type, $id)['scheduled']);
+            self::assertSame($item, $this->tools()->update(...$edit), 'Replaying a committed edit does not touch the scheduled draft.');
+            try {
+                $this->tools()->update($type, $id, $item['version'], ['title' => 'Unreviewed change']);
+                self::fail('Scheduled draft edits must be blocked.');
+            } catch (ToolCallException $error) {
+                self::assertStringContainsString('schedule', $error->getMessage());
+            }
+            self::assertSame($item['title'], $this->tools()->get($type, $id)['title']);
+            $workflow->cancel($type, $id, $state['schedule']['revision']);
+            self::assertSame('Edited', $this->tools()->update($type, $id, $item['version'], ['title' => 'Edited'])['title']);
+        }
+    }
+
+    public function testPublicSearchAndHistoryReturnTheRightSnapshotAndCheckLinks(): void
+    {
+        $this->connect();
+        $review = self::getContainer()->get(ReviewTools::class);
+        foreach (['page' => PageEditor::class, 'post' => PostEditor::class] as $type => $editor) {
+            $item = $this->tools()->create($type, 'Energy '.$type, $this->doc('Windless November'));
+            $id = $item['id'];
+            self::getContainer()->get($editor)->publish($id, $item['version']);
+            $live = $review->published($type, $id);
+            self::assertSame([], $live['changedFields']);
+            $this->tools()->update($type, $id, $live['draftVersion'], ['title' => 'Private title', 'document' => $this->doc('Secret body')]);
+            self::assertSame(0, $review->search('Secret body')['total']);
+            $hit = $review->search('Windless', $type)['items'][0];
+            self::assertSame($id, $hit['id']);
+            $urls[] = $hit['url'];
+            $live = $review->published($type, $id);
+            self::assertSame('Energy '.$type, $live['title']);
+            self::assertEqualsCanonicalizing(['document', 'title'], $live['changedFields']);
+            $revisions = $review->revisions($type, $id)['items'];
+            self::assertArrayNotHasKey('actorId', $revisions[0]);
+            $first = $review->revision($type, $id, $revisions[array_key_last($revisions)]['revisionId']);
+            self::assertSame('Energy '.$type, $first['snapshot']['title']);
+            self::assertContains('title', $first['changedFields']);
+        }
+        $doc = $this->doc('Body');
+        $doc['content'][] = ['type' => 'file', 'attrs' => ['src' => '/media/files/'.str_repeat('a', 64).'.pdf', 'name' => 'Study.pdf']];
+        $doc['content'][] = ['type' => 'image', 'attrs' => ['src' => '/media/images/'.str_repeat('b', 64).'.png', 'alt' => '']];
+        $doc['content'][] = ['type' => 'heading', 'attrs' => ['level' => 4], 'content' => [['type' => 'text', 'text' => 'Deep']]];
+        foreach ([...$urls, '/missing-link', 'https://example.net/outside'] as $url) {
+            $doc['content'][] = ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Link', 'marks' => [['type' => 'link', 'attrs' => ['href' => $url]]]]]];
+        }
+        $item = $this->tools()->create('post', 'Review', $doc);
+        $warnings = implode("\n", $review->check('post', $item['id'])['issues']);
+        self::assertStringContainsString('missing PDF file', $warnings);
+        self::assertStringContainsString('empty alt text', $warnings);
+        self::assertStringContainsString('missing image file', $warnings);
+        self::assertStringContainsString('heading level', $warnings);
+        self::assertStringContainsString('featured image', $warnings);
+        self::assertStringContainsString('/missing-link', $warnings);
+        self::assertStringNotContainsString('outside', $warnings);
+        foreach ($urls as $url) {
+            self::assertStringNotContainsString($url, $warnings);
+        }
     }
 
     public function testTheShortestCallsWorkAndPointToTheEditor(): void
@@ -137,13 +296,13 @@ final class ToolsTest extends KernelTestCase
         try {
             $tools->validate(['content' => [['type' => 'paragraph'], ['type' => 'script']]]);
             self::fail('Unknown blocks are rejected.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('"script" inside "doc". Allowed here: paragraph', $e->getMessage());
         }
         try {
             $tools->search(offset: 990, limit: 20);
             self::fail('Combined searches stop at a fixed depth.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('Set type to page or post', $e->getMessage());
         }
     }
@@ -171,7 +330,7 @@ final class ToolsTest extends KernelTestCase
         try {
             $this->tools()->update('post', $p->id, $result['version'], ['status' => 'published'], requestId: 'illegal-publication');
             self::fail('Publication must not be writable.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('status', $e->getMessage());
         }
         self::assertSame('draft', $this->tools()->get('post', $p->id)['status']);
@@ -184,11 +343,11 @@ final class ToolsTest extends KernelTestCase
         try {
             $this->tools()->create('post', 'Forbidden', $this->doc('No'), 'forbidden', requestId: 'not-allowed');
             self::fail('Read only cannot edit.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('draft access', $e->getMessage());
         }
         self::getContainer()->get(Connections::class)->revoke($this->editor->id, $c['connection']->id);
-        $this->expectException(\Mcp\Exception\ToolCallException::class);
+        $this->expectException(ToolCallException::class);
         $this->expectExceptionMessage('revoked');
         $this->tools()->search(type: 'page');
     }
@@ -200,7 +359,7 @@ final class ToolsTest extends KernelTestCase
         try {
             $this->tools()->search(type: 'page');
             self::fail('Expired token must fail.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('expired', $e->getMessage());
         }
         $this->connect();
@@ -208,7 +367,7 @@ final class ToolsTest extends KernelTestCase
         $admin = $users->create('admin@mcp.test', 'test-password-123', 'admin');
         $fresh = $users->get($this->editor->id);
         $users->update($fresh->id, $fresh->email, 'user', true, null, $admin->email, $fresh->version);
-        $this->expectException(\Mcp\Exception\ToolCallException::class);
+        $this->expectException(ToolCallException::class);
         $this->tools()->search(type: 'page');
     }
 
@@ -235,7 +394,7 @@ final class ToolsTest extends KernelTestCase
         try {
             $previews->share('post', $p['id'], $p['version'], requestId: 'missing-scope');
             self::fail('Preview scope is required.');
-        } catch (\Mcp\Exception\ToolCallException $e) {
+        } catch (ToolCallException $e) {
             self::assertStringContainsString('preview access', $e->getMessage());
         }
         $this->connect();

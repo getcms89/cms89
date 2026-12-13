@@ -9,6 +9,7 @@ use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\EmailType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
+use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\Extension\Core\Type\TimezoneType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -29,6 +30,7 @@ final class SiteIdentityType extends AbstractType
             ->add('timezone', TimezoneType::class, ['label' => 'Publishing timezone', 'help' => 'Scheduled dates and times use this timezone.'])
             ->add('socialLinks', IdentityJsonType::class)
             ->add('registrationOpen', CheckboxType::class, ['label' => 'Let visitors create an account', 'required' => false, 'help' => 'Adds Sign in and Join links to your site’s header. New accounts must confirm their email address and never get a staff role. People who already have an account can still sign in when this is off.'])
+            ->add('writingGuide', TextareaType::class, ['label' => 'Writing guide', 'required' => false, 'empty_data' => '', 'attr' => ['maxlength' => 8000, 'rows' => 6, 'placeholder' => 'Tone, terminology, formatting, citation style and preferred sources…'], 'constraints' => [new Assert\Length(max: 8000)], 'help' => 'Shared with every connected assistant through cms://writing-guide. Leave out passwords and private information.'])
             ->add('version', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[0-9]{1,10}$/D')]])
             ->add('registrationVersion', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[0-9]{1,10}$/D')]]);
     }

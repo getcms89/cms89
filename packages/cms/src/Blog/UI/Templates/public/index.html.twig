@@ -21,6 +21,9 @@
         {% if page.showTitle %}<h1 id="blog-title">{{ page.title }}</h1>{% endif %}
     </header>
     {% endif %}
+    {% if not (force_public_layout|default(false)) and embedded_title is not defined %}
+        {% include '@blog/public/_subscribe.html.twig' with {feed:path('blog_rss'), locale:site_locale} only %}
+    {% endif %}
 {% endset %}
 {% set content %}<div class="page-content rich-document blog-introduction blog-page-content">{{ rich.node(page.document, {mediaPreview: theme.preview or force_public_layout|default(false), pageNumber: page_number, pageSlug: force_public_layout|default(false) ? null : page.slug, embedded: embedded|default(null), paginationUrl: block_page_url|default(path(archive_route))}) }}</div>{% endset %}
 {% set fallback %}<section class="blog-archive"{% if page.showTitle %} aria-labelledby="blog-title"{% else %} aria-label="{{ 'Blog page'|trans({}, 'site_blog', site_locale) }}"{% endif %}>{{ heading }}{{ content }}</section>{% endset %}

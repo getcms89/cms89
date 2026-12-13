@@ -180,7 +180,7 @@ published snapshots. Authorized editor previews render the editor's draft.
 
 | Slot | Public data | Rendered fragments |
 | --- | --- | --- |
-| layout | site identity (see below) | brand, navigation, account, header, content, footer, contactLinks, accountLink |
+| layout | site identity (see below) | brand, navigation, account, header, content, footer, contactLinks, accountLink, feedLink |
 | page | page title/slug/display flags/date/homepage flag; urls.home | backLink, header, content |
 | post | post title/url/excerpt/summary/display flags/date/categories/tags/readingMinutes; urls.home/blog | backLink, header, featuredImage, content, body, categories, tags, topics, comments |
 | archive | archive title/kind/page/display flags; urls.home/blog | backLink, header, content |
@@ -194,6 +194,10 @@ fragment or the scalar site.socialLinks data; do not store profiles in theme
 settings. Keep configured links accessible when optional widget regions are hidden.
 Owners manage labels, profile URLs and order in **Site settings → Identity**.
 The standalone Contact page also uses this shared profile list.
+
+The footer includes an RSS subscription link. In a custom footer, render
+{{ slots.feedLink|default('') }} once to offer the same link. The public layout
+handles feed discovery independently of the theme.
 
 The optional accountLink fragment is the footer's way in: **Sign in** for
 visitors who are not signed in and **Workspace** for editors, or nothing for a

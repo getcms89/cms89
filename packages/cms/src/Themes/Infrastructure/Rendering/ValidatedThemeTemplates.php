@@ -58,7 +58,7 @@ final readonly class ValidatedThemeTemplates implements ThemeTemplateValidator
                 $html = $runtime['sandbox']->render($theme->templates['layout'], [
                     'site' => [...SiteIdentity::defaults(), 'homeUrl' => '/'],
                     'settings' => $theme->defaults,
-                    'slots' => ['content' => new Markup($marker, 'UTF-8'), 'header' => $empty, 'footer' => $empty, 'navigation' => $empty, 'account' => $empty, 'brand' => $empty, 'contactLinks' => $empty, 'accountLink' => $empty],
+                    'slots' => ['content' => new Markup($marker, 'UTF-8'), 'header' => $empty, 'footer' => $empty, 'navigation' => $empty, 'account' => $empty, 'brand' => $empty, 'contactLinks' => $empty, 'accountLink' => $empty, 'feedLink' => $empty],
                 ]);
                 if (!str_contains($html, $marker)) {
                     throw new ThemeInvalid('The layout template must render slots.content so pages remain visible.');

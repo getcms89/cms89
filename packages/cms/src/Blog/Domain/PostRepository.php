@@ -18,6 +18,9 @@ interface PostRepository
     /** @return list<Post> */
     public function published(int $offset, int $limit, ?string $categoryId = null, ?string $tagId = null): array;
 
+    /** @return list<array{id:string, title:string, slug:string, excerpt:string, publishedAt:\DateTimeImmutable, featuredImage:?array{src:string}}> */
+    public function publishedSummaries(int $limit, ?string $categoryId, ?string $tagId): array;
+
     public function publishedCount(?string $categoryId = null, ?string $tagId = null): int;
 
     /** @return list<string> */

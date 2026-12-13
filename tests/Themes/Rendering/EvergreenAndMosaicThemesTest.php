@@ -56,6 +56,7 @@ final class EvergreenAndMosaicThemesTest extends WebTestCase
         self::assertSelectorExists('script[src*="navigation.js"]');
         // The footer band: who this is, the contact links as buttons, then Back to top and the owner's way in.
         self::assertSelectorCount(1, 'footer.site-footer');
+        self::assertSelectorCount(1, 'footer .rss-link[href="/feed.xml"]');
         self::assertSelectorTextContains('footer.site-footer .'.$prefix.'-footer-intro .'.$prefix.'-footer-brand', 'Field Notes');
         self::assertSelectorTextContains('.'.$prefix.'-footer-tagline', 'Notes from the workbench.');
         self::assertSelectorCount(1, '.site-contact-links');

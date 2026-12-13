@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Blog\Infrastructure\Persistence;
 
 use Cms89\Cms\Blog\Application\BlogDiscovery;
+use Cms89\Cms\Blog\Application\PostViews;
 use Cms89\Cms\Blog\Application\PublishedPost;
 use Cms89\Cms\Blog\Contracts\DiscoveredPost;
 use Cms89\Cms\Blog\Contracts\PostSearchResults;
@@ -125,17 +126,10 @@ final readonly class DoctrineBlogDiscovery implements BlogDiscovery
 
     private static function post(array $row): DiscoveredPost
     {
-        $excerpt = (string) ($row['published_excerpt'] ?? '');
-        if ('' === $excerpt) {
-            $excerpt = trim(preg_replace('/\s+/u', ' ', (string) ($row['published_text'] ?? '')) ?? '');
-            if (mb_strlen($excerpt) > 220) {
-                $excerpt = mb_substr($excerpt, 0, 219).'…';
-            }
-        }
-
         return new DiscoveredPost(
             (string) $row['id'], (string) $row['published_title'], (string) $row['published_slug'],
-            $excerpt, (string) $row['published_at'], (bool) $row['published_show_date'],
+            PostViews::excerpt($row['published_excerpt'] ?? null, $row['published_text'] ?? null),
+            (string) $row['published_at'], (bool) $row['published_show_date'],
         );
     }
 }

@@ -322,6 +322,26 @@ enter the workspace, edit posts/pages, or browse unpublished media. Staff retain
 their workspace sign-in flow. Administrators can create accounts, or enable verified public registration in
 **Site settings**. Categories, tags and RSS are available for the blog.
 
+## RSS subscriptions
+
+The site feed at `/feed.xml` lists the 20 most recent published posts, newest
+first. Readers can use **Subscribe via RSS** on the blog or choose **Copy feed URL**
+and paste the address into a reader. The RSS link in the footer always opens
+the site feed. No account is needed.
+
+Each category and tag archive offers its own subscription, for example
+`/blog/category/news/feed.xml` or `/blog/tag/energy/feed.xml`. These URLs follow
+the blog address. Changing the address leaves the site feed at `/feed.xml`.
+
+Items contain the published title, excerpt, article link, publication date,
+site name as creator and a thumbnail when there is a featured image. Edits keep
+the same item ID, even when the article address changes. Unpublishing removes
+the item from the feed. Caches may serve the previous version for up to one
+minute, and a reader may keep copies it already downloaded.
+
+The public layout advertises the feeds automatically. Custom themes can use
+`{{ slots.feedLink }}` in a custom footer or render the complete `{{ slots.footer }}`.
+
 ## Editable Blog page and homepage
 
 The migration creates a published **Blog** page with the archive’s existing

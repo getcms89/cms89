@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Blog\Application;
 
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\TaxonomyTerm;
 use Cms89\Cms\Blog\Domain\PostRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
 
@@ -12,6 +13,16 @@ final readonly class PostQueries
 {
     public function __construct(private PostRepository $posts)
     {
+    }
+
+    /** @return list<array{id:string, title:string, slug:string, excerpt:string, publishedAt:\DateTimeImmutable, featuredImage:?array{src:string}}> */
+    public function latest(?TaxonomyTerm $term = null): array
+    {
+        return $this->posts->publishedSummaries(
+            20,
+            'category' === $term?->type ? $term->id : null,
+            'tag' === $term?->type ? $term->id : null,
+        );
     }
 
     public function published(

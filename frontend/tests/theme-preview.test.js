@@ -17,6 +17,7 @@ function setup(t, preview = true, prefix = '', sidebar = '', area = '') {
     if (preview) document.body.dataset.themePreview = 'editorial';
     document.body.dataset.basePath = prefix;
     document.body.innerHTML =
+        '<a id="rss" type="application/rss+xml" href="/blog/tag/energy/feed.xml">RSS</a>' +
         '<a id="page" href="' +
         prefix +
         '/about?x=1#intro">About</a><a id="post" href="' +
@@ -40,6 +41,7 @@ test('preview navigation keeps its theme while preserving queries and fragments'
         ['external', 'https://elsewhere.test/about'],
         ['admin', '/admin/appearance'],
         ['account', '/account'],
+        ['rss', '/blog/tag/energy/feed.xml'],
         ['exit', '/'],
     ])
         assert.equal(document.querySelector('#' + id).getAttribute('href'), url);

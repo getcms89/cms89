@@ -38,6 +38,7 @@
             {% if contact_links|trim %}<div class="mosaic-footer-links">{{ contact_links }}</div>{% endif %}
             <div class="mosaic-footer-base">
                 <a class="mosaic-footer-top" href="#mosaic-top">{{ 'Back to top'|trans }}<span aria-hidden="true">↑</span></a>
+                {{ slots.feedLink|default('') }}
                 {% set account_link %}{{ slots.accountLink|default('') }}{% endset %}
                 {% if account_link|trim %}<div class="mosaic-footer-account">{{ account_link }}</div>{% endif %}
             </div>

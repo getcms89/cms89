@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Blog\Infrastructure\Persistence;
 
+use Cms89\Cms\Blog\Application\PostViews;
 use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\Event\PostDeleted;
 use Cms89\Cms\Blog\Contracts\Event\PostPublished;
@@ -65,9 +66,29 @@ final readonly class DoctrinePostRepository implements PostRepository
 
     public function published(int $offset, int $limit, ?string $categoryId = null, ?string $tagId = null): array
     {
-        return $this->filtered($categoryId, $tagId)->select('p')
-            ->orderBy('p.publishedAt', 'DESC')->addOrderBy('p.id', 'DESC')
-            ->setFirstResult($offset)->setMaxResults($limit)->getQuery()->getResult();
+        return $this->latest($limit, $categoryId, $tagId)->select('p')
+            ->setFirstResult($offset)->getQuery()->getResult();
+    }
+
+    public function publishedSummaries(int $limit, ?string $categoryId, ?string $tagId): array
+    {
+        $rows = $this->latest($limit, $categoryId, $tagId)
+            ->select('p.id', 'p.publishedTitle AS title', 'p.publishedSlug AS slug', 'p.publishedAt',
+                'p.publishedFeaturedImage AS featuredImage', 'p.publishedExcerpt AS excerpt', 'p.publishedText AS plainText')
+            ->getQuery()->getArrayResult();
+
+        return array_map(static function (array $row): array {
+            $row['excerpt'] = PostViews::excerpt($row['excerpt'], $row['plainText']);
+            unset($row['plainText']);
+
+            return $row;
+        }, $rows);
+    }
+
+    private function latest(int $limit, ?string $categoryId, ?string $tagId): QueryBuilder
+    {
+        return $this->filtered($categoryId, $tagId)
+            ->orderBy('p.publishedAt', 'DESC')->addOrderBy('p.id', 'DESC')->setMaxResults($limit);
     }
 
     public function publishedCount(?string $categoryId = null, ?string $tagId = null): int

@@ -8,6 +8,7 @@ use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
+use Cms89\Cms\Blog\Contracts\PostLibrary;
 use Cms89\Cms\Blog\Domain\Series;
 use Cms89\Cms\Blog\Domain\SeriesRepository;
 use Cms89\Cms\Blog\Domain\TaxonomyRepository;
@@ -133,6 +134,8 @@ final class BlogTest extends WebTestCase
         ], ['id' => $live->id]);
         $em->clear();
         self::assertFalse($posts->get($live->id)->hasUnpublishedChanges);
+        $library = self::getContainer()->get(PostLibrary::class);
+        self::assertFalse((bool) $library->list('Order', 'published', 1)['items'][0]['hasUnpublishedChanges']);
         $live = $posts->publish($live->id, $live->version);
         $this->browser->request('GET', '/blog/order');
         self::assertSelectorCount(1, '.blog-reading time');
@@ -141,6 +144,8 @@ final class BlogTest extends WebTestCase
         $posts = self::getContainer()->get(PostEditor::class);
         $draft = $posts->save($live->id, $live->version, 'Order', 'order', $document);
         self::assertTrue($draft->hasUnpublishedChanges);
+        $library = self::getContainer()->get(PostLibrary::class);
+        self::assertTrue((bool) $library->list('Order', 'published', 1)['items'][0]['hasUnpublishedChanges']);
         $posts->publish($draft->id, $draft->version);
         $this->browser->request('GET', '/blog/order');
         self::assertSelectorCount(2, '.blog-reading time');

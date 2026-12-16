@@ -64,7 +64,7 @@
                                             <a data-library-focus="edit-{{ item.id }}" class="page-title" href="{{ path(edit_route, edit_parameters) }}">{{ item.title }}</a>
                                             <small class="content-library-slug">{{ path(live_route, {slug: item.slug}) }}</small>
                                             {% if show_views %}
-                                                <small>Views · {{ counts[item.id].recent ?? 0 }} in 30 days · {{ counts[item.id].total ?? 0 }} total</small>
+                                                <small>{% if cms89_analytics.mode is defined %}<a class="text-link" href="{{ path('admin_analytics_detail',{kind:singular,id:item.id}) }}">Views</a>{% else %}Views{% endif %} · {{ counts[item.id].recent ?? 0 }} in 30 days · {{ counts[item.id].total ?? 0 }} total</small>
                                             {% endif %}
                                             {% if is_homepage or is_blog_page %}
                                                 <div class="content-library-labels">

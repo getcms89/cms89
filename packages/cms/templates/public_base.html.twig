@@ -28,17 +28,32 @@
     {% for stylesheet in plugin_styles() %}<link rel="stylesheet" href="{{ asset(stylesheet.path) }}">{% endfor %}
     {% for stylesheet in theme_styles() %}<link rel="stylesheet" href="{{ stylesheet }}">{% endfor %}
     <style>:root{ {{ theme_tokens() }} }</style>
-    {% if cms89_analytics is defined and not theme.preview and not shared_preview|default(false) and not force_public_layout|default(false) and not is_granted('ROLE_EDITOR') %}
+    {% set scripts = {} %}
+    {% if not theme.preview and not shared_preview|default(false) and not force_public_layout|default(false) and not is_granted('ROLE_EDITOR') %}
         {% set route = app.request.attributes.get('_route') %}
-        {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
-        {% if view_id and cms89_analytics.enabled %}
-            <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) }}"></script>
+        {% if route in ['public_page', 'cms89_home', 'blog_index', 'blog_post', 'blog_tag', 'blog_category', 'blog_series'] %}
+            {% set scripts = app.user ? {choices:[]} : public_scripts(app.request.pathInfo) %}
+            {% if scripts.choices %}
+                <link rel="stylesheet" href="{{ asset('bundles/cms89cms/privacy.css') }}">
+                <script src="{{ asset('bundles/cms89cms/privacy.js') }}" data-revision="{{ scripts.revision }}" data-scope="{{ app.request.basePath }}"></script>
+            {% endif %}
+            {% include '@cms/_public_scripts.html.twig' with {position:'head'} %}
+            {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
+            {% if view_id and cms89_analytics is defined and cms89_analytics.enabled %}
+                {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) %}
+                {% if cms89_analytics.mode|default('basic') == 'basic' %}
+                    <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
+                {% else %}
+                    <meta name="cms89-view" content="{{ endpoint }}">
+                {% endif %}
+            {% endif %}
         {% endif %}
     {% endif %}
     {% block page_styles %}{% endblock %}
     <link rel="stylesheet" href="{{ asset('bundles/cms89cms/controls.css') }}">
 </head>
 <body class="public-layout theme-{{ theme.id }}" data-base-path="{{ app.request.basePath }}" data-theme="{{ theme.id }}"{% if theme.preview %} data-theme-preview="{{ theme.id }}"{% endif %}>
+{% include '@cms/_public_scripts.html.twig' with {position:'body'} %}
 <a class="skip-link" href="#main">{{ 'Skip to content'|trans({}, 'site_navigation', public_locale) }}</a>
 {% if theme.preview %}
     <aside class="theme-preview-banner" aria-label="Theme preview">
@@ -83,5 +98,7 @@
 {% endif %}
 {% if 'data-feed-navigation' in rendered_theme and not theme.preview and not (force_public_layout|default(false)) %}<script type="module" src="{{ asset('bundles/cms89cms/feed-navigation.js') }}"></script>{% endif %}
 {% if theme.preview %}<script src="{{ asset('bundles/cms89cms/theme-preview.js') }}" defer></script>{% endif %}
+{% include '@cms/_public_scripts.html.twig' with {position:'footer'} %}
+{% if scripts.choices|default([]) %}{% include '@cms/_privacy_choices.html.twig' %}{% endif %}
 </body>
 </html>

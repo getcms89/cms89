@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { Window } from 'happy-dom';
+
+const script = (path) => readFileSync(new URL('../../packages/' + path, import.meta.url), 'utf8');
+
+const storageKey = 'cms89.privacy:/';
+function page(saved = null, { scope = '', defer = false, blocked = false } = {}) {
+    const window = new Window({
+        url: 'https://cms.test/about',
+        settings: { disableJavaScriptFileLoading: true, disableJavaScriptEvaluation: true },
+    });
+    const { document, localStorage } = window;
+    document.body.innerHTML =
+        '<div class="cms-privacy" data-privacy="v1"><button data-open hidden></button><p role="alert" hidden></p><dialog><input type="checkbox" value="analytics"><input type="checkbox" value="functional"><button data-reject></button><button data-save></button><button data-accept></button></dialog><script></script></div>';
+    let reloads = 0;
+    const context = {
+        window,
+        document,
+        localStorage: blocked ? null : localStorage,
+        location: { reload: () => reloads++ },
+        Event: window.Event,
+        CustomEvent: window.CustomEvent,
+    };
+    if (saved) localStorage.setItem(storageKey, JSON.stringify(saved));
+    const loader = document.createElement('script');
+    loader.dataset.revision = 'v1';
+    loader.dataset.scope = scope;
+    loader.dataset.scripts = JSON.stringify([
+        { category: 'essential', javascript: 'window.always=true' },
+        { category: 'analytics', src: '/bundles/test/load.js', options: { provider: 'google' } },
+        { category: 'functional', javascript: 'window.optional=true' },
+    ]);
+    document.head.append(loader);
+    Object.defineProperty(document, 'currentScript', { value: loader, configurable: true });
+    runInNewContext(script('cms/public/privacy.js'), context);
+    const placement = () => runInNewContext(script('cms/public/public-scripts.js'), context);
+    placement();
+    const ready = () => document.dispatchEvent(new window.Event('DOMContentLoaded'));
+    if (!defer) ready();
+    return { window, document, localStorage, context, ready, placement, reloads: () => reloads };
+}
+
+test('fresh page runs only essential scripts until visitor allows a category, then supports withdrawal', () => {
+    const { window, document, localStorage, reloads } = page();
+    assert.equal(document.querySelector('dialog').open, true);
+    assert.equal(document.querySelector('head script').textContent, 'window.always=true');
+    assert.equal(document.querySelector('script[src]'), null);
+    document.querySelector('input').checked = true;
+    document.querySelector('[data-save]').click();
+    assert.equal(document.querySelectorAll('head script').length, 3);
+    assert.equal(document.querySelector('head script[src]').dataset.options, '{"provider":"google"}');
+    let withdrawn = false;
+    document.addEventListener('cms89:withdraw', () => {
+        withdrawn = true;
+    });
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-reject]').click();
+    assert.equal(withdrawn, true);
+    assert.equal(reloads(), 1);
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    window.close();
+});
+
+test('saved choices apply to one manifest and are reconciled on returning from cache', () => {
+    for (const revision of ['v1', 'old']) {
+        const { window, document, localStorage, reloads } = page({ revision, allowed: ['analytics'] });
+        assert.equal(document.querySelectorAll('script[src]').length, revision === 'v1' ? 1 : 0);
+        assert.equal(document.querySelector('dialog').open, revision !== 'v1');
+        localStorage.clear();
+        window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }));
+        assert.equal(reloads(), revision === 'v1' ? 1 : 0);
+        window.close();
+    }
+});
+
+test('the three integration loaders initialize the selected site with a single script', () => {
+    for (const [provider, value, src] of [
+        ['google', 'G-AB1234', 'https://www.googletagmanager.com/gtag/js?id=G-AB1234'],
+        ['matomo', 'https://stats.example.com/subdir', 'https://stats.example.com/subdir/matomo.js'],
+        ['plausible', 'https://plausible.io/js/pa-ABC.js', 'https://plausible.io/js/pa-ABC.js'],
+    ]) {
+        const window = {};
+        const loaded = [];
+        const document = {
+            currentScript: {
+                dataset: { category: 'essential', options: JSON.stringify({ provider, value, site: '3' }) },
+            },
+            createElement: () => ({}),
+            head: { append: (node) => loaded.push(node.src) },
+        };
+        runInNewContext(script('integrations/public/tracker.js'), { window, document });
+        assert.deepEqual(loaded, [src]);
+        if (provider === 'google') assert.equal(window.dataLayer[1][1], value);
+        if (provider === 'matomo') assert.equal(window._paq[1][1], '3');
+        if (provider === 'plausible') assert.equal(typeof window.plausible.init, 'function');
+    }
+});
+
+test('revoking consent with a failed storage write removes the old grant before reloading', () => {
+    const { window, document, context, localStorage, reloads } = page({ revision: 'v1', allowed: ['analytics'] });
+    context.localStorage = {
+        getItem: (key) => localStorage.getItem(key),
+        setItem: () => {
+            throw new Error('Storage quota reached');
+        },
+        removeItem: (key) => localStorage.removeItem(key),
+    };
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-reject]').click();
+    assert.equal(localStorage.getItem(storageKey), null);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
+test('another installation on the same origin cannot grant consent for this base path', () => {
+    const { window, document, localStorage } = page({ revision: 'v1', allowed: ['analytics'] }, { scope: '/second' });
+    assert.equal(document.querySelector('script[src]'), null);
+    assert.equal(document.querySelector('dialog').open, true);
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem('cms89.privacy:/second')).allowed, []);
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, ['analytics']);
+    window.close();
+});
+
+test('saving the same permissions in a different order does not restart trackers', () => {
+    for (const allowed of [[], ['functional', 'analytics']]) {
+        const { window, document, reloads } = page({ revision: 'v1', allowed });
+        let withdrawn = 0;
+        document.addEventListener('cms89:withdraw', () => withdrawn++);
+        document.querySelector('[data-open]').click();
+        document.querySelector('[data-save]').click();
+        assert.equal(document.querySelector('dialog').open, false);
+        assert.equal(withdrawn, 0);
+        assert.equal(reloads(), 0);
+        assert.equal(document.querySelectorAll('script[src]').length, allowed.length ? 1 : 0);
+        window.close();
+    }
+});
+
+test('storage changes during parsing revoke consent before subsequent placements and delayed loaders', () => {
+    for (const dispatch of [false, true]) {
+        const { window, document, localStorage, context, ready, placement, reloads } = page(
+            { revision: 'v1', allowed: ['analytics'] },
+            { defer: true },
+        );
+        const delayed = document.querySelector('script[src]');
+        assert.equal(delayed.dataset.category, 'analytics');
+        let withdrawn = 0;
+        document.addEventListener('cms89:withdraw', () => withdrawn++);
+        localStorage.removeItem(storageKey);
+        if (dispatch) window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        if (dispatch) assert.equal(withdrawn, 1);
+        Object.defineProperty(document, 'currentScript', { value: delayed, configurable: true });
+        runInNewContext(script('integrations/public/tracker.js'), context);
+        assert.equal(window.dataLayer, undefined);
+        assert.equal(document.querySelectorAll('script[src]').length, 1);
+        delayed.dataset.view = '/_analytics/post/test';
+        delayed.dataset.options = JSON.stringify({ mode: 'consent' });
+        let requests = 0;
+        runInNewContext(script('analytics/public/view.js'), { ...context, fetch: async () => requests++ });
+        assert.equal(requests, 0);
+        delayed.dataset.scripts = JSON.stringify([{ category: 'analytics', javascript: 'window.unwanted=true' }]);
+        placement();
+        ready();
+        assert.equal(document.head.textContent.includes('unwanted'), false);
+        assert.equal(withdrawn, 1);
+        assert.equal(reloads(), 1);
+        window.close();
+    }
+});
+
+test('choices still apply to this document when the browser blocks storage', () => {
+    const { window, document, reloads } = page(null, { blocked: true });
+    document.querySelector('[data-reject]').click();
+    assert.equal(document.querySelector('script[src]'), null);
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-accept]').click();
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.querySelector('[role=alert]').hidden, false);
+    assert.equal(reloads(), 0);
+    window.close();
+});

@@ -1,6 +1,6 @@
 .analytics-totals {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
     gap: 1rem;
 }
 .analytics-totals > div,
@@ -23,14 +23,33 @@
 }
 .analytics-chart {
     display: flex;
-    gap: 2px;
+    gap: 0;
     height: 12rem;
     position: relative;
     border-bottom: 1px solid var(--line);
 }
 .analytics-chart > div {
     flex: 1;
-    background: linear-gradient(to top, var(--green) var(--height), transparent var(--height));
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    max-width: 6rem;
+}
+.analytics-chart > div::before,
+.analytics-chart > div::after {
+    content: '';
+    width: 45%;
+    height: var(--height);
+    background: var(--green);
+    border-radius: 0.18rem 0.18rem 0 0;
+}
+.analytics-chart > div::after {
+    height: var(--prior);
+    background: #abbdac;
+}
+.analytics-chart {
+    justify-content: space-around;
+    background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), var(--line) 25%);
 }
 .analytics-chart > div:hover {
     background-color: var(--sage);
@@ -72,4 +91,218 @@
 }
 .analytics :is(th, td):last-child {
     text-align: right;
+}
+.analytics :is(dt, .analytics-axis, .analytics-key, small) {
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+.analytics-totals > div:first-child {
+    background: var(--green);
+    color: var(--white);
+}
+.analytics-totals > div:first-child :is(dt, small, strong) {
+    color: var(--sage);
+}
+.analytics-totals dd {
+    font-variant-numeric: tabular-nums;
+    margin: 0.4rem 0;
+}
+.analytics .gain {
+    color: var(--green);
+}
+.analytics .loss {
+    color: var(--danger);
+}
+.analytics-filters,
+.analytics-filters form,
+.analytics-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+.analytics-filters form {
+    align-items: end;
+}
+.analytics-filters label,
+.analytics-section-heading label {
+    font-size: 0.86rem;
+}
+.analytics-filters input,
+.analytics-section-heading select {
+    display: block;
+    padding: 0.45rem;
+    font: inherit;
+    background: var(--white);
+    border-radius: 0.5rem;
+    color: var(--ink);
+    border: 1px solid var(--line);
+}
+.analytics-section-heading {
+    margin-bottom: 1rem;
+}
+.analytics-section-heading h2 {
+    margin: 0;
+}
+.analytics-key::before,
+.analytics-key i {
+    display: inline-block;
+    content: '';
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 50%;
+    margin: 0 0.2rem 0 0.65rem;
+    background: var(--green);
+}
+.analytics-key i {
+    background: #abbdac;
+}
+.analytics-axis {
+    margin-top: 0.7rem;
+}
+.analytics table {
+    font-variant-numeric: tabular-nums;
+}
+.analytics-ranking td small {
+    display: block;
+}
+.analytics-ranking :is(th, td):not(:first-child) {
+    text-align: right;
+}
+.analytics-badge {
+    display: inline-block;
+    padding: 0.35rem 0.7rem;
+    border-radius: 0.5rem;
+    background: var(--sage);
+    margin: 0.2rem;
+}
+.analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    column-gap: 1rem;
+    align-items: start;
+}
+.analytics-bar {
+    display: grid;
+    grid-template-columns: minmax(5rem, 36%) 1fr auto;
+    align-items: center;
+    gap: 0.7rem;
+    margin: 0.5rem 0;
+    font-size: 0.92rem;
+}
+.analytics-bar meter {
+    width: 100%;
+    height: 0.95rem;
+}
+.analytics-bar meter::-webkit-meter-bar {
+    background: var(--sage);
+    border: 0;
+}
+.analytics-bar meter::-webkit-meter-optimum-value {
+    background: var(--green);
+}
+.analytics-bar meter::-moz-meter-bar {
+    background: var(--green);
+}
+.analytics #insights {
+    background: linear-gradient(115deg, var(--sage), var(--white));
+    border-color: var(--line);
+}
+.analytics #insights form {
+    max-width: 48rem;
+    display: grid;
+    gap: 0.9rem;
+}
+.analytics #insights button {
+    justify-self: start;
+}
+.analytics-idea {
+    border-left: 3px solid var(--green);
+    padding: 0.3rem 1rem;
+    margin: 1rem 0;
+}
+.analytics-idea a {
+    font-weight: 600;
+    text-decoration: underline;
+}
+.analytics-idea p {
+    margin: 0.3rem 0 0;
+}
+.analytics :target {
+    scroll-margin-top: 6rem;
+    outline: 2px solid #70a38d;
+}
+@media (max-width: 40rem) {
+    .analytics-totals {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+    }
+    .analytics-totals > div {
+        padding: 0.8rem;
+    }
+    .analytics-totals > div:first-child:nth-last-child(odd) {
+        grid-column: 1 / -1;
+    }
+    .analytics-totals dd {
+        font-size: 1.55rem;
+    }
+    .analytics-totals small {
+        display: block;
+        line-height: 1.35;
+    }
+    .analytics-filters form {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+    }
+    .analytics-filters button {
+        grid-column: 1/-1;
+    }
+    .analytics-filters label {
+        min-width: 0;
+    }
+    .analytics-filters form input {
+        font-size: 0.875rem;
+        width: 100%;
+        margin-bottom: 0;
+    }
+    .analytics-axis {
+        font-size: 0.75rem;
+    }
+    .analytics section {
+        padding: 0.85rem;
+    }
+    .analytics :is(th, td) {
+        padding: 0.35rem 0.2rem;
+        font-size: 0.82rem;
+    }
+    .analytics-filters form {
+        gap: 0.4rem;
+    }
+}
+.analytics-filters .row-actions {
+    flex-wrap: wrap;
+}
+.analytics-filters .row-actions a {
+    white-space: nowrap;
+}
+@media (max-width: 32rem) {
+    .analytics-filters .row-actions {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        width: 100%;
+    }
+    .analytics-filters .row-actions a {
+        grid-column: span 2;
+    }
+    .analytics-filters .row-actions a:nth-child(1),
+    .analytics-filters .row-actions a:last-child {
+        grid-column: span 3;
+        grid-row: 1;
+    }
+}
+:root[data-admin-appearance='dark'] .analytics-chart > div::after,
+:root[data-admin-appearance='dark'] .analytics-key i {
+    background: #657c8e;
 }

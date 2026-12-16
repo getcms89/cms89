@@ -1,0 +1,3 @@
+{% if scripts.groups[position]|default([]) %}
+    <script src="{{ asset('bundles/cms89cms/public-scripts.js') }}" data-scripts="{{ scripts.groups[position]|json_encode }}"></script>
+{% endif %}

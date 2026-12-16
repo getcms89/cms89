@@ -19,12 +19,15 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     steps:
-      - name: Require Analytics publishing credentials for releases
+      - name: Require analytics and integration publishing credentials for releases
         env:
-          HAS_KEY: ${{ secrets.SPLIT_KEY_ANALYTICS != '' }}
+          HAS_KEYS: >-
+            ${{ secrets.SPLIT_KEY_ANALYTICS != '' &&
+                secrets.SPLIT_KEY_INTEGRATIONS != '' &&
+                secrets.SPLIT_KEY_CUSTOM_SCRIPTS != '' }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$HAS_KEY" != true ]; then
-            echo "::error::Tagged releases require SPLIT_KEY_ANALYTICS"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$HAS_KEYS" != true ]; then
+            echo "::error::Tagged releases require SPLIT_KEY_ANALYTICS, SPLIT_KEY_INTEGRATIONS and SPLIT_KEY_CUSTOM_SCRIPTS"
             exit 1
           fi
 
@@ -41,6 +44,8 @@ jobs:
           - { package: captcha, secret: SPLIT_KEY_CAPTCHA }
           - { package: classifieds, secret: SPLIT_KEY_CLASSIFIEDS }
           - { package: contact-form, secret: SPLIT_KEY_CONTACT_FORM }
+          - { package: custom-scripts, secret: SPLIT_KEY_CUSTOM_SCRIPTS }
+          - { package: integrations, secret: SPLIT_KEY_INTEGRATIONS }
           - { package: directory, secret: SPLIT_KEY_DIRECTORY }
           - { package: editorial-review, secret: SPLIT_KEY_EDITORIAL_REVIEW }
           - { package: events, secret: SPLIT_KEY_EVENTS }
@@ -54,8 +59,8 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           TARGET: git@github.com:${{ github.repository_owner }}/${{ matrix.package }}.git
         run: |
-          if [ "$GITHUB_REF_TYPE" != tag ] && [ "$PACKAGE" = analytics ] && [ -z "$DEPLOY_KEY" ]; then
-            echo "::warning::Analytics package publishing needs SPLIT_KEY_ANALYTICS"
+          if [ "$GITHUB_REF_TYPE" != tag ] && [[ "$PACKAGE" =~ ^(analytics|custom-scripts|integrations)$ ]] && [ -z "$DEPLOY_KEY" ]; then
+            echo "::warning::Publishing $PACKAGE needs its deploy key"
             exit 0
           fi
           install -d -m 700 ~/.ssh

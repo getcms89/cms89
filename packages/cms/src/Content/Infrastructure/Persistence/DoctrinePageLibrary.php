@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Content\Infrastructure\Persistence;
 
 use Cms89\Cms\Content\Contracts\PageLibrary;
+use Cms89\Cms\Content\Contracts\PagePublicationDate;
 use Cms89\Cms\Content\Contracts\PublishedPageTitles;
 use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Shared\Persistence\JsonText;
@@ -15,10 +16,18 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 #[AsAlias(PageLibrary::class)]
 #[AsAlias(PublishedPageTitles::class)]
-final readonly class DoctrinePageLibrary implements PageLibrary, PublishedPageTitles
+#[AsAlias(PagePublicationDate::class)]
+final readonly class DoctrinePageLibrary implements PageLibrary, PublishedPageTitles, PagePublicationDate
 {
     public function __construct(private Connection $db, private LibraryPagination $pagination)
     {
+    }
+
+    public function publishedAt(string $id): ?\DateTimeImmutable
+    {
+        $at = $this->db->fetchOne("SELECT published_at FROM content_pages WHERE status = 'published' AND id = ?", [$id]);
+
+        return is_string($at) ? new \DateTimeImmutable($at) : null;
     }
 
     public function publishedTitles(array $ids): array

@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Plugins;
+
+use App\Tests\Support\TestDatabase;
+use App\Tests\Support\TestNetwork;
+use Cms89\Cms\Content\Domain\Page;
+use Cms89\Cms\Content\Domain\PageRepository;
+use Cms89\Cms\Identity\Application\ManageUsers;
+use Cms89\Cms\Plugins\Contracts\PluginManager;
+use Cms89\Cms\Site\Contracts\SiteConfiguration;
+use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\Group;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+#[Group('database')]
+final class PublicScriptsTest extends WebTestCase
+{
+    protected function tearDown(): void
+    {
+        unset($_ENV['CMS89_SCRIPT_ADMINS'],$_ENV['CMS89_MATOMO_URL']);
+        parent::tearDown();
+    }
+
+    private function admin(bool $allow = false): KernelBrowser
+    {
+        $client = self::createClient();
+        $client->setServerParameter('REMOTE_ADDR', TestNetwork::address());
+        $container = self::getContainer();
+        TestDatabase::reset($container->get(EntityManagerInterface::class));
+        $owner = $container->get(ManageUsers::class)->create('owner@example.test', 'test-password-123', 'admin');
+        if ($allow) {
+            $_ENV['CMS89_SCRIPT_ADMINS'] = $owner->id;
+        }
+        foreach (['about', 'hello'] as $slug) {
+            $page = new Page('About', $slug, 'About us.');
+            $page->publish();
+            $container->get(PageRepository::class)->save($page);
+        }
+        $client->request('GET', '/login');
+        $client->submitForm('Sign in', ['_username' => 'owner@example.test', '_password' => 'test-password-123']);
+
+        return $client;
+    }
+
+    public function testIntegrationsAreIndependentAndOnlyRenderOnPublicPages(): void
+    {
+        $_ENV['CMS89_MATOMO_URL'] = 'https://example.test/stats/';
+        $client = $this->admin();
+        self::getContainer()->get(PluginManager::class)->enable('integrations', 0);
+        $client->request('GET', '/admin/plugins/integrations');
+        self::assertResponseIsSuccessful();
+        $client->submitForm('Save integrations', ['form[matomoEnabled]' => '1', 'form[matomo]' => 'javascript:bad', 'form[site]' => '3']);
+        self::assertResponseStatusCodeSame(422);
+        $client->submitForm('Save integrations', ['form[matomo]' => 'https://other.example.test/stats/']);
+        self::assertResponseStatusCodeSame(422);
+        $client->submitForm('Save integrations', [
+            'form[googleEnabled]' => '1', 'form[google]' => 'G-ABC12345', 'form[matomo]' => 'https://example.test/stats',
+            'form[plausibleEnabled]' => '1', 'form[plausible]' => 'https://plausible.io/js/pa-XYZ.js',
+        ]);
+        self::assertResponseRedirects();
+        $client->request('GET', '/about');
+        self::assertSelectorNotExists('[data-scripts]');
+        $client->restart();
+        $crawler = $client->request('GET', '/about');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, 'head script[data-scripts]');
+        self::assertSelectorExists('head script[data-scope] ~ script[data-scripts]');
+        self::assertSelectorTextContains('[data-privacy]', 'Google Analytics, Matomo, Plausible');
+        self::assertSelectorNotExists('script[data-view]');
+        self::assertStringContainsString('G-ABC12345', $crawler->filter('[data-scripts]')->attr('data-scripts'));
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->disable('integrations', $plugins->get('integrations')->version);
+        $client->request('GET', '/about');
+        self::assertSelectorNotExists('[data-scripts]');
+        self::assertSelectorNotExists('[data-privacy]');
+    }
+
+    public function testPrivacyControlsFollowThePublicSiteLanguage(): void
+    {
+        $client = $this->admin();
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugin = $plugins->enable('analytics', 0);
+        $plugins->configure('analytics', $plugin->version, ['mode' => 'enhanced']);
+        $site = self::getContainer()->get(SiteConfiguration::class);
+        $site->saveIdentity($site->get()->version, ['language' => 'fr'] + $site->get()->identity);
+        $client->restart();
+        $client->request('GET', '/about');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('[data-open]', 'Préférences de confidentialité');
+        self::assertSelectorTextContains('[data-privacy] label', 'Audience et engagement CMS89');
+        self::assertSelectorTextSame('[data-reject]', 'Tout refuser');
+        self::assertSelectorTextSame('[data-save]', 'Enregistrer mes choix');
+        self::assertSelectorTextSame('[data-accept]', 'Tout accepter');
+    }
+
+    public function testAdminWithoutExplicitAccessCannotManageJavaScript(): void
+    {
+        $_ENV['CMS89_SCRIPT_ADMINS'] = 'someone@example.test';
+        $this->admin()->request('GET', '/admin/plugins/custom-scripts');
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testCustomScriptPathEscapingAndRollback(): void
+    {
+        $client = $this->admin(true);
+        self::getContainer()->get(PluginManager::class)->enable('custom-scripts', 0);
+        $client->request('GET', '/admin/plugins/custom-scripts');
+        self::assertResponseIsSuccessful();
+        $client->submitForm('Save script', ['form[name]' => 'Widget', 'form[code]' => 'window.original = "<img src=x>";', 'form[path]' => '/about', 'form[enabled]' => '1', 'form[position]' => 'body']);
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        $client->submitForm('Save script', ['form[code]' => 'window.changed = true;']);
+        $crawler = $client->followRedirect();
+        $original = $crawler->filter('a[href*="revision="]')->link()->getUri();
+        $client->submitForm('Save script', ['form[code]' => 'window.latest = true;', 'form[enabled]' => false]);
+        $client->followRedirect();
+        $settings = self::getContainer()->get(PluginManager::class)->settings('custom-scripts');
+        self::assertStringNotContainsString('window.', json_encode($settings, JSON_THROW_ON_ERROR));
+        $client->request('GET', $original);
+        self::assertSelectorTextContains('textarea', 'window.original');
+        $client->submitForm('Save script');
+        self::assertResponseRedirects();
+        $client->restart();
+        $client->request('GET', '/hello');
+        self::assertSelectorNotExists('[data-scripts]');
+        $crawler = $client->request('GET', '/about');
+        self::assertSelectorExists('body > script[data-scripts]');
+        self::assertSelectorNotExists('img[src=x]');
+        self::assertStringContainsString('original', $crawler->filter('[data-scripts]')->attr('data-scripts'));
+    }
+
+    public function testExpiredVersionsFailClosedAndDeletionRemovesAllSnapshots(): void
+    {
+        $client = $this->admin(true);
+        $client->request('GET', '/admin/plugins/custom-scripts');
+        $client->submitForm('Save script', ['form[name]' => 'Widget', 'form[code]' => 'window.original = true;']);
+        $client->followRedirect();
+        $original = '';
+        for ($i = 1; $i <= 6; ++$i) {
+            $client->submitForm('Save script', ['form[code]' => 'window.version = '.$i.';']);
+            $crawler = $client->followRedirect();
+            if (1 === $i) {
+                $original = $crawler->filter('a[href*="revision="]')->link()->getUri();
+            }
+        }
+        self::assertSelectorCount(5, 'a[href*="revision="]');
+        $count = static fn () => (int) self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM plugin_custom_script_revisions');
+        self::assertSame(6, $count());
+        $current = $client->getRequest()->getUri();
+        $client->submitForm('Save script', ['form[version]' => '1', 'form[code]' => 'window.stale = true;']);
+        self::assertResponseStatusCodeSame(422);
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+        self::assertSame(6, $count());
+        $client->request('GET', $current);
+        self::assertSelectorTextContains('textarea', 'window.version = 6;');
+        self::assertSelectorCount(5, 'a[href*="revision="]');
+        $client->request('GET', $original);
+        self::assertResponseStatusCodeSame(404);
+        $client->request('GET', $current);
+        $client->submitForm('Delete script and history');
+        self::assertResponseRedirects();
+        self::assertSame(0, $count());
+    }
+}

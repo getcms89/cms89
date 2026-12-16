@@ -1,0 +1,39 @@
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
+{% block title %}Custom Scripts · CMS89{% endblock %}
+{% block body %}
+<article class="plugin-workspace">
+    <div class="page-heading"><h1>Custom Scripts</h1><a class="button button-secondary" href="{{ path('admin_custom_scripts') }}">New script</a></div>
+    {% if not plugin.enabled %}<p class="notice">Scripts are off. <a href="{{ plugin_list_url(plugin.id) }}">Enable Custom Scripts in Plugins</a> when ready.</p>{% endif %}
+    <p class="notice">Only add code you trust. It can read or change public pages and send visitor data elsewhere. Never include API keys or secrets.</p>
+    <div class="plugin-workspace-grid">
+        <section class="panel">
+            <h2>{{ id ? 'Edit script' : 'New script' }}</h2>
+            {% if revision is not null %}<p class="notice">Review this older version and save to restore it, including its enabled state.</p>{% endif %}
+            {{ form_start(form) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.name) }}{{ form_row(form.position) }}{{ form_row(form.category) }}
+            {{ form_row(form.path) }}{{ form_row(form.code) }}{{ form_row(form.enabled) }}
+            <div class="form-actions"><button class="button">Save script</button></div>
+            {% if form.delete is defined %}<details><summary>Remove permanently</summary>{{ form_widget(form.delete) }}</details>{% endif %}
+            {{ form_end(form) }}
+        </section>
+        <section class="panel">
+            <h2>Saved scripts</h2>
+            <ul class="plugin-records">
+            {% for key,item in plugin.settings.items %}
+                <li><a href="{{ path('admin_custom_scripts',{id:key}) }}">{{ item.name }}</a>
+                    <small>{{ item.path ?: 'All pages' }} · {{ item.category }}</small>
+                    <span class="status-badge">{{ item.enabled and provider.canEdit(item.author) ? 'Enabled' : 'Off' }}</span>
+                </li>
+            {% else %}<li>No scripts yet.</li>{% endfor %}
+            </ul>
+            {% if history %}
+                <h2>Previous versions</h2>
+                {% for key,item in history %}
+                    <p><a href="{{ path('admin_custom_scripts',{id:id,revision:key}) }}">{{ item.time }} UTC</a> · {{ item.author }}</p>
+                {% endfor %}
+            {% endif %}
+        </section>
+    </div>
+</article>
+{% endblock %}

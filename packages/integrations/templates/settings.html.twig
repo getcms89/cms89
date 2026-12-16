@@ -1,0 +1,26 @@
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
+{% block title %}Integrations · CMS89{% endblock %}
+{% block body %}
+<div class="plugin-workspace">
+    <div class="page-heading"><h1>Integrations</h1></div>
+    {% if not plugin.enabled %}<p class="notice">Scripts are off. <a href="{{ plugin_list_url(plugin.id) }}">Enable Integrations in Plugins</a> when ready.</p>{% endif %}
+    <p>Send page views directly to the selected services. Each provider has its own dashboard. CMS89 Analytics works independently.</p>
+    <p class="microcopy">Only use trusted services. Unchecking consent loads that provider immediately on every public page and post, even when visitors reject optional scripts.</p>
+    {{ form_start(form) }}
+    {{ form_errors(form) }}
+    <div class="plugin-workspace-grid">
+    {% for key, name in providers %}
+        <section class="panel">
+            <h2>{{ name }}</h2>
+            {{ form_row(form[key ~ 'Enabled']) }}
+            {{ form_row(form[key]) }}
+            {% if key == 'matomo' %}{{ form_row(form.site) }}<p class="microcopy">The installation URL must match <code>CMS89_MATOMO_URL</code> set by the site operator. Matomo loads JavaScript from that server.</p>{% endif %}
+            {% if key == 'plausible' %}<p class="microcopy">Copy the script URL from your Plausible installation snippet.</p>{% endif %}
+            {{ form_row(form[key ~ 'Consent']) }}
+        </section>
+    {% endfor %}
+    </div>
+    <div class="form-actions"><button class="button">Save integrations</button></div>
+    {{ form_end(form) }}
+</div>
+{% endblock %}

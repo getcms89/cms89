@@ -17,4 +17,6 @@ return [
     Cms89\Events\Cms89EventsBundle::class => ['all' => true],
     Cms89\Cms\Cms89CmsBundle::class => ['all' => true],
     Cms89\Analytics\Cms89AnalyticsBundle::class => ['all' => true],
+    Cms89\CustomScripts\Cms89CustomScriptsBundle::class => ['all' => true],
+    Cms89\Integrations\Cms89IntegrationsBundle::class => ['all' => true],
 ];

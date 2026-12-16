@@ -19,6 +19,11 @@ final class AnalyticsExtension extends AbstractExtension implements GlobalsInter
         return ['cms89_analytics' => $this];
     }
 
+    public function mode(): string
+    {
+        return $this->plugins->settings('analytics')['mode'];
+    }
+
     public function enabled(): bool
     {
         return $this->plugins->isEnabled('analytics');

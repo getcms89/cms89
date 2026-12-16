@@ -1,6 +1,6 @@
 {
     "name": "cms89/analytics",
-    "description": "Private daily page and blog post view counts for CMS89.",
+    "description": "Private page and post statistics and on-demand AI insights for CMS89.",
     "type": "symfony-bundle",
     "license": "GPL-3.0-or-later",
     "homepage": "https://github.com/getcms89/cms89",
@@ -9,15 +9,24 @@
         "source": "https://github.com/getcms89/cms89/tree/main/packages/analytics"
     },
     "require": {
-        "cms89/plugin-api": "^4.1",
+        "cms89/plugin-api": "^4.2",
         "doctrine/doctrine-bundle": "^3.3",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.7",
         "php": ">=8.4",
+        "symfony/ai-anthropic-platform": "^0.15.0",
+        "symfony/ai-mistral-platform": "^0.15.0",
+        "symfony/ai-open-ai-platform": "^0.15.0",
+        "symfony/ai-platform": "^0.15.0",
         "symfony/asset": "^8.1",
         "symfony/clock": "^8.2",
+        "symfony/form": "^8.2",
         "symfony/framework-bundle": "^8.2",
-        "symfony/twig-bundle": "^8.2"
+        "symfony/http-client": "^8.2",
+        "symfony/lock": "^8.2",
+        "symfony/security-csrf": "^8.2",
+        "symfony/twig-bundle": "^8.2",
+        "symfony/validator": "^8.2"
     },
     "autoload": {
         "psr-4": {

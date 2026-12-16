@@ -13,7 +13,14 @@
                 {{ icons.icon('shield', 21) }}
                 <h2 id="privacy-title" tabindex="-1">{{ (single ? labels[single] : 'Optional tools')|trans({}, 'site_privacy', public_locale) }}</h2>
             </div>
-            <p role="alert" tabindex="-1" hidden>{{ 'Your browser could not save this choice. Try again or clear site data to remove previous permissions.'|trans({}, 'site_privacy', public_locale) }}</p>
+            <p role="alert" tabindex="-1" hidden>
+                {{ 'Your browser could not save this choice. Allow site storage and try again.'|trans({}, 'site_privacy', public_locale) }}
+                {% if options.policy == 'optin' %}
+                    {{ 'Previous permissions may still apply.'|trans({}, 'site_privacy', public_locale) }}
+                {% else %}
+                    {{ 'Clearing site data can restart optional tools.'|trans({}, 'site_privacy', public_locale) }}
+                {% endif %}
+            </p>
             {% if options.message %}<p class="privacy-description">{{ options.message }}</p>{% endif %}
             {% if options.policy != 'optin' %}
                 <p class="privacy-description">{{ 'Optional tools start automatically unless you decline.'|trans({}, 'site_privacy', public_locale) }}</p>

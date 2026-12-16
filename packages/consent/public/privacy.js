@@ -14,6 +14,7 @@
     }
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
+    const declined = { allowed: [] };
     const unavailable = Symbol('storage unavailable');
     function record(fallback = null) {
         let raw;
@@ -25,6 +26,7 @@
         try {
             if (raw === null) return suppressDefaults ? null : automatic;
             const saved = JSON.parse(raw);
+            if (saved?.declined) return declined;
             if (saved?.renew) return expired;
             const matches = saved?.revision === revision && Array.isArray(saved?.allowed);
             const identified = matches && purposes.some((key) => saved.allowed.includes(key));
@@ -68,7 +70,8 @@
                 const bytes = window.crypto.getRandomValues(new Uint8Array(16));
                 id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
             }
-            if (purposes.length === 1) saved.visitor = id;
+            // Only Analytics has a legacy unscoped ID. Other purposes always keep their name.
+            if (purposes.length === 1 && key === 'analytics') saved.visitor = id;
             else (saved.ids ??= {})[key] = id;
         }
         return saved;
@@ -141,9 +144,10 @@
     }
     function token(record, category) {
         if (!record?.allowed?.includes(category)) return null;
-        return (purposes.length === 1 ? record.visitor : record.ids?.[category]) ?? null;
+        return record.ids?.[category] ?? (category === 'analytics' ? record.visitor : null) ?? null;
     }
-    function visitor(category = purposes[0]) {
+    // Older Analytics loaders call visitor() without a purpose.
+    function visitor(category = 'analytics') {
         if (!purposes.includes(category) || !allows(category)) return null;
         return token(stored, category);
     }
@@ -213,8 +217,13 @@
             function show(manual = false) {
                 openedWith = stored;
                 // Automatic collection is not an explicit decision to store an identifier.
-                const implicit = automatic && openedWith === automatic;
-                reflectSelection((category && implicit) || openedWith?.expires <= Date.now() ? null : allowed);
+                let selected = allowed;
+                if (automatic && openedWith === automatic) {
+                    selected = category ? null : allowed?.filter((key) => !purposes.includes(key));
+                } else if (openedWith?.expires <= Date.now()) {
+                    selected = null;
+                }
+                reflectSelection(selected);
                 fromFooter = manual;
                 // A non-modal banner must not take focus from the page on arrival.
                 dialog.open = true;
@@ -260,15 +269,18 @@
                         stored = current;
                         if (current?.allowed?.some((key) => !next.includes(key))) {
                             try {
-                                // Deletion can enable automatic tools in a different region.
-                                localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
-                                stored = expired;
+                                // A compact refusal survives a quota error without enabling
+                                // automatic tools or letting a stale dialog renew the grant.
+                                localStorage.setItem(storageKey, JSON.stringify({ declined: true }));
+                                stored = declined;
                             } catch {
                                 // The previous grant may still be present.
                             }
                         }
                     }
                     suppressDefaults = true;
+                    // A missing choice is still the same snapshot after suppressing automatic defaults.
+                    if (stored === automatic) stored = null;
                     // A queued refusal may become readable between the failed save and this retry.
                     const recovered = record(unavailable);
                     if (recovered !== unavailable) {

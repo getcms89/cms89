@@ -6,7 +6,6 @@ namespace Cms89\Analytics;
 
 use Cms89\Cms\Blog\Contracts\PostReferences;
 use Cms89\Cms\Content\Contracts\PublishedPageTitles;
-use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Symfony\Component\Clock\ClockInterface;
@@ -18,11 +17,11 @@ final readonly class VisitReports
         private ClockInterface $clock,
         private PublishedPageTitles $pages,
         private PostReferences $posts,
-        private PluginManager $plugins,
+        private AnalyticsCollection $collection,
     ) {
     }
 
-    /** @return array{views:int,visitors:?int,identified:int,recent:int,started:?string} */
+    /** @return array{views:int,visitors:?int,identified:int,recent:?int,started:?string} */
     public function overview(\DateTimeImmutable $today): array
     {
         $end = $today->format('Y-m-d');
@@ -40,11 +39,12 @@ final readonly class VisitReports
         $identified = (int) $totals['identified'];
         $first = $totals['first_day'];
         // Match the full report on quiet weeks and weeks without any usable browser IDs.
-        $measured = null !== $first && (0 === $views || $identified > 0);
+        $tracking = $this->collection->tracksVisitors();
+        $measured = null !== $first && ($identified > 0 || (0 === $views && $tracking));
 
         return [
             'views' => $views, 'visitors' => $measured ? (int) $totals['visitors'] : null,
-            'identified' => $identified, 'recent' => (int) $totals['recent'],
+            'identified' => $identified, 'recent' => $tracking ? (int) $totals['recent'] : null,
             'started' => $first > $since ? $first : null,
         ];
     }
@@ -110,7 +110,7 @@ final readonly class VisitReports
              FROM plugin_analytics_visits WHERE day BETWEEN ? AND ? $filter GROUP BY day", $params,
         );
         $daily = $gaps = [];
-        $paused = $end === $todayKey && (!$this->plugins->isEnabled('analytics') || 'advanced' !== $this->plugins->settings('analytics')['mode']);
+        $paused = $end === $todayKey && !$this->collection->tracksVisitors();
         foreach ($viewsByDay as $day => $views) {
             if ($day < $first) {
                 continue;
@@ -141,7 +141,7 @@ final readonly class VisitReports
         }
 
         return ['first' => $first, 'partial' => $first > $before || (bool) $gaps, 'gaps' => $gaps, 'daily' => $daily, 'paths' => $paths,
-            'recent' => $end === $todayKey ? $this->recent($scope) : null] + $summary;
+            'recent' => $end === $todayKey && !$paused ? $this->recent($scope) : null] + $summary;
     }
 
     /**

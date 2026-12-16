@@ -6,6 +6,8 @@ namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
+use Cms89\Analytics\ViewCounts;
+use Cms89\Analytics\VisitReports;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -13,8 +15,8 @@ use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Cms89\Cms\Plugins\Contracts\ScriptDisclosure;
+use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
 use Cms89\Cms\Plugins\UI\Twig\PublicScripts;
-use Cms89\Consent\ConsentPlugin;
 use Cms89\Integrations\IntegrationsPlugin;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -93,7 +95,7 @@ final class ConsentManagerTest extends WebTestCase
             $provider = $this->createStub(PublicScriptProvider::class);
             $provider->method('definition')->willReturn($container->get(IntegrationsPlugin::class)->definition());
             $provider->method('scripts')->willReturn($scripts);
-            $registry = new PublicScripts($this->plugins, [$provider, $container->get(ConsentPlugin::class)], $container->get(Packages::class));
+            $registry = new PublicScripts($this->plugins, [$provider], $container->get(Packages::class), $container->get(ScriptPermissions::class));
             self::assertSame(['analytics' => 90], $registry->scripts('/about')['identifiers']);
         }
     }
@@ -126,6 +128,9 @@ final class ConsentManagerTest extends WebTestCase
             self::assertSelectorExists('script[data-policy="'.$expected.'"][data-days="30"]');
             self::assertSelectorExists('[data-privacy][data-position="top"][data-palette="dark"]');
             self::assertSelectorTextContains('[data-privacy]', 'Your <choices>');
+            self::assertSelectorTextContains('[data-privacy] [role=alert]', 'optin' === $expected
+                ? 'Previous permissions may still apply.'
+                : 'Clearing site data can restart optional tools.');
             self::assertSelectorExists('dialog a[href="/privacy"]');
         }
     }
@@ -146,6 +151,59 @@ final class ConsentManagerTest extends WebTestCase
         }
     }
 
+    public function testPolicyChangesStopExistingTabsAndLiveReportsButKeepHistory(): void
+    {
+        $consent = $this->plugins->enable('consent', 0);
+        $analytics = $this->plugins->enable('analytics', 0);
+        $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => 'advanced']);
+        $counts = self::getContainer()->get(ViewCounts::class);
+        $endpoint = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
+        $headers = [
+            'HTTP_X_CMS89_VIEW' => '1', 'HTTP_X_CMS89_ADVANCED' => '1', 'HTTP_X_CMS89_CONSENT' => '1',
+            'HTTP_X_CMS89_VISITOR' => str_repeat('a', 32), 'HTTP_X_CMS89_SOURCE' => 'Direct or unknown',
+            'HTTP_USER_AGENT' => 'Mozilla/5.0',
+        ];
+        $this->client->request('POST', $endpoint, server: $headers);
+        $day = $this->client->getResponse()->headers->get('X-CMS89-Day');
+        self::assertNotNull($day);
+        self::assertSame(1, $counts->report(7)['visits']['recent']);
+        $visits = self::getContainer()->get(VisitReports::class);
+        $quietWeek = $counts->today()->modify('+8 days');
+        self::assertSame(0, $visits->overview($quietWeek)['visitors']);
+
+        foreach (['blocked', 'disabled'] as $state) {
+            $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => 'blocked' !== $state]);
+            if ('disabled' === $state) {
+                $this->plugins->disable('consent', $consent->version);
+            }
+            foreach (['consent', 'enhanced', 'advanced'] as $mode) {
+                $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => $mode]);
+                $this->client->request('POST', $endpoint, server: $headers);
+                self::assertResponseStatusCodeSame(204);
+                self::assertFalse($this->client->getResponse()->headers->has('X-CMS89-Day'));
+                $this->client->request('POST', $endpoint, server: ['HTTP_X_CMS89_ENGAGEMENT' => '4,64,1,1', 'HTTP_X_CMS89_DAY' => $day] + $headers);
+                self::assertResponseStatusCodeSame(204);
+                $report = $counts->report(7);
+                self::assertSame(1, $report['current']['all']);
+                self::assertEmpty($report['metrics']['depth'] ?? []);
+                self::assertNull($report['visits']['recent']);
+            }
+            self::assertNull($visits->overview($quietWeek)['visitors']);
+            self::assertSame(1, $visits->overview($counts->today())['visitors']);
+        }
+
+        $this->login();
+        $this->client->request('GET', '/admin/plugins/analytics');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.analytics', 'Counting is paused.');
+        self::assertSelectorNotExists('[data-recent]');
+        $this->client->request('GET', '/admin/plugins/analytics/recent');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin');
+        self::assertSelectorExists('.desk-analytics');
+        self::assertSelectorTextNotContains('.desk-analytics', 'Identified in last 5 min');
+    }
+
     public function testBlockingCategoriesLeavesEssentialAndBasicScriptsAlone(): void
     {
         $this->plugins->enable('analytics', 0);
@@ -156,10 +214,12 @@ final class ConsentManagerTest extends WebTestCase
         ]);
         $consent = $this->plugins->enable('consent', 0);
         $this->plugins->configure('consent', $consent->version, ['analytics' => false]);
-        $this->client->request('GET', '/about');
+        $crawler = $this->client->request('GET', '/about');
         self::assertSelectorNotExists('[data-privacy]');
         self::assertSelectorExists('script[data-view]');
         self::assertStringNotContainsString('G-ABC12345', $this->client->getResponse()->getContent());
         self::assertStringContainsString('pa-XYZ.js', $this->client->getResponse()->getContent());
+        $this->client->request('POST', $crawler->filter('script[data-view]')->attr('data-view'), server: ['HTTP_X_CMS89_VIEW' => '1']);
+        self::assertSame(1, self::getContainer()->get(ViewCounts::class)->report(7)['current']['all']);
     }
 }

@@ -137,17 +137,39 @@ test('legacy grants migrate once, honor a shorter duration and expire without a 
     next.window.close();
 });
 
+test('editing automatic defaults requires explicitly selecting each identifying purpose', () => {
+    for (const policy of ['optout', 'silent']) {
+        for (const optIn of [false, true]) {
+            const { document, localStorage, window } = page(null, { policy, advanced: true });
+            document.querySelector('[data-open]').click();
+            const analytics = document.querySelector('input[value=analytics]');
+            const functional = document.querySelector('input[value=functional]');
+            assert.equal(analytics.checked, false);
+            assert.equal(functional.checked, true);
+            functional.checked = false;
+            if (optIn) analytics.checked = true;
+            document.querySelector('[data-save]').click();
+            const saved = JSON.parse(localStorage.getItem(storageKey));
+            assert.deepEqual(saved.allowed, optIn ? ['analytics'] : []);
+            if (optIn) assert.match(saved.visitor, /^[a-f0-9]{32}$/);
+            else assert.equal(saved.visitor, undefined);
+            window.close();
+        }
+    }
+});
+
 test('each requested identifier is scoped to its purpose and limited by the shortest permission', () => {
     const time = Date.now();
     const { document, localStorage, window } = page(null, {
         days: 180,
-        identifiers: { analytics: 90, functional: 30 },
+        identifiers: { functional: 30, analytics: 90 },
         now: () => time,
     });
     document.querySelector('[data-accept]').click();
     const saved = JSON.parse(localStorage.getItem(storageKey));
     assert.equal(saved.expires, time + 30 * 86400000);
     assert.notEqual(window.cms89Privacy.visitor('functional'), window.cms89Privacy.visitor('analytics'));
+    assert.equal(window.cms89Privacy.visitor(), saved.ids.analytics);
     assert.equal(window.cms89Privacy.visitor('marketing'), null);
     document.querySelector('[data-open]').click();
     document.querySelector('input[value=analytics]').checked = false;
@@ -156,6 +178,27 @@ test('each requested identifier is scoped to its purpose and limited by the shor
     assert.equal(updated.ids.analytics, undefined);
     assert.equal(updated.ids.functional, saved.ids.functional);
     window.close();
+    const next = page(updated, { identifiers: { functional: 30, analytics: 90 } });
+    assert.equal(next.window.cms89Privacy.visitor('functional'), saved.ids.functional);
+    assert.equal(next.window.cms89Privacy.visitor(), null);
+    next.window.close();
+});
+
+test('switching the only identifying purpose never reuses an unrelated ID', () => {
+    for (const [first, second] of [
+        ['functional', 'analytics'],
+        ['analytics', 'functional'],
+    ]) {
+        const original = page(null, { identifiers: { [first]: 30 } });
+        original.document.querySelector('[data-accept]').click();
+        assert.match(original.window.cms89Privacy.visitor(first), /^[a-f0-9]{32}$/);
+        const saved = JSON.parse(original.localStorage.getItem(storageKey));
+        original.window.close();
+        const changed = page(saved, { identifiers: { [second]: 30 } });
+        assert.equal(changed.window.cms89Privacy.visitor(second), null);
+        assert.equal(changed.window.cms89Privacy.visitor(), null);
+        changed.window.close();
+    }
 });
 
 test('automatic policies retain refusals on failed upgrades and after a partial grant expires', () => {
@@ -183,6 +226,36 @@ test('automatic policies retain refusals on failed upgrades and after a partial 
         assert.equal(next.document.querySelector('script[src]'), null);
         expired.window.close();
         next.window.close();
+    }
+});
+
+test('retrying explicit permission under an automatic policy survives a read or write outage', () => {
+    for (const policy of ['optout', 'silent']) {
+        for (const readBlocked of [false, true]) {
+            const { document, context, localStorage, window, reloads } = page(null, {
+                policy,
+                advanced: true,
+                single: true,
+            });
+            if (policy === 'silent') document.querySelector('[data-open]').click();
+            context.localStorage = readBlocked
+                ? null
+                : {
+                      getItem: localStorage.getItem.bind(localStorage),
+                      setItem() {
+                          throw new Error('Storage full');
+                      },
+                  };
+            document.querySelector('[data-accept]').click();
+            assert.equal(document.querySelector('[role=alert]').hidden, false);
+            assert.equal(window.cms89Privacy.visitor(), null);
+            assert.equal(reloads(), 0);
+            context.localStorage = localStorage;
+            document.querySelector('[data-accept]').click();
+            assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, ['analytics']);
+            assert.match(window.cms89Privacy.visitor(), /^[a-f0-9]{32}$/);
+            window.close();
+        }
     }
 });
 
@@ -393,25 +466,67 @@ test('the three integration loaders initialize the selected site with a single s
     }
 });
 
-test('revoking consent with a failed storage write removes the old grant before reloading', () => {
+test('a read-only preference never becomes a missing record in another region', () => {
+    const first = page({ revision: 'v1', allowed: ['functional'] });
+    const before = first.localStorage.getItem(storageKey);
+    first.context.localStorage = {
+        getItem: first.localStorage.getItem.bind(first.localStorage),
+        removeItem: first.localStorage.removeItem.bind(first.localStorage),
+        setItem() {
+            throw new Error('All writes denied');
+        },
+    };
+    first.document.querySelector('[data-open]').click();
+    first.document.querySelector('[data-back]').click();
+    first.document.querySelector('[data-reject]').click();
+    assert.equal(first.localStorage.getItem(storageKey), before);
+    assert.equal(first.reloads(), 0);
+    assert.equal(first.document.querySelector('[role=alert]').hidden, false);
+    const next = page(JSON.parse(first.localStorage.getItem(storageKey)), { policy: 'silent' });
+    assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+    first.window.close();
+    next.window.close();
+});
+
+test('a compact refusal keeps a failed opt-in withdrawal effective across policies and stale dialogs', () => {
     const { window, document, context, localStorage, reloads } = page({ revision: 'v1', allowed: ['analytics'] });
     context.localStorage = {
         getItem: (key) => localStorage.getItem(key),
-        setItem: () => {
-            throw new Error('Storage quota reached');
+        setItem: (key, value) => {
+            if (value.length > 24) throw new Error('Storage quota reached');
+            localStorage.setItem(key, value);
         },
         removeItem: (key) => localStorage.removeItem(key),
     };
     document.querySelector('[data-open]').click();
     document.querySelector('[data-reject]').click();
-    assert.equal(localStorage.getItem(storageKey), null);
+    const marker = JSON.parse(localStorage.getItem(storageKey));
+    assert.deepEqual(marker, { declined: true });
     assert.equal(reloads(), 1);
     const unsavedKey = storageKey + ':unsaved';
     const flag = window.sessionStorage.getItem(unsavedKey);
     assert.equal(flag, '1');
     window.close();
 
-    const next = page(null, { defer: true });
+    for (const policy of ['optout', 'silent']) {
+        const other = page(marker, { policy });
+        assert.equal(other.window.cms89Privacy.allows('analytics'), false);
+        assert.equal(other.window.cms89Privacy.allows('functional'), false);
+        other.window.close();
+    }
+    const stale = page(
+        { revision: 'v1', allowed: ['analytics', 'functional'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 },
+        { advanced: true },
+    );
+    stale.document.querySelector('[data-open]').click();
+    assert.equal(stale.document.querySelector('input[value=analytics]').checked, true);
+    stale.localStorage.setItem(storageKey, JSON.stringify(marker));
+    stale.document.querySelector('input[value=functional]').checked = false;
+    stale.document.querySelector('[data-save]').click();
+    assert.deepEqual(JSON.parse(stale.localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(stale.window.cms89Privacy.visitor(), null);
+    stale.window.close();
+    const next = page(marker, { defer: true });
     next.window.sessionStorage.setItem(unsavedKey, flag);
     next.ready();
     assert.equal(next.document.querySelector('dialog [role=alert]').hidden, false);

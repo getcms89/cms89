@@ -24,15 +24,18 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final class AnalyticsController extends AbstractController
 {
+    public function __construct(private readonly AnalyticsCollection $collection)
+    {
+    }
+
     #[Route('/_analytics/{kind}/{id}', name: 'analytics_view', requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
-    public function view(Request $request, string $kind, string $id, PluginManager $plugins, ViewCounts $counts, VisitRecorder $visits): Response
+    public function view(Request $request, string $kind, string $id, ViewCounts $counts, VisitRecorder $visits): Response
     {
         $response = new Response(null, 204, ['Cache-Control' => 'no-store']);
         if ('1' === $request->headers->get('X-CMS89-View')
             && 'same-origin' === $request->headers->get('Sec-Fetch-Site', 'same-origin')
             && !preg_match('/bot|crawl|spider|slurp|headless|preview|lighthouse|curl|wget/i', $request->headers->get('User-Agent', ''))
-            && !$this->isGranted('ROLE_EDITOR') && $plugins->isEnabled('analytics')) {
-            $settings = $plugins->settings('analytics');
+            && !$this->isGranted('ROLE_EDITOR') && null !== ($settings = $this->collection->settings())) {
             $advanced = 'advanced' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Advanced');
             $audience = $advanced || 'enhanced' === $settings['mode'];
             $event = $request->headers->get('X-CMS89-Engagement');
@@ -57,9 +60,9 @@ final class AnalyticsController extends AbstractController
     #[Route('/admin/plugins/analytics/recent', name: 'admin_analytics_recent', methods: ['GET'])]
     #[Route('/admin/plugins/analytics/{kind}/{id}/recent', name: 'admin_analytics_recent_detail', requirements: ['kind' => 'post|page', 'id' => '[a-f0-9]{32}'], methods: ['GET'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function recent(PluginManager $plugins, VisitReports $visits, ?string $kind = null, ?string $id = null): JsonResponse
+    public function recent(VisitReports $visits, ?string $kind = null, ?string $id = null): JsonResponse
     {
-        if (!$plugins->isEnabled('analytics') || 'advanced' !== $plugins->settings('analytics')['mode']) {
+        if (!$this->collection->tracksVisitors()) {
             throw $this->createNotFoundException();
         }
 
@@ -151,6 +154,7 @@ final class AnalyticsController extends AbstractController
         return $this->render('@Cms89Analytics/dashboard.html.twig', [
             'report' => $report, 'series' => $traffic->series($report),
             'enabled' => $plugin->enabled, 'mode' => $plugin->settings['mode'],
+            'collecting' => null !== $this->collection->settings(),
             'plugin_context' => $list->parameters(),
             'params' => $params, 'range' => $range, 'yesterday' => $today->modify('-1 day')->format('Y-m-d'), 'route' => $request->attributes->get('_route'),
             'form' => $form, 'facts' => $facts, 'suggestions' => $suggestions, 'issue' => $issue,

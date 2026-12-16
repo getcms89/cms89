@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Plugins\UI\Twig;
 
-use Cms89\Cms\Plugins\Contracts\ConsentProvider;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
+use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Twig\Attribute\AsTwigFunction;
@@ -19,6 +19,7 @@ final readonly class PublicScripts
         private PluginManager $plugins,
         #[AutowireIterator('cms89.plugin')] private iterable $providers,
         private Packages $assets,
+        private ScriptPermissions $permissions,
     ) {
     }
 
@@ -27,26 +28,19 @@ final readonly class PublicScripts
     public function scripts(string $path): array
     {
         $groups = $choices = $manifest = $disclosures = $identifiers = [];
-        $consent = null;
-        $manager = null;
+        $manager = $this->permissions->consentProvider();
+        $consent = $manager?->presentation($this->plugins->settings($manager->definition()->id));
         $scripts = [];
         foreach ($this->providers as $provider) {
-            if (!$provider instanceof PublicScriptProvider && !$provider instanceof ConsentProvider) {
+            if (!$provider instanceof PublicScriptProvider) {
                 continue;
             }
             $id = $provider->definition()->id;
             if (!$this->plugins->isEnabled($id)) {
                 continue;
             }
-            $settings = $this->plugins->settings($id);
-            if ($provider instanceof ConsentProvider) {
-                $manager = $provider;
-                $consent = $provider->presentation($settings);
-            }
-            if ($provider instanceof PublicScriptProvider) {
-                foreach ($provider->scripts($settings) as $script) {
-                    $scripts[] = $script;
-                }
+            foreach ($provider->scripts($this->plugins->settings($id)) as $script) {
+                $scripts[] = $script;
             }
         }
 

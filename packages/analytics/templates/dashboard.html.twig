@@ -24,7 +24,7 @@
             {% if item %}<p>{{ item.kind|capitalize }} · {{ item.total|number_format }} views in retained history</p>{% endif %}
         </div>
         <div class="plugin-actions">
-            {% if enabled and mode == 'advanced' and report.todayKey == report.end %}
+            {% if collecting and mode == 'advanced' and report.todayKey == report.end %}
                 <div class="analytics-live">
                     <strong data-recent="{{ path(item ? 'admin_analytics_recent_detail' : 'admin_analytics_recent', params) }}">{{ visits.recent|default(0) }}</strong>
                     <span>active in last 5 min</span>
@@ -34,6 +34,9 @@
         </div>
     </div>
     {% if not enabled %}<p class="notice">Counting is off. <a href="{{ plugin_list_url('analytics') }}">Enable Analytics in Plugins</a> to start collecting views.</p>{% endif %}
+    {% if enabled and not collecting %}
+        <p class="notice">Counting is paused. Check that Consent Manager is enabled and allows Analytics.</p>
+    {% endif %}
     {% include '@Cms89Analytics/_period.html.twig' %}
     {% if report.todayKey == report.end %}<p class="analytics-today microcopy">Today is still in progress.</p>{% endif %}
     {% include '@Cms89Analytics/_totals.html.twig' %}
@@ -55,7 +58,7 @@
             {% if showVisitors %}{% include '@Cms89Analytics/_visitors.html.twig' %}{% endif %}
         </div>
     {% endif %}
-    {% if enabled and mode != 'advanced' %}
+    {% if collecting and mode != 'advanced' %}
         <p class="notice">Want unique visitors and sessions? Choose <a class="text-link" href="{{ path('admin_analytics_settings',plugin_context) }}">Advanced collection</a> to measure consenting browsers. Earlier views cannot identify visitors.</p>
     {% endif %}
     {% if item.published|default(null) %}
@@ -194,6 +197,6 @@
             {% endif %}
         {% endfor %}
     </div>
-    {% if enabled and mode not in ['enhanced','advanced'] %}<p>For traffic sources, devices and reading activity, enable consent-based audience and engagement reporting in <a class="text-link" href="{{ path('admin_analytics_settings',plugin_context) }}">collection settings</a>.</p>{% endif %}
+    {% if collecting and mode not in ['enhanced','advanced'] %}<p>For traffic sources, devices and reading activity, enable consent-based audience and engagement reporting in <a class="text-link" href="{{ path('admin_analytics_settings',plugin_context) }}">collection settings</a>.</p>{% endif %}
 </div>
 {% endblock %}

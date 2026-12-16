@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Plugins\Application;
 
+use Cms89\Cms\Plugins\Contracts\ConsentProvider;
 use Cms89\Cms\Plugins\Contracts\PluginActivationCheck;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
@@ -11,6 +12,7 @@ use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginMissing;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
 use Cms89\Cms\Plugins\Contracts\PluginView;
+use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
 use Cms89\Cms\Plugins\Domain\InstalledPackages;
 use Cms89\Cms\Plugins\Domain\PluginState;
 use Cms89\Cms\Plugins\Domain\PluginStateRepository;
@@ -20,7 +22,8 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(PluginManager::class)]
-final readonly class ManagePlugins implements PluginManager
+#[AsAlias(ScriptPermissions::class)]
+final readonly class ManagePlugins implements PluginManager, ScriptPermissions
 {
     /** The plugin API this installation provides; composer.json provides the matching cms89/plugin-api version. */
     public const API_VERSION = 4;
@@ -72,6 +75,31 @@ final readonly class ManagePlugins implements PluginManager
     public function isEnabled(string $id): bool
     {
         return isset($this->definitions[$id]) && $this->enabled($id, []);
+    }
+
+    public function consentProvider(): ?ConsentProvider
+    {
+        $manager = null;
+        foreach ($this->providers as $id => $provider) {
+            if ($provider instanceof ConsentProvider && $this->isEnabled($id)) {
+                $manager = $provider;
+            }
+        }
+
+        return $manager;
+    }
+
+    public function allows(string $category): bool
+    {
+        if ('essential' === $category) {
+            return true;
+        }
+        $manager = $this->consentProvider();
+        if (null === $manager) {
+            return false;
+        }
+
+        return in_array($category, $manager->presentation($this->settings($manager->definition()->id))['categories'], true);
     }
 
     public function settings(string $id): array

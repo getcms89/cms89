@@ -78,8 +78,14 @@
             a === b || (a !== null && b !== null && a.length === b.length && a.every((choice) => b.includes(choice)))
         );
     }
+    function sameChoice(a, b) {
+        return (
+            purposes.every((key) => token(a, key) === token(b, key)) &&
+            a?.expires === b?.expires &&
+            same(a?.allowed ?? null, b?.allowed ?? null)
+        );
+    }
     let stored = record();
-    let retrying = false;
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
@@ -97,9 +103,16 @@
         }
         if (next?.length) document.dispatchEvent(new CustomEvent('cms89:privacy', { detail: next }));
     }
-    function reconcile() {
+    function reconcile(remote = false) {
+        const latest = record(unavailable);
+        if (latest === unavailable) {
+            // Keep the last snapshot for conflict detection only. An unreadable grant
+            // cannot authorize a visitor ID or override a change from another tab.
+            if (remote || stored?.allowed?.length) apply(null);
+            return !withdrawn;
+        }
         const previous = stored;
-        stored = record(retrying ? stored : null);
+        stored = latest;
         const current = stored?.allowed ?? null;
         if (!same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic)) {
             apply(current);
@@ -136,10 +149,10 @@
     }
     window.cms89Privacy = { allows, whenAllowed, visitor };
     window.addEventListener('storage', (event) => {
-        if (event.key === storageKey || event.key === null) reconcile();
+        if (event.key === storageKey || event.key === null) reconcile(true);
     });
     window.addEventListener('pageshow', (event) => {
-        if (event.persisted) reconcile();
+        if (event.persisted) reconcile(true);
     });
 
     document.addEventListener(
@@ -228,11 +241,7 @@
                 const current = record(unavailable);
                 if (current !== expired && current !== unavailable) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
-                    if (
-                        purposes.some((key) => token(openedWith, key) !== token(current, key)) ||
-                        openedWith?.expires !== current?.expires ||
-                        !same(openedWith?.allowed ?? null, current?.allowed ?? null)
-                    ) {
+                    if (!sameChoice(openedWith, current)) {
                         next = next.filter((category) => current?.allowed.includes(category));
                     } else if (current !== automatic && warning.hidden && same(allowed, next)) {
                         close();
@@ -245,9 +254,7 @@
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
                     suppressDefaults = false;
-                    retrying = false;
                 } catch {
-                    retrying = true;
                     // A failed read is not a deletion. Keep the last confirmed snapshot for retries.
                     if (current !== unavailable) {
                         stored = current;
@@ -262,7 +269,14 @@
                         }
                     }
                     suppressDefaults = true;
-                    stored = record(stored);
+                    // A queued refusal may become readable between the failed save and this retry.
+                    const recovered = record(unavailable);
+                    if (recovered !== unavailable) {
+                        if (!sameChoice(stored, recovered)) {
+                            next = next.filter((category) => recovered?.allowed?.includes(category));
+                        }
+                        stored = recovered;
+                    }
                     openedWith = stored;
                     apply(next, false);
                     reflectSelection(next);
@@ -286,7 +300,6 @@
             }
 
             syncDialog = () => {
-                retrying = false;
                 warning.hidden = true;
                 if (policy !== 'silent' && (allowed === null || stored === automatic)) show();
                 else close();

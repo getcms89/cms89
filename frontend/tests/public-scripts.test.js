@@ -588,6 +588,48 @@ test('retrying a failed save still respects a new refusal in another tab', () =>
     window.close();
 });
 
+test('a failed retry cannot keep a visitor ID active through expiry or an unreadable remote change', () => {
+    for (const remote of [true, false]) {
+        let time = Date.now();
+        const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+        const { window, document, context, localStorage } = page(saved, {
+            single: true,
+            advanced: true,
+            now: () => time,
+        });
+        document.querySelector('[data-open]').click();
+        context.localStorage = null;
+        document.querySelector('[data-accept]').click();
+        if (remote) {
+            const newValue = JSON.stringify({ revision: 'v1', allowed: [] });
+            localStorage.setItem(storageKey, newValue);
+            window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey, newValue }));
+        } else time += 2000;
+        assert.equal(window.cms89Privacy.visitor(), null);
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        window.close();
+    }
+});
+
+test('a refusal recovered after a transient read failure restricts the pending choice', () => {
+    const { window, document, context, localStorage } = page(
+        { revision: 'v1', allowed: ['analytics'] },
+        { single: true },
+    );
+    document.querySelector('[data-open]').click();
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: [] }));
+    context.localStorage = {
+        getItem() {
+            context.localStorage = localStorage;
+            throw new Error('Temporary outage');
+        },
+    };
+    document.querySelector('[data-accept]').click();
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    window.close();
+});
+
 test('a failed withdrawal with an undeletable grant can be retried before reloading', () => {
     const { window, document, context, localStorage, reloads } = page(
         { revision: 'v1', allowed: ['analytics'] },

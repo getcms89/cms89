@@ -39,7 +39,7 @@
 {% set post_categories = post_terms|default([])|filter(term=>term.type == 'category')|map(term=>{name:term.name,slug:term.slug,url:path('blog_category',{slug:term.slug})})|merge([]) %}
 {% set post_tags = post_terms|default([])|filter(term=>term.type == 'tag')|map(term=>{name:term.name,slug:term.slug,url:path('blog_tag',{slug:term.slug})})|merge([]) %}
 {% set featured %}{% include "@blog/public/_featured_image.html.twig" with {featured_image: post.featuredImage} %}{% endset %}
-{% set document_content %}<div class="page-content rich-document" data-reading-article="{{ 'Reading progress'|trans({}, 'site_blog', site_locale) }}">{{ rich.node(reading_view.document, {mediaPreview: theme.preview or force_public_layout|default(false), pageNumber: feed_page|default(1), paginationUrl: path('blog_post', {slug: post.slug})}) }}</div>{% endset %}
+{% set document_content %}<div class="page-content rich-document" data-reading-minutes="{{ reading_view.readingMinutes }}" data-reading-article="{{ 'Reading progress'|trans({}, 'site_blog', site_locale) }}">{{ rich.node(reading_view.document, {mediaPreview: theme.preview or force_public_layout|default(false), pageNumber: feed_page|default(1), paginationUrl: path('blog_post', {slug: post.slug})}) }}</div>{% endset %}
 {% set toc %}{{ reading_ui.toc(reading_view.outline) }}{% endset %}
 {% set series_navigation %}{{ reading_ui.series(reading_view.series) }}{% endset %}
 {% set content %}

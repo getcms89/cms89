@@ -25,4 +25,68 @@
         }
         dates.addEventListener('input', validate);
     }
+    const recent = document.querySelector('[data-recent]');
+    if (recent) {
+        async function refresh() {
+            if (document.visibilityState !== 'visible') return;
+            try {
+                const response = await fetch(recent.dataset.recent, {
+                    mode: 'same-origin',
+                    cache: 'no-store',
+                    redirect: 'error',
+                });
+                if (!response.ok) throw new Error();
+                const data = await response.json();
+                recent.textContent = data.visitors.toLocaleString();
+            } catch {
+                recent.textContent = '—';
+            }
+        }
+        window.setInterval(refresh, 60000);
+        document.addEventListener('visibilitychange', refresh);
+    }
+
+    const series = document.querySelector('[data-series]');
+    if (series) {
+        const chart = document.querySelector('[data-days]');
+        const days = JSON.parse(chart.dataset.days);
+        const views = {};
+        for (const { dataset } of chart.children) {
+            views[dataset.day] = Number(dataset.count);
+            views[dataset.prior] = Number(dataset.before);
+        }
+        const value = (day) => {
+            if (series.value === 'views') return views[day];
+            return days[day]?.[series.value] ?? null;
+        };
+        const format = (count) => (count === null ? '—' : count.toLocaleString());
+        function draw() {
+            const label = series.selectedOptions[0].textContent;
+            const measured = Array.from(chart.children, (bar) => value(bar.dataset.day)).filter(
+                (count) => count !== null,
+            );
+            const peak = measured.length ? Math.max(...measured) : null;
+            const scale = Math.max(1, ...Object.keys(views).map((day) => value(day) ?? 0));
+            document.querySelector('[data-chart-heading]').textContent = 'Daily ' + label.toLowerCase();
+            document.querySelector('[data-peak]').textContent = 'Peak · ' + format(peak);
+            for (const bar of chart.children) {
+                const { day, prior } = bar.dataset;
+                const current = value(day),
+                    previous = value(prior);
+                bar.style.setProperty('--height', ((current ?? 0) * 100) / scale + '%');
+                bar.style.setProperty('--prior', ((previous ?? 0) * 100) / scale + '%');
+                bar.firstElementChild.replaceChildren(
+                    day + ' · ' + format(current) + ' ' + label.toLowerCase(),
+                    document.createElement('br'),
+                    prior + ' · ' + format(previous) + ' previously',
+                );
+            }
+            for (const heading of document.querySelectorAll('#traffic [data-metric]')) heading.textContent = label;
+            for (const cell of document.querySelectorAll('#traffic [data-date]'))
+                cell.textContent = format(value(cell.dataset.date));
+        }
+        document.querySelector('[data-series-label]').hidden = false;
+        series.addEventListener('change', draw);
+        draw();
+    }
 }

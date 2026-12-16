@@ -35,7 +35,7 @@
             {% set scripts = app.user ? {choices:[]} : public_scripts(app.request.pathInfo) %}
             {% if scripts.choices %}
                 <link rel="stylesheet" href="{{ asset('bundles/cms89cms/privacy.css') }}">
-                <script src="{{ asset('bundles/cms89cms/privacy.js') }}" data-revision="{{ scripts.revision }}" data-scope="{{ app.request.basePath }}"></script>
+                <script src="{{ asset('bundles/cms89cms/privacy.js') }}" data-revision="{{ scripts.revision }}" data-scope="{{ app.request.basePath }}"{% if cms89_analytics is defined and cms89_analytics.enabled and cms89_analytics.mode|default('basic') == 'advanced' %} data-visitors="true"{% endif %}></script>
             {% endif %}
             {% include '@cms/_public_scripts.html.twig' with {position:'head'} %}
             {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}

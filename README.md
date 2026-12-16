@@ -12,7 +12,7 @@ This repository is a monorepo. Each folder under `packages/` is a Composer packa
 | --- | --- | --- |
 | `cms89/cms` | [packages/cms](packages/cms) | The CMS as a Symfony bundle |
 | `cms89/ai-moderation` | [packages/ai-moderation](packages/ai-moderation) | Background AI comment moderation |
-| `cms89/analytics` | [packages/analytics](packages/analytics) | Private content reports, optional engagement metrics and on-demand AI insights |
+| `cms89/analytics` | [packages/analytics](packages/analytics) | Private content reports, consent-based visitors and sessions, engagement and on-demand AI insights |
 | `cms89/captcha` | [packages/captcha](packages/captcha) | Cloudflare Turnstile for public forms |
 | `cms89/classifieds` | [packages/classifieds](packages/classifieds) | A moderated, expiring community classifieds board |
 | `cms89/contact-form` | [packages/contact-form](packages/contact-form) | A contact form with a private administrator inbox |

@@ -1,0 +1,40 @@
+<section id="visitors">
+    <div class="analytics-section-heading">
+        <h2>Visitors and sessions</h2>
+        {% if browsers %}<small>{{ browsers.views|number_format }} of {{ report.current.all|number_format }} views with a browser ID</small>{% endif %}
+    </div>
+    {% if browsers %}
+        {% set metrics = {visitors:'Unique visitors',sessions:'Sessions',new:'New visitors',returning:'Returning visitors'} %}
+        {% set metrics = metrics|merge(item ? {entries:'Landings',exits:'Exits'} : {pages:'Pages per session',bounce:'Bounce rate'}) %}
+        <dl class="analytics-visits">
+            {% for key, label in metrics %}
+                {% set value = browsers[key] %}
+                {% set prior = visits.previous[key] ?? null %}
+                {% set unit = key == 'bounce' ? '%' : '' %}
+                <div>
+                    <dt>{{ label }}</dt>
+                    <dd>{{ value is null ? '—' : (key in ['pages','bounce'] ? value : value|number_format) ~ unit }}</dd>
+                    <small>
+                        {% if value is null %}{{ key == 'bounce' ? 'No completed sessions' : 'No sessions' }}
+                        {% elseif prior is not null and not visits.partial %}
+                            {% if prior and value != prior %}
+                                <strong class="{{ (value > prior) != (key == 'bounce') ? 'gain' : 'loss' }}">{{ value > prior ? '+' : '' }}{{ (key == 'bounce' ? value - prior : (value - prior) * 100 / prior)|round(1) }}{{ key == 'bounce' ? ' pp' : '%' }}</strong>
+                            {% endif %}
+                            {{ prior }}{{ unit }} previously
+                        {% elseif key == 'bounce' %}Single-view sessions
+                        {% elseif key in ['returning','new'] %}{{ browsers.visitors ? (value * 100 / browsers.visitors)|round(1) ~ '% of visitors' : 'No visitors' }}
+                        {% elseif key == 'visitors' %}Consenting browsers
+                        {% elseif key == 'sessions' %}30 min inactivity limit
+                        {% elseif key == 'pages' %}Including reloads
+                        {% else %}{{ key == 'entries' ? 'First page' : 'Last page' }} in session{% endif %}
+                    </small>
+                </div>
+            {% endfor %}
+        </dl>
+        <p class="microcopy">Browsers are counted once across the selected dates. A browser counts as returning if it had a repeat session during this period. Sessions end after 30 minutes without a new view or at local midnight. Exits and bounce rate use completed sessions only.</p>
+        {% if visits.gaps %}<p class="microcopy">Visitor data is incomplete for one or both periods. Comparisons are unavailable.</p>
+        {% elseif visits.partial %}<p class="microcopy">Visitor history starts on {{ visits.first }}. Comparisons need a full previous period.</p>{% endif %}
+    {% else %}
+        <p>Visitor counts are unavailable for this period. Only views recorded with consent and a browser ID contribute to visitor counts.</p>
+    {% endif %}
+</section>

@@ -118,7 +118,7 @@ php bin/console doctrine:migrations:migrate --no-interaction
 | Package | What it adds |
 | --- | --- |
 | `cms89/ai-moderation` | Background AI comment moderation |
-| `cms89/analytics` | Private content reports, optional engagement metrics and on-demand AI insights |
+| `cms89/analytics` | Private content reports, consent-based visitors and sessions, engagement and on-demand AI insights |
 | `cms89/captcha` | Cloudflare Turnstile for public forms |
 | `cms89/classifieds` | A moderated, expiring community classifieds board |
 | `cms89/contact-form` | A contact form with a private administrator inbox |

@@ -14,6 +14,7 @@ use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormError;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
@@ -24,7 +25,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class AnalyticsController extends AbstractController
 {
     #[Route('/_analytics/{kind}/{id}', name: 'analytics_view', requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
-    public function view(Request $request, string $kind, string $id, PluginManager $plugins, ViewCounts $counts): Response
+    public function view(Request $request, string $kind, string $id, PluginManager $plugins, ViewCounts $counts, VisitRecorder $visits): Response
     {
         $response = new Response(null, 204, ['Cache-Control' => 'no-store']);
         if ('1' === $request->headers->get('X-CMS89-View')
@@ -32,13 +33,16 @@ final class AnalyticsController extends AbstractController
             && !preg_match('/bot|crawl|spider|slurp|headless|preview|lighthouse|curl|wget/i', $request->headers->get('User-Agent', ''))
             && !$this->isGranted('ROLE_EDITOR') && $plugins->isEnabled('analytics')) {
             $settings = $plugins->settings('analytics');
+            $advanced = 'advanced' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Advanced');
+            $audience = $advanced || 'enhanced' === $settings['mode'];
             $event = $request->headers->get('X-CMS89-Engagement');
             if (null !== $event) {
-                if ('enhanced' === $settings['mode'] && ($metrics = Audience::engagement($event))) {
+                if ($audience && ($metrics = Audience::engagement($event, $request->headers->get('X-CMS89-Minutes')))) {
                     $counts->record($kind, $id, $metrics, $request->headers->get('X-CMS89-Day', ''));
                 }
-            } elseif ('enhanced' === $settings['mode'] && $request->headers->has('X-CMS89-Source')) {
-                $day = $counts->record($kind, $id, Audience::views($request, $settings['campaigns']));
+            } elseif ($audience && $request->headers->has('X-CMS89-Source')) {
+                $metrics = Audience::views($request, $settings['campaigns'], $settings['referrers']);
+                $day = $advanced ? $visits->record($kind, $id, $metrics, $request->headers->get('X-CMS89-Visitor')) : $counts->record($kind, $id, $metrics);
                 if (null !== $day) {
                     $response->headers->set('X-CMS89-Day', $day);
                 }
@@ -48,6 +52,18 @@ final class AnalyticsController extends AbstractController
         }
 
         return $response;
+    }
+
+    #[Route('/admin/plugins/analytics/recent', name: 'admin_analytics_recent', methods: ['GET'])]
+    #[Route('/admin/plugins/analytics/{kind}/{id}/recent', name: 'admin_analytics_recent_detail', requirements: ['kind' => 'post|page', 'id' => '[a-f0-9]{32}'], methods: ['GET'])]
+    #[IsGranted('ROLE_ADMIN')]
+    public function recent(PluginManager $plugins, VisitReports $visits, ?string $kind = null, ?string $id = null): JsonResponse
+    {
+        if (!$plugins->isEnabled('analytics') || 'advanced' !== $plugins->settings('analytics')['mode']) {
+            throw $this->createNotFoundException();
+        }
+
+        return $this->json(['visitors' => $visits->recent(null === $id ? [] : [$kind, $id])], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     #[Route('/admin/plugins/analytics/settings', name: 'admin_analytics_settings', methods: ['GET', 'POST'])]
@@ -61,10 +77,14 @@ final class AnalyticsController extends AbstractController
                 'Basic · count visible pages without waiting for consent' => 'basic',
                 'Basic · wait for analytics consent' => 'consent',
                 'Audience and engagement · wait for analytics consent' => 'enhanced',
+                'Advanced · visitors and sessions with analytics consent' => 'advanced',
             ]])
             ->add('campaigns', TextType::class, ['label' => 'Allowed campaign names', 'required' => false, 'attr' => ['placeholder' => 'newsletter, spring-launch'],
                 'help' => 'Only these utm_campaign values can be counted. Names are case-insensitive. Use up to 20 public names, separated by commas.',
                 'constraints' => [new Assert\Length(max: 1024), new Assert\Regex('/^[a-zA-Z0-9_-]{1,48}(?: *, *[a-zA-Z0-9_-]{1,48}){0,19}$/D')]])
+            ->add('referrers', TextType::class, ['label' => 'Referring websites', 'required' => false, 'attr' => ['placeholder' => 'example.org, news.example.com'],
+                'help' => 'List up to 20 public domains to count separately, including their subdomains. Paths and queries stay private.',
+                'constraints' => [new Assert\Length(max: 1300), new Assert\Regex('/^(?:(?=[a-z0-9.-]{3,63}(?: *,|$))(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?: *, *|$)){1,20}$/iD')]])
             ->add('retention', ChoiceType::class, ['constraints' => [new Assert\NotNull()], 'label' => 'Keep statistics for', 'choices' => ['Unlimited' => 0, '90 days' => 90, '365 days' => 365, '730 days' => 730]])
             ->getForm()->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid()) {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Cms89\Analytics\Domain\Visit" table="plugin_analytics_visits">
+        <indexes>
+            <index name="visits_by_day" columns="day"/>
+            <index name="visits_by_browser" columns="browser_id,is_last,last_seen"/>
+            <index name="visits_by_activity" columns="last_seen"/>
+            <index name="visits_by_content" columns="kind,content_id,day"/>
+        </indexes>
+        <id name="sessionId" type="string" column="session_id" length="32"/>
+        <id name="kind" type="string" length="4"/>
+        <id name="contentId" type="string" column="content_id" length="32"/>
+        <id name="origin" type="string" length="37"/>
+        <field name="browserId" type="string" column="browser_id" length="64"/>
+        <field name="day" type="string" length="10"/>
+        <field name="repeatVisit" type="integer" column="repeat_visit"/>
+        <field name="lastSeen" type="integer" column="last_seen"/>
+        <field name="isLast" type="integer" column="is_last"/>
+        <field name="hits" type="integer"/>
+    </entity>
+</doctrine-mapping>

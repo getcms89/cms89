@@ -2,11 +2,23 @@
 
 ## Analytics
 
-With [Analytics](../packages/analytics) installed, open **Plugins** and enable
-**Analytics**. Administrators can compare the last 7, 30 or 90 days with the
-preceding period, inspect daily views and see the 20 most viewed pages and posts.
-The Pages and Posts lists show 30-day and lifetime counts. Counting starts when
-the plugin is enabled. Disabling it stops counting and keeps the existing totals.
+Enable [Analytics](../packages/analytics) in **Extensions → Plugins**. Administrators
+can open **Audience → Analytics**, use the seven-day summary on **Overview**, or
+select **Views** beside a page or post. The report compares the selected dates
+with the preceding period. Select a title to see its reading activity, traffic
+sources, update history and the pages visitors viewed next.
+
+Basic collection counts visible pages and posts, including reloads. Under
+**Collection settings**, choose audience and engagement for source, language,
+device and reading reports, or **Advanced** to add unique browsers and sessions.
+Both require consent. Advanced saves a random ID in the visitor's browser for
+up to 90 days of use. Unique visitors are estimates of consenting browsers.
+Earlier page views cannot be used to reconstruct unique visitor counts.
+
+Schedule `bin/console cms89:analytics:prune` daily to remove old visitor records
+and apply the chosen retention window for totals. Disabling Analytics stops new
+collection and keeps retained totals. Purge any external HTML cache after changes.
+AI suggestions require a configured provider and permission on each request.
 
 ## Accounts and sessions
 

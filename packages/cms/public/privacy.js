@@ -1,14 +1,39 @@
 {
-    const { revision, scope } = document.currentScript.dataset;
+    const { revision, scope, visitors } = document.currentScript.dataset;
     const storageKey = 'cms89.privacy:' + (scope || '/');
-    function read() {
+    const advanced = visitors === 'true';
+    function record() {
         try {
-            const saved = JSON.parse(localStorage.getItem(storageKey));
-            if (saved?.revision === revision && Array.isArray(saved.allowed)) return saved.allowed;
+            const raw = localStorage.getItem(storageKey);
+            const saved = JSON.parse(raw);
+            // An expired ID can outlive the Advanced manifest that created it.
+            if (saved?.visitor && !(saved.expires > Date.now())) {
+                if (localStorage.getItem(storageKey) === raw) localStorage.removeItem(storageKey);
+                return null;
+            }
+            if (saved?.revision !== revision || !Array.isArray(saved.allowed)) return null;
+            if (advanced && saved.allowed.includes('analytics') && !(saved.expires > Date.now())) return null;
+            return saved;
         } catch {
             // Visitors can still make a choice for the current page.
         }
         return null;
+    }
+    function read() {
+        return record()?.allowed ?? null;
+    }
+    function choice(next) {
+        const saved = { revision, allowed: next };
+        if (advanced && next.includes('analytics')) {
+            const previous = record();
+            saved.expires = previous?.expires ?? Date.now() + 90 * 86400000;
+            if (previous?.visitor) saved.visitor = previous.visitor;
+            else if (window.crypto?.getRandomValues) {
+                const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+                saved.visitor = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+            }
+        }
+        return saved;
     }
     function same(a, b) {
         return (
@@ -61,7 +86,12 @@
         }
         document.addEventListener('cms89:privacy', onGrant);
     }
-    window.cms89Privacy = { allows, whenAllowed };
+    function visitor() {
+        if (!advanced || !allows('analytics')) return null;
+        const saved = record();
+        return saved?.allowed.includes('analytics') ? saved.visitor : null;
+    }
+    window.cms89Privacy = { allows, whenAllowed, visitor };
     window.addEventListener('storage', (event) => {
         if (event.key === storageKey || event.key === null) reconcile();
     });
@@ -90,7 +120,7 @@
                     next = next.filter((category) => current?.includes(category));
                 } else if (same(allowed, next)) return;
                 try {
-                    localStorage.setItem(storageKey, JSON.stringify({ revision, allowed: next }));
+                    localStorage.setItem(storageKey, JSON.stringify(choice(next)));
                     stored = next;
                 } catch {
                     try {

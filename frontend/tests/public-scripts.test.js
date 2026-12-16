@@ -7,7 +7,7 @@ import { Window } from 'happy-dom';
 const script = (path) => readFileSync(new URL('../../packages/' + path, import.meta.url), 'utf8');
 
 const storageKey = 'cms89.privacy:/';
-function page(saved = null, { scope = '', defer = false, blocked = false } = {}) {
+function page(saved = null, { scope = '', defer = false, blocked = false, advanced = false } = {}) {
     const window = new Window({
         url: 'https://cms.test/about',
         settings: { disableJavaScriptFileLoading: true, disableJavaScriptEvaluation: true },
@@ -28,6 +28,7 @@ function page(saved = null, { scope = '', defer = false, blocked = false } = {})
     const loader = document.createElement('script');
     loader.dataset.revision = 'v1';
     loader.dataset.scope = scope;
+    if (advanced) loader.dataset.visitors = 'true';
     loader.dataset.scripts = JSON.stringify([
         { category: 'essential', javascript: 'window.always=true' },
         { category: 'analytics', src: '/bundles/test/load.js', options: { provider: 'google' } },
@@ -264,4 +265,48 @@ test('a queued remote withdrawal cannot be undone by stale local choices', () =>
     assert.equal(document.head.textContent.includes('window.optional'), false);
     assert.equal(reloads(), 1);
     window.close();
+});
+
+test('advanced browser IDs require consent, survive reloads, and expire or disappear on withdrawal', () => {
+    const first = page(null, { advanced: true });
+    assert.equal(first.window.cms89Privacy.visitor(), null);
+    assert.equal(first.localStorage.getItem(storageKey), null);
+    first.document.querySelector('[data-accept]').click();
+    const saved = JSON.parse(first.localStorage.getItem(storageKey));
+    assert.match(saved.visitor, /^[a-f0-9]{32}$/);
+    assert.equal(first.window.cms89Privacy.visitor(), saved.visitor);
+    assert.ok(saved.expires > Date.now() + 89 * 86400000);
+    first.window.close();
+
+    const next = page(saved, { advanced: true });
+    assert.equal(next.window.cms89Privacy.visitor(), saved.visitor);
+    next.document.querySelector('[data-open]').click();
+    next.document.querySelector('[data-reject]').click();
+    assert.equal(next.window.cms89Privacy.visitor(), null);
+    assert.equal(JSON.parse(next.localStorage.getItem(storageKey)).visitor, undefined);
+    next.window.close();
+
+    const expired = page({ ...saved, expires: Date.now() - 1 }, { advanced: true });
+    assert.equal(expired.window.cms89Privacy.visitor(), null);
+    assert.equal(expired.localStorage.getItem(storageKey), null);
+    assert.equal(expired.document.querySelector('dialog').open, true);
+    expired.document.querySelector('[data-accept]').click();
+    assert.notEqual(expired.window.cms89Privacy.visitor(), saved.visitor);
+    expired.window.close();
+
+    const changed = page({ ...saved, revision: 'previous', expires: Date.now() - 1 });
+    assert.equal(changed.localStorage.getItem(storageKey), null);
+    assert.equal(changed.window.cms89Privacy.visitor(), null);
+    changed.window.close();
+});
+
+test('other modes and denied or unavailable storage never issue a persistent browser ID', () => {
+    for (const options of [{}, { advanced: true }, { advanced: true, blocked: true }]) {
+        const { window, document, localStorage } = page(null, options);
+        const reject = options.advanced && !options.blocked;
+        document.querySelector(reject ? '[data-reject]' : '[data-accept]').click();
+        assert.equal(window.cms89Privacy.visitor(), null);
+        assert.equal(JSON.parse(localStorage.getItem(storageKey))?.visitor, undefined);
+        window.close();
+    }
 });

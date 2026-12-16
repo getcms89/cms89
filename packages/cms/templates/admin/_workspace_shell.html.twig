@@ -25,11 +25,15 @@
         {label: 'AI settings'|trans({}, 'ai_settings'), route: 'admin_ai_settings', prefixes: ['admin_ai_test', 'admin_plugin_ai_'], icon: 'settings'},
     ] %}
     {% for link in plugin_admin_links() %}
-        {% set queues = admin_review.plugins[link.id]|default([])|filter(queue => queue.navigationRoute == link.route) %}
-        {% set plugin_links = plugin_links|merge([{
-            id: link.id, label: link.name, route: link.route, prefixes: [link.route ~ '_'], icon: 'plug',
-            url: link.url, queues: queues, parent: 'admin_plugins', enabled: link.enabled,
-        }]) %}
+        {% set item = {id: link.id, label: link.name, route: link.route, prefixes: [link.route ~ '_'], url: link.url} %}
+        {% if link.id == 'analytics' and link.enabled and cms89_analytics is defined and cms89_analytics.overview is defined %}
+            {% set groups = groups|merge([{id: 'analytics-navigation', label: 'Audience', items: [item|merge({icon: 'chart'})]}]) %}
+        {% else %}
+            {% set queues = admin_review.plugins[link.id]|default([])|filter(queue => queue.navigationRoute == link.route) %}
+            {% set plugin_links = plugin_links|merge([item|merge({
+                icon: 'plug', queues: queues, parent: 'admin_plugins', enabled: link.enabled,
+            })]) %}
+        {% endif %}
     {% endfor %}
 {% endif %}
 {% set extensions = extensions|merge([{label: 'AI connections'|trans({}, 'ai_settings'), route: 'admin_mcp_connections', prefixes: ['admin_mcp_'], icon: 'link'}]) %}
@@ -82,7 +86,7 @@
                                 {% set selected = current and item.route == current.route %}
                                 {% set count = admin_review.navigation[item.route]|default(0) %}
                                 <li>
-                                    <a class="sidebar-link{{ selected ? ' active' : '' }}" href="{{ path(item.route) }}" title="{{ item.label }}"{% if selected %} aria-current="page"{% endif %}>
+                                    <a class="sidebar-link{{ selected ? ' active' : '' }}" href="{{ item.url ?? path(item.route) }}" title="{{ item.label }}"{% if selected %} aria-current="page"{% endif %}>
                                         {{ icons.icon(item.icon, 18) }}<span>{{ item.label }}</span>{% if count %}<span class="sidebar-count" aria-label="{{ count }} need attention">{{ count }}</span>{% endif %}
                                     </a>
                                     {% if item.route == 'admin_plugins' and visible_plugins %}
@@ -130,7 +134,7 @@
     </div>
     {% set trail = [{label: 'Workspace', url: path('admin_home')}] %}
     {% if current and current.route != 'admin_home' %}
-        {% if current.parent|default(null) == 'admin_plugins' %}
+        {% if current.id is defined %}
             {% set trail = trail|merge([{label: 'Plugins', url: plugin_list_url(current.id)}]) %}
         {% endif %}
         {% set library_label = editor_config.listLabel ?? current.label %}

@@ -63,10 +63,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/analytics",
-                "reference": "eab2e832ba93a9af65b81a04724f343c23bc0cd9"
+                "reference": "560941ed0fb026507542f446436e76aef5c108ea"
             },
             "require": {
-                "cms89/plugin-api": "^4.2",
+                "cms89/plugin-api": "^4.3",
                 "doctrine/doctrine-bundle": "^3.3",
                 "doctrine/doctrine-migrations-bundle": "^4.0",
                 "doctrine/orm": "^3.7",
@@ -198,7 +198,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "e6ead310d96caaff884f4a573ff09b59cb3e9e8a"
+                "reference": "f10b847b443f1a0031870b15a6a93764677cf08f"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^3.3",
@@ -243,7 +243,7 @@
                 "symfony/validator": "^8.2"
             },
             "provide": {
-                "cms89/plugin-api": "4.2.0"
+                "cms89/plugin-api": "4.3.0"
             },
             "type": "symfony-bundle",
             "autoload": {

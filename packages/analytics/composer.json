@@ -9,7 +9,7 @@
         "source": "https://github.com/getcms89/cms89/tree/main/packages/analytics"
     },
     "require": {
-        "cms89/plugin-api": "^4.2",
+        "cms89/plugin-api": "^4.3",
         "doctrine/doctrine-bundle": "^3.3",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.7",

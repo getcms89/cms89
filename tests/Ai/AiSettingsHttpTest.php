@@ -297,12 +297,14 @@ final class AiSettingsHttpTest extends WebTestCase
     public function testEveryAiPluginIsListedWithItsStatus(): void
     {
         $plugins = self::getContainer()->get(PluginManager::class);
-        foreach (['classifieds', 'events', 'editorial-review'] as $id) {
+        foreach (['classifieds', 'events', 'editorial-review', 'analytics'] as $id) {
             $plugins->enable($id, $plugins->get($id)->version);
         }
         $this->login();
         $this->browser->request('GET', '/admin/ai');
-        self::assertSelectorCount(4, '[data-ai-usage]');
+        self::assertSelectorCount(5, '[data-ai-usage]');
+        self::assertSelectorTextContains('[data-ai-usage="analytics"] .status-badge', 'Waiting for a provider');
+        self::assertSelectorExists('[data-ai-usage="analytics"] a[href="/admin/plugins/analytics"]');
         self::assertSelectorTextContains('[data-ai-usage="classifieds"] .status-badge', 'Waiting for a provider');
         self::assertSelectorTextContains('[data-ai-usage="ai-moderation"] .status-badge', 'Plugin disabled');
 

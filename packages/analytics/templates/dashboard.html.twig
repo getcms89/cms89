@@ -1,37 +1,81 @@
-{% extends '@cms/base.html.twig' %}
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
 {% block title %}Analytics · CMS89{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{{ asset('bundles/cms89analytics/report.css') }}">{% endblock %}
+{% block page_styles %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('bundles/cms89analytics/report.css') }}">
+    <script defer src="{{ asset('bundles/cms89analytics/report.js') }}"></script>
+{% endblock %}
 {% block body %}
-<div class="analytics">
+{% set item = report.detail %}
+{% set breakdowns = report.metrics %}
+{% set samples = breakdowns.depth|default([])|reduce((total, value) => total + value, 0) %}
+<div class="analytics plugin-workspace">
     <div class="page-heading">
-        <h1>Analytics</h1>
-        <nav class="row-actions" aria-label="Reporting period">
-            {% for days in [7, 30, 90] %}
-                <a class="button button-small{{ days != report.days ? ' button-secondary' : '' }}" href="{{ path('admin_analytics', {days: days}) }}" {% if days == report.days %}aria-current="page"{% endif %}>{{ days }} days</a>
-            {% endfor %}
-        </nav>
+        <div>
+            {% if item %}<a class="text-link" href="{{ path('admin_analytics',range|merge(plugin_context)) }}">← All content</a>{% endif %}
+            <h1>{{ item ? item.title : 'Analytics' }}</h1>
+            {% if item %}<p>{{ item.kind|capitalize }} · {{ item.total|number_format }} views in retained history</p>{% endif %}
+        </div>
+        <a class="button button-secondary button-small" href="{{ path('admin_analytics_settings',plugin_context) }}">Collection settings</a>
     </div>
     {% if not enabled %}<p class="notice">Counting is off. <a href="{{ plugin_list_url('analytics') }}">Enable Analytics in Plugins</a> to start collecting views.</p>{% endif %}
-    <p>{{ report.since }} – {{ report.end }} · Includes today. Each visit to a page or post counts as a view, including repeat visits.</p>
+    <div class="analytics-filters">
+        <nav class="row-actions" aria-label="Reporting period">
+        {% for days in [1,7,30,90] %}
+            <a class="button button-small{{ range.days|default(0) != days ? ' button-secondary' }}" href="{{ path(route,params|merge(plugin_context)|merge({days:days})) }}" {{ range.days|default(0) == days ? 'aria-current="page"' }}>{{ days == 1 ? 'Today' : days ~ ' days' }}</a>
+        {% endfor %}
+        <a class="button button-small{{ range.from|default('') != yesterday or range.to|default('') != yesterday ? ' button-secondary' }}" href="{{ path(route,params|merge(plugin_context)|merge({from:yesterday,to:yesterday})) }}">Yesterday</a>
+        </nav>
+        <form action="{{ path(route,params) }}" method="get">
+            {% for key,value in plugin_context.plugins|default({}) %}<input type="hidden" name="plugins[{{ key }}]" value="{{ value }}">{% endfor %}
+            <label>From <input type="date" name="from" required max="{{ report.todayKey }}" value="{{ report.since }}"></label>
+            <label>To <input type="date" name="to" required max="{{ report.todayKey }}" value="{{ report.end }}"></label>
+            <button class="button button-secondary button-small">Apply</button>
+        </form>
+    </div>
+    <p class="microcopy">{{ report.since }} – {{ report.end }} · Repeat views included. {{ report.todayKey == report.end ? 'Today is still in progress.' }}
+        {% if report.partial and report.first %}Available history starts on {{ report.first }}. Some comparison days have no history.{% endif %}</p>
     <dl class="analytics-totals">
-        {% for key, label in {all: 'Total views', post: 'Blog post views', page: 'Page views'} %}
+        {% for key, label in (item ? {all:'Views'} : {all:'Total views', post:'Blog post views', page:'Page views'}) %}
             {% set count = report.current[key] %}
             {% set before = report.previous[key] %}
             <div>
                 <dt>{{ label }}</dt>
                 <dd>{{ count|number_format }}</dd>
-                <small>{% if before %}{{ count > before ? '+' : '' }}{{ ((count - before) * 100 / before)|round(1) }}% · {% endif %}{{ before|number_format }} in the previous {{ report.days }} days</small>
+                <small>{% if before and not report.partial %}<strong class="{{ count >= before ? 'gain' : 'loss' }}">{{ count > before ? '+' : '' }}{{ ((count - before) * 100 / before)|round(1) }}%</strong> · {% endif %}{{ before|number_format }} in the previous {{ report.days }} {{ report.days == 1 ? 'day' : 'days' }}</small>
             </div>
         {% endfor %}
+        <div><dt>Daily average</dt><dd>{{ report.observed ? (report.current.all / report.observed)|number_format(1) : '—' }}</dd><small>{{ report.observed }} {{ report.observed == 1 ? 'day' : 'days' }} with history</small></div>
+        {% if samples %}
+            <div><dt>Reached the end</dt><dd>{{ (100 * (breakdowns.depth['100%'] ?? 0) / samples)|round }}%</dd><small>{{ samples|number_format }} reading samples</small></div>
+        {% endif %}
     </dl>
+    {% if item.published|default(null) %}
+        <section id="milestones">
+            <h2>Publication history</h2>
+            <p>Published {{ item.published }}{% if item.updated is defined %} · Last updated {{ item.updated }}{% endif %}</p>
+            {% for span, hits in item.launch %}<span class="analytics-badge">{{ span == 1 ? 'Publication day' : 'First ' ~ span ~ ' calendar days' }} · {{ hits|number_format }} views</span>{% endfor %}
+            {% if item.benchmark|default(null) %}
+                <p>First week · <strong>{{ item.launch[7]|number_format }} views</strong> compared with {{ item.benchmark.mean }} on average for the preceding {{ item.benchmark.size }} published posts with tracking history.</p>
+            {% endif %}
+            {% if item.impact is defined %}
+                <p>{{ item.impact.days }} complete days on either side of the update · <strong>{{ item.impact.before }} views before</strong> and <strong>{{ item.impact.after }} after</strong>.</p>
+                <small>Excludes the day of the update. Other changes can also affect traffic.</small>
+            {% elseif item.updated is defined %}<p>More history is needed to compare complete days before and after the update.</p>{% endif %}
+        </section>
+    {% endif %}
     {% set peak = max(report.daily) %}
-    {% if peak > 0 %}
-        <section>
-            <h2>Daily views</h2>
+    {% set scale = max(peak,max(report.prior)) %}
+    {% if peak == 0 %}<p class="notice">No views recorded in this period. Visits by signed-in editors and administrators are excluded.</p>{% endif %}
+    {% if scale > 0 %}
+        {% set earlier=report.prior|keys %}
+        <section id="traffic">
+            <div class="analytics-section-heading"><h2>Daily views</h2><span class="analytics-key">Selected dates <i></i> Previous period</span></div>
             <div class="analytics-chart" aria-hidden="true">
-                {% for day, views in report.daily %}
-                    <div style="--height: {{ views * 100 / peak }}%">
-                        <span>{{ day }} · {{ views }} views</span>
+                {% for day,views in report.daily %}
+                    {% set prior=earlier[loop.index0] %}
+                    <div style="--height:{{ views * 100 / scale }}%;--prior:{{ report.prior[prior] * 100 / scale }}%">
+                        <span>{{ day }} · {{ views }} views<br>{{ prior }} · {{ report.prior[prior] }} previously</span>
                     </div>
                 {% endfor %}
             </div>
@@ -39,28 +83,82 @@
             <details>
                 <summary>Daily counts</summary>
                 <table>
-                    <thead><tr><th>Date</th><th>Views</th></tr></thead>
-                    <tbody>
-                        {% for day, views in report.daily|reverse(true) %}
-                            <tr><td>{{ day }}</td><td>{{ views|number_format }}</td></tr>
-                        {% endfor %}
-                    </tbody>
+                    <thead><tr><th>Date</th><th>Views</th><th>Prior date</th><th>Views</th></tr></thead>
+                    <tbody>{% for day,views in report.daily|reverse(true) %}
+                        {% set prior=earlier[loop.revindex0] %}
+                        <tr><td>{{ day }}</td><td>{{ views|number_format }}</td><td>{{ prior }}</td><td>{{ report.prior[prior]|number_format }}</td></tr>
+                    {% endfor %}</tbody>
                 </table>
             </details>
         </section>
         <section class="analytics-ranking">
-            <h2>Most viewed</h2>
+            <div class="analytics-section-heading">
+                <h2>{{ item ? 'Period comparison' : 'Most viewed' }}</h2>
+                {% if not item and not report.partial %}<label hidden data-sort-label>Sort by <select data-rank><option value="views">Views</option><option value="gain">Largest gains</option><option value="loss">Largest declines</option></select></label>{% endif %}
+            </div>
             <table>
-                <thead><tr><th>Title</th><th>Type</th><th>Views</th></tr></thead>
+                <thead><tr><th>Title</th><th>Previous</th><th>Views</th><th>Change</th></tr></thead>
                 <tbody>
-                    {% for item in report.top %}
-                        <tr><td>{{ item.title }}</td><td>{{ item.kind|capitalize }}</td><td>{{ item.hits|number_format }}</td></tr>
-                    {% endfor %}
+                {% for row in report.top %}
+                    <tr id="rank-{{ loop.index0 }}" data-hits="{{ row.hits }}" data-change="{{ row.change }}">
+                        <td>{% if row.published and not item %}<a class="text-link" href="{{ path('admin_analytics_detail',range|merge(plugin_context)|merge({kind:row.kind,id:row.content_id})) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}<small>{{ row.kind|capitalize }}</small></td>
+                        <td>{{ row.earlier|number_format }}</td><td><strong>{{ row.hits|number_format }}</strong></td>
+                        {% if report.partial %}<td title="Incomplete comparison period">—</td>{% else %}<td class="{{ row.change > 0 ? 'gain' : (row.change < 0 ? 'loss') }}">{{ row.change > 0 ? '+' }}{{ row.change|number_format }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
                 </tbody>
             </table>
         </section>
-    {% else %}
-        <p class="notice">No views recorded in this period. Visits by signed-in editors and administrators are excluded.</p>
     {% endif %}
+    {% if enabled %}
+    <section id="insights">
+        <h2>AI insights</h2>
+        {% if issue %}<p class="form-alert" role="alert">{{ issue }}</p>{% endif %}
+        {% if suggestions is not null %}
+            {% for idea in suggestions %}
+                {% set fact=facts[idea.evidence] %}
+                <div class="analytics-idea">
+                    <a href="#{{ fact.target }}">{{ fact.label }} · {{ fact.value }}</a>
+                    <p><strong>Suggested experiment</strong> · {{ idea.suggestion }}</p>
+                </div>
+            {% else %}<p>No supported recommendations for this question and period.</p>{% endfor %}
+        {% endif %}
+        {% if form %}
+            <p>Ask for an editorial recommendation based on this report. Leave the question blank for an overview. Avoid private information. Identical results are cached for an hour.</p>
+            {{ form_start(form,{attr:{'data-insights':''}}) }}
+            {{ form_errors(form) }}{{ form_row(form.question) }}{{ form_row(form.agree, {checked:false, attr:{autocomplete:'off'}}) }}
+            <button class="button">Generate insights</button>
+            {{ form_end(form) }}
+        {% elseif facts is empty %}<p>At least five views in this period are needed for suggestions.</p>
+        {% else %}<p>Connect a provider in <a class="text-link" href="{{ path('admin_ai_settings') }}">AI settings</a> to request editorial suggestions.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% if samples %}
+        <section id="engagement">
+            <h2>Reading activity</h2>
+            <p>Estimated active time <strong>{{ ((breakdowns.seconds.active ?? 0)/samples)|round }} seconds</strong> per sample · {{ breakdowns.internal.clicks ?? 0 }} internal clicks · {{ breakdowns.external.clicks ?? 0 }} outbound clicks</p>
+            {% for threshold in [25,50,75,100] %}
+                {% set reached=0 %}
+                {% for step in [25,50,75,100] %}{% if step >= threshold %}{% set reached=reached+(breakdowns.depth[step~'%'] ?? 0) %}{% endif %}{% endfor %}
+                <div class="analytics-bar"><span>{{ threshold }}% depth</span><meter max="{{ samples }}" value="{{ reached }}"></meter><strong>{{ (reached*100/samples)|round }}%</strong></div>
+            {% endfor %}
+            <p class="microcopy">Sampled when the page first becomes hidden. Scroll depth measures how much of the page appeared on screen.</p>
+        </section>
+    {% endif %}
+    <div class="analytics-grid" id="audience">
+        {% set labels={source:'Traffic sources',campaign:'Campaigns',device:'Devices',browser:'Browsers',system:'Operating systems',country:'Countries',hour:'Popular hours',weekday:'Daily average by weekday'} %}
+        {% for key,label in labels %}
+            {% set rows=key == 'weekday' and peak ? report.weekdays : breakdowns[key]|default([]) %}
+            {% if rows %}
+                <section>
+                    <h2>{{ label }}</h2>
+                    {% for name,count in rows %}
+                        <div class="analytics-bar"><span>{{ name }}</span><meter max="{{ max(1,max(rows)) }}" value="{{ count }}"></meter><strong>{{ count }}</strong></div>
+                    {% endfor %}
+                </section>
+            {% endif %}
+        {% endfor %}
+    </div>
+    {% if enabled and mode != 'enhanced' %}<p>For traffic sources, devices and reading activity, enable consent-based audience and engagement reporting in <a class="text-link" href="{{ path('admin_analytics_settings',plugin_context) }}">collection settings</a>.</p>{% endif %}
 </div>
 {% endblock %}

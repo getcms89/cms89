@@ -17,6 +17,9 @@
     "cms89/contact-form": {
         "version": "1.0.0"
     },
+    "cms89/custom-scripts": {
+        "version": "dev-main"
+    },
     "cms89/directory": {
         "version": "1.0.0"
     },
@@ -25,6 +28,9 @@
     },
     "cms89/events": {
         "version": "1.0.0"
+    },
+    "cms89/integrations": {
+        "version": "dev-main"
     },
     "deptrac/deptrac": {
         "version": "4.7.2"

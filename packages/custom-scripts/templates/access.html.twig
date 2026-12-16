@@ -1,0 +1,9 @@
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
+{% block title %}Custom Scripts · CMS89{% endblock %}
+{% block body %}
+<article class="plugin-workspace">
+    <h1>Custom Scripts</h1>
+    <p>Only explicitly authorized administrators can manage JavaScript. Ask the site operator to include your account ID in <code>CMS89_SCRIPT_ADMINS</code>.</p>
+    <p>Your account ID is <code>{{ author }}</code>.</p>
+</article>
+{% endblock %}

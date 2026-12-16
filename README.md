@@ -12,10 +12,12 @@ This repository is a monorepo. Each folder under `packages/` is a Composer packa
 | --- | --- | --- |
 | `cms89/cms` | [packages/cms](packages/cms) | The CMS as a Symfony bundle |
 | `cms89/ai-moderation` | [packages/ai-moderation](packages/ai-moderation) | Background AI comment moderation |
-| `cms89/analytics` | [packages/analytics](packages/analytics) | Private daily view counts for pages and posts |
+| `cms89/analytics` | [packages/analytics](packages/analytics) | Private content reports, optional engagement metrics and on-demand AI insights |
 | `cms89/captcha` | [packages/captcha](packages/captcha) | Cloudflare Turnstile for public forms |
 | `cms89/classifieds` | [packages/classifieds](packages/classifieds) | A moderated, expiring community classifieds board |
 | `cms89/contact-form` | [packages/contact-form](packages/contact-form) | A contact form with a private administrator inbox |
+| `cms89/custom-scripts` | [packages/custom-scripts](packages/custom-scripts) | Access-controlled JavaScript for public pages with consent and revision history |
+| `cms89/integrations` | [packages/integrations](packages/integrations) | Google Analytics, Matomo and Plausible with shared consent controls |
 | `cms89/directory` | [packages/directory](packages/directory) | A searchable, mapped and owner-managed directory |
 | `cms89/editorial-review` | [packages/editorial-review](packages/editorial-review) | Editorial feedback on saved pages and posts |
 | `cms89/events` | [packages/events](packages/events) | An event calendar with moderated submissions |

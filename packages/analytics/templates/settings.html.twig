@@ -1,0 +1,17 @@
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
+{% block title %}Analytics settings · CMS89{% endblock %}
+{% block body %}
+<article class="plugin-workspace">
+    <div class="page-heading"><h1>Analytics settings</h1><a href="{{ path('admin_analytics',plugin_context) }}">Back to report</a></div>
+    <section class="panel">
+        <p>Basic counting stores daily totals per page or post. Audience and engagement adds approximate source, campaign, device, browser, operating system, hour, country if supplied by the server, reading activity and link clicks.</p>
+        <p>No visitor IDs or tracking cookies. Consent choices are saved in the browser. Purge any external page cache after changes.</p>
+        {{ form_start(form) }}
+        {{ form_errors(form) }}
+        {{ form_row(form.mode) }}{{ form_row(form.campaigns) }}{{ form_row(form.retention) }}
+        <p class="microcopy">Schedule <code>bin/console cms89:analytics:prune</code> daily to apply retention. It permanently deletes statistics older than the selected window.</p>
+        <button class="button">Save analytics settings</button>
+        {{ form_end(form) }}
+    </section>
+</article>
+{% endblock %}

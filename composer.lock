@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "295ab74138bc5b3a1dc979ba41a063bf",
+    "content-hash": "f2f929956d46cfd1c18491a9bcd341a2",
     "packages": [
         {
             "name": "cms89/ai-moderation",
@@ -63,18 +63,27 @@
             "dist": {
                 "type": "path",
                 "url": "packages/analytics",
-                "reference": "ac08ec636fd65f05551878e4e44d5e1d6052a445"
+                "reference": "eab2e832ba93a9af65b81a04724f343c23bc0cd9"
             },
             "require": {
-                "cms89/plugin-api": "^4.1",
+                "cms89/plugin-api": "^4.2",
                 "doctrine/doctrine-bundle": "^3.3",
                 "doctrine/doctrine-migrations-bundle": "^4.0",
                 "doctrine/orm": "^3.7",
                 "php": ">=8.4",
+                "symfony/ai-anthropic-platform": "^0.15.0",
+                "symfony/ai-mistral-platform": "^0.15.0",
+                "symfony/ai-open-ai-platform": "^0.15.0",
+                "symfony/ai-platform": "^0.15.0",
                 "symfony/asset": "^8.1",
                 "symfony/clock": "^8.2",
+                "symfony/form": "^8.2",
                 "symfony/framework-bundle": "^8.2",
-                "symfony/twig-bundle": "^8.2"
+                "symfony/http-client": "^8.2",
+                "symfony/lock": "^8.2",
+                "symfony/security-csrf": "^8.2",
+                "symfony/twig-bundle": "^8.2",
+                "symfony/validator": "^8.2"
             },
             "type": "symfony-bundle",
             "autoload": {
@@ -85,7 +94,7 @@
             "license": [
                 "GPL-3.0-or-later"
             ],
-            "description": "Private daily page and blog post view counts for CMS89.",
+            "description": "Private page and post statistics and on-demand AI insights for CMS89.",
             "homepage": "https://github.com/getcms89/cms89",
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
@@ -189,7 +198,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "a5130e5ba0b9c839d0b8f142038985b995a62387"
+                "reference": "e6ead310d96caaff884f4a573ff09b59cb3e9e8a"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^3.3",
@@ -234,7 +243,7 @@
                 "symfony/validator": "^8.2"
             },
             "provide": {
-                "cms89/plugin-api": "4.1.0"
+                "cms89/plugin-api": "4.2.0"
             },
             "type": "symfony-bundle",
             "autoload": {
@@ -299,6 +308,47 @@
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
                 "source": "https://github.com/getcms89/cms89/tree/main/packages/contact-form"
+            },
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
+            "name": "cms89/custom-scripts",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/custom-scripts",
+                "reference": "790844a9c29ad94a56cde7f8c473cf47b79d2fb7"
+            },
+            "require": {
+                "cms89/plugin-api": "^4.2",
+                "doctrine/doctrine-bundle": "^3.3",
+                "doctrine/doctrine-migrations-bundle": "^4.0",
+                "doctrine/orm": "^3.7",
+                "php": ">=8.4",
+                "symfony/asset": "^8.1",
+                "symfony/form": "^8.2",
+                "symfony/framework-bundle": "^8.2",
+                "symfony/security-csrf": "^8.2",
+                "symfony/twig-bundle": "^8.2",
+                "symfony/validator": "^8.2"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "Cms89\\CustomScripts\\": "src/"
+                }
+            },
+            "license": [
+                "GPL-3.0-or-later"
+            ],
+            "description": "Administrator-managed JavaScript for public CMS89 pages.",
+            "homepage": "https://github.com/getcms89/cms89",
+            "support": {
+                "issues": "https://github.com/getcms89/cms89/issues",
+                "source": "https://github.com/getcms89/cms89/tree/main/packages/custom-scripts"
             },
             "transport-options": {
                 "symlink": true,
@@ -434,6 +484,44 @@
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
                 "source": "https://github.com/getcms89/cms89/tree/main/packages/events"
+            },
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
+            "name": "cms89/integrations",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/integrations",
+                "reference": "94a7018527f62375aadffda318333695d82d2490"
+            },
+            "require": {
+                "cms89/plugin-api": "^4.2",
+                "php": ">=8.4",
+                "symfony/asset": "^8.1",
+                "symfony/form": "^8.2",
+                "symfony/framework-bundle": "^8.2",
+                "symfony/security-csrf": "^8.2",
+                "symfony/twig-bundle": "^8.2",
+                "symfony/validator": "^8.2"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "Cms89\\Integrations\\": "src/"
+                }
+            },
+            "license": [
+                "GPL-3.0-or-later"
+            ],
+            "description": "Consent-aware Google Analytics, Matomo and Plausible integrations for CMS89.",
+            "homepage": "https://github.com/getcms89/cms89",
+            "support": {
+                "issues": "https://github.com/getcms89/cms89/issues",
+                "source": "https://github.com/getcms89/cms89/tree/main/packages/integrations"
             },
             "transport-options": {
                 "symlink": true,
@@ -12854,9 +12942,11 @@
         "cms89/classifieds": 20,
         "cms89/cms": 20,
         "cms89/contact-form": 20,
+        "cms89/custom-scripts": 20,
         "cms89/directory": 20,
         "cms89/editorial-review": 20,
-        "cms89/events": 20
+        "cms89/events": 20,
+        "cms89/integrations": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

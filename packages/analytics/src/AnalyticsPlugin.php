@@ -4,29 +4,48 @@ declare(strict_types=1);
 
 namespace Cms89\Analytics;
 
+use Cms89\Cms\Ai\Contracts\AiUsageDefinition;
+use Cms89\Cms\Ai\Contracts\AiUsageProvider;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
-use Cms89\Cms\Plugins\Contracts\PluginProvider;
+use Cms89\Cms\Plugins\Contracts\PublicScript;
+use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 
 #[AutoconfigureTag('cms89.plugin')]
-final readonly class AnalyticsPlugin implements PluginProvider
+#[AutoconfigureTag('app.plugin_ai_usage')]
+final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsageProvider
 {
     public function definition(): PluginDefinition
     {
         return new PluginDefinition(
             id: 'analytics', name: 'Analytics', package: 'cms89/analytics',
-            description: 'Count daily page and post views without visitor profiles or tracking cookies.',
+            description: 'Private page and post reports with optional audience, engagement and AI insights.',
             apiVersion: 4, settingsRoute: 'admin_analytics',
         );
     }
 
-    /**
-     * @param array<string, mixed> $settings
-     *
-     * @return array{}
+    public function aiUsage(): AiUsageDefinition
+    {
+        return new AiUsageDefinition('analytics', 'On request, suggest editorial actions from published titles and aggregate statistics.', 'admin_analytics');
+    }
+
+    /** @param array<string,mixed> $settings
+     * @return array{mode:string,campaigns:string,retention:int}
      */
     public function normalizeSettings(array $settings): array
     {
-        return [];
+        return [
+            'mode' => in_array($settings['mode'] ?? null, ['consent', 'enhanced'], true) ? $settings['mode'] : 'basic',
+            'campaigns' => implode(', ', array_unique(array_map('trim', explode(',', strtolower($settings['campaigns'] ?? ''))))),
+            'retention' => in_array($settings['retention'] ?? null, [90, 365, 730], true) ? $settings['retention'] : 0,
+        ];
+    }
+
+    public function scripts(array $settings): iterable
+    {
+        if ('basic' !== $settings['mode']) {
+            yield new PublicScript('CMS89 '.('enhanced' === $settings['mode'] ? 'audience and engagement' : 'page views'),
+                'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: ['mode' => $settings['mode'], 'campaigns' => $settings['campaigns']]);
+        }
     }
 }

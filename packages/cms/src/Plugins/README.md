@@ -431,3 +431,27 @@ To appear in the list on the AI settings page, implement
 `Cms89\Cms\Ai\Contracts\AiUsageProvider` and tag the service `app.plugin_ai_usage`.
 `AiUsageDefinition` names the plugin, says what it uses AI for, and can link to the
 plugin's settings route.
+
+## Public scripts and consent (API 4.2)
+
+A registered plugin provider can implement PublicScriptProvider and yield
+PublicScript objects from its normalized settings. Provide a locally installed
+bundle JavaScript asset and string options, or trusted JavaScript source.
+Read asset options as JSON from document.currentScript.dataset.options.
+Positions are head, body start (body), or footer. A path restricts the script
+to the exact request path relative to the application, excluding the query.
+
+Core loads scripts for anonymous public pages, posts and blog archives.
+Staff, member, login and preview pages do not load these scripts. Essential
+scripts run immediately. Analytics, functional and marketing categories
+wait for a visitor choice. CMS89 scopes saved category permissions to the
+application base path and a digest of optional script definitions. Editing those
+definitions prompts again. A delayed optional asset should check
+`window.cms89Privacy?.allows(document.currentScript.dataset.category)` before
+starting and listen for `cms89:withdraw` on the document to stop collection.
+Visitors can use Privacy choices to change permissions. New grants apply
+across open tabs without reloading. When a tab detects a conflicting save
+from another tab, it keeps only the permissions both choices allow.
+Revoking a permission reloads only pages that started scripts in that
+category. This does not erase provider data or previously set cookies.
+Purge any external HTML cache when changing scripts or permissions.

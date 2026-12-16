@@ -15,6 +15,8 @@ final readonly class PostReference
         public ?string $publishedTitle,
         /** The public address, set only while the post is published. */
         public ?string $slug,
+        public ?\DateTimeImmutable $publishedAt = null,
+        public ?\DateTimeImmutable $modifiedAt = null,
     ) {
     }
 

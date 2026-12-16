@@ -455,3 +455,7 @@ from another tab, it keeps only the permissions both choices allow.
 Revoking a permission reloads only pages that started scripts in that
 category. This does not erase provider data or previously set cookies.
 Purge any external HTML cache when changing scripts or permissions.
+
+API 4.3 adds a scoped, expiring browser ID for the Analytics plugin's Advanced
+mode. This mode requires both the updated core browser assets and the matching
+consent prompt. Other modes and unrelated scripts do not create an ID.

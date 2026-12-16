@@ -12,6 +12,8 @@ use Symfony\Contracts\Cache\ItemInterface;
 
 final readonly class Insights
 {
+    private const int MIN_BROWSERS = 5;
+
     public function __construct(
         private AiSettings $ai,
         private PluginManager $plugins,
@@ -54,6 +56,33 @@ final readonly class Insights
             $facts[] = ['type' => 'depth', 'label' => 'Scroll depth', 'value' => ($depth['100%'] ?? 0).' of '.array_sum($depth).' samples reached the end', 'target' => 'engagement'];
         }
 
+        $visits = $report['visits']['current'] ?? [];
+        if (($visits['visitors'] ?? 0) >= self::MIN_BROWSERS) {
+            // Each session statistic needs its own minimum audience, even when
+            // one browser accounts for many sessions or repeated transitions.
+            $returning = $visits['returning'] >= self::MIN_BROWSERS && $visits['new'] >= self::MIN_BROWSERS
+                ? $visits['returning'].' returning, ' : '';
+            $facts[] = ['type' => 'visitors', 'label' => 'Consenting browsers', 'value' => sprintf(
+                '%d distinct browsers, %s%d sessions across %d tracked views from %s',
+                $visits['visitors'], $returning, $visits['sessions'], $visits['views'], max($report['since'], $report['visits']['first']),
+            ), 'target' => 'visitors'];
+            if (null !== $visits['bounce'] && $visits['completedBrowsers'] >= self::MIN_BROWSERS) {
+                $facts[] = ['type' => 'bounce', 'label' => 'Single-view sessions', 'value' => $visits['bounce'].'% of '.$visits['exits'].' completed sessions', 'target' => 'visitors'];
+            }
+            $paths = array_filter($report['visits']['paths']['next'], static fn (array $row): bool => null !== $row['title'] && $row['contributors'] >= self::MIN_BROWSERS);
+            foreach (array_slice($paths, 0, 3) as $row) {
+                $facts[] = ['type' => 'next', 'label' => ($row['from'] ?? 'Selected content').' → '.$row['title'], 'value' => $row['hits'].' transitions', 'target' => 'paths'];
+            }
+        }
+        if (array_sum($depth) >= 5 && isset($report['engagement']['current'])) {
+            $facts[] = ['type' => 'engagement', 'label' => 'Sampled active time', 'value' => $report['engagement']['current'].' seconds on average', 'target' => 'engagement'];
+        }
+        foreach (array_slice($report['metrics']['device'] ?? [], 0, 3, true) as $device => $hits) {
+            if ($hits >= 5) {
+                $facts[] = ['type' => 'device', 'label' => $device, 'value' => $hits.' views', 'target' => 'audience'];
+            }
+        }
+
         return $facts;
     }
 
@@ -70,6 +99,16 @@ final readonly class Insights
         }
         $data = ['scope' => $report['detail']['kind'] ?? 'site', 'from' => $report['since'], 'to' => $report['end'], 'partialHistory' => $report['partial'],
             'includesToday' => $report['todayKey'] === $report['end'], 'question' => $question, 'facts' => []];
+        // View totals can cover the whole period even when identification was paused.
+        if (in_array('visitors', array_column($facts, 'type'), true)) {
+            $visits = $report['visits'];
+            $data['visitorCoverage'] = [
+                'partial' => $visits['first'] > $report['since'] || isset($visits['gaps']['current']),
+                'comparisonIncomplete' => $visits['partial'],
+                'identifiedViews' => $visits['current']['views'],
+                'totalViews' => $report['current']['all'],
+            ];
+        }
         foreach ($facts as $i => $fact) {
             $data['facts'][] = ['index' => $i, 'type' => $fact['type'], 'label' => $fact['label'], 'value' => $fact['value']];
         }

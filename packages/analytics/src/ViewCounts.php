@@ -26,16 +26,25 @@ final readonly class ViewCounts
         private ClockInterface $clock,
         private ?PublicationCalendar $calendar = null,
         private ?PagePublicationDate $pageDates = null,
+        private ?VisitReports $visits = null,
     ) {
     }
 
     public function today(): \DateTimeImmutable
     {
-        return $this->clock->now()->setTimezone(new \DateTimeZone($this->site->get()->identity['timezone']))->setTime(12, 0);
+        return $this->now()->setTime(12, 0);
     }
 
-    /** @param array<string,array{string,int}> $metrics */
-    public function record(string $kind, string $id, array $metrics = [], ?string $engagementDay = null): ?string
+    private function now(): \DateTimeImmutable
+    {
+        return $this->clock->now()->setTimezone(new \DateTimeZone($this->site->get()->identity['timezone']));
+    }
+
+    /**
+     * @param array<string,array{string,int}> $metrics
+     * @param \Closure(string,int):void|null  $onView  record additional data in the same write transaction
+     */
+    public function record(string $kind, string $id, array $metrics = [], ?string $engagementDay = null, ?\Closure $onView = null): ?string
     {
         if ('post' === $kind) {
             if (!($this->posts->forIds([$id])[$id] ?? null)?->isPublished()) {
@@ -49,7 +58,7 @@ final readonly class ViewCounts
             return null;
         }
 
-        $now = $this->clock->now()->setTimezone($this->today()->getTimezone());
+        $now = $this->now();
         $today = $now->setTime(12, 0);
         $day = $today->format('Y-m-d');
         $engagement = null !== $engagementDay;
@@ -63,8 +72,8 @@ final readonly class ViewCounts
         } elseif ($metrics) {
             $metrics['hour'] = [$now->format('H').':00', 1];
         }
-        // Keep all increments for one request together. No visitor or session key is needed.
-        $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day): void {
+        // Keep all increments for one request together.
+        $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day, $now, $onView): void {
             $mysql = $this->db->getDatabasePlatform() instanceof AbstractMySQLPlatform;
             if (!$engagement) {
                 $this->db->executeStatement(
@@ -73,6 +82,9 @@ final readonly class ViewCounts
                         : 'ON CONFLICT (kind, content_id, day) DO UPDATE SET views = plugin_analytics_daily.views + 1'),
                     [$kind, $id, $day],
                 );
+            }
+            if (!$engagement && null !== $onView) {
+                $onView($day, $now->getTimestamp());
             }
             $rows = $params = [];
             foreach ($metrics as $metric => [$bucket,$hits]) {
@@ -96,14 +108,16 @@ final readonly class ViewCounts
 
     public function prune(int $retention): int
     {
+        $visitorCutoff = $this->today()->modify('-89 days')->format('Y-m-d');
         if ($retention < 1) {
-            return 0;
+            return (int) $this->db->executeStatement('DELETE FROM plugin_analytics_visits WHERE day < ?', [$visitorCutoff]);
         }
         $cutoff = $this->today()->modify('-'.($retention - 1).' days')->format('Y-m-d');
 
-        return $this->db->transactional(function () use ($cutoff): int {
+        return $this->db->transactional(function () use ($cutoff, $visitorCutoff): int {
             return (int) $this->db->executeStatement('DELETE FROM plugin_analytics_daily WHERE day < ?', [$cutoff])
-                + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_metrics WHERE day < ?', [$cutoff]);
+                + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_metrics WHERE day < ?', [$cutoff])
+                + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_visits WHERE day < ?', [max($cutoff, $visitorCutoff)]);
         });
     }
 
@@ -198,16 +212,31 @@ final readonly class ViewCounts
                 $current['all'] += $hits;
             }
         }
+        $first = $this->db->fetchOne('SELECT MIN(day) FROM plugin_analytics_daily');
+        $movement = [];
+        if (null === $id && null !== $first && $first <= $before) {
+            // Rank across the whole library, including stories that fell out of the top twenty.
+            foreach (['gains' => 'DESC', 'losses' => 'ASC'] as $name => $order) {
+                $direction = 'gains' === $name ? '>' : '<';
+                $movement[$name] = $this->db->fetchAllAssociative(
+                    "SELECT kind, content_id, delta FROM (
+                        SELECT kind, content_id, SUM(CASE WHEN day >= ? THEN views ELSE -views END) AS delta
+                        FROM plugin_analytics_daily WHERE day BETWEEN ? AND ? GROUP BY kind, content_id
+                    ) AS changes WHERE delta $direction 0 ORDER BY delta $order, kind, content_id LIMIT 5",
+                    [$since, $before, $end],
+                );
+            }
+        }
         $ids = ['post' => [], 'page' => []];
         if (null !== $id) {
             $ids[$kind][] = $id;
         } else {
-            foreach ($top as $row) {
+            foreach (array_merge($top, ...array_values($movement)) as $row) {
                 $ids[$row['kind']][] = $row['content_id'];
             }
         }
-        $posts = $this->posts->forIds($ids['post']);
-        $pages = $this->pages->publishedTitles($ids['page']);
+        $posts = $this->posts->forIds(array_values(array_unique($ids['post'])));
+        $pages = $this->pages->publishedTitles(array_values(array_unique($ids['page'])));
         $titles = ['page' => $pages, 'post' => []];
         foreach ($posts as $post) {
             if ($post->isPublished()) {
@@ -218,7 +247,11 @@ final readonly class ViewCounts
             $top[$i]['title'] = $titles[$item['kind']][$item['content_id']] ?? 'Unavailable '.$item['kind'];
             $top[$i]['published'] = isset($titles[$item['kind']][$item['content_id']]);
         }
-        $first = $this->db->fetchOne('SELECT MIN(day) FROM plugin_analytics_daily');
+        foreach ($movement as $name => $items) {
+            foreach ($items as $i => $item) {
+                $movement[$name][$i]['title'] = $titles[$item['kind']][$item['content_id']] ?? null;
+            }
+        }
         $detail = null;
         if (null !== $id && null !== $kind) {
             $history = $this->db->fetchAssociative('SELECT MIN(day) AS earliest, SUM(views) AS total FROM plugin_analytics_daily WHERE kind = ? AND content_id = ?', [$kind, $id]);
@@ -244,6 +277,18 @@ final readonly class ViewCounts
         ) as $row) {
             $metrics[$row['metric']][$row['bucket']] = (int) $row['hits'];
         }
+        $engagement = [];
+        foreach ($this->db->fetchAllAssociative(
+            "SELECT CASE WHEN day >= ? THEN 'current' ELSE 'previous' END AS period,
+                SUM(CASE WHEN metric = 'depth' THEN hits ELSE 0 END) AS samples,
+                SUM(CASE WHEN metric = 'seconds' THEN hits ELSE 0 END) AS seconds
+             FROM plugin_analytics_metrics WHERE day BETWEEN ? AND ? $filter AND metric IN ('depth', 'seconds') GROUP BY period",
+            [$since, $before, $end, ...$scope],
+        ) as $row) {
+            if ($row['samples']) {
+                $engagement[$row['period']] = (int) round($row['seconds'] / $row['samples']);
+            }
+        }
         $observed = 0;
         $weekdays = [];
         foreach ($daily as $date => $hits) {
@@ -259,7 +304,9 @@ final readonly class ViewCounts
         $partial = null === $first || $first > $before;
         $todayKey = $today->format('Y-m-d');
 
-        return compact('observed', 'days', 'since', 'end', 'daily', 'current', 'previous', 'prior', 'top', 'detail', 'metrics', 'weekdays', 'first', 'partial', 'todayKey');
+        $visits = $this->visits?->report($before, $since, $end, $today, $scope, $prior + $daily) ?? [];
+
+        return compact('movement', 'engagement', 'visits', 'observed', 'days', 'since', 'end', 'daily', 'current', 'previous', 'prior', 'top', 'detail', 'metrics', 'weekdays', 'first', 'partial', 'todayKey');
     }
 
     /** @return array<string,mixed> */

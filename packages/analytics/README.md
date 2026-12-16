@@ -1,16 +1,19 @@
 # CMS89 Analytics
 
-Use CMS89 plugin API 4.2 or later in the 4.x series. Install the bundle with Flex,
+Use CMS89 plugin API 4.3 or later in the 4.x series. Install the bundle with Flex,
 run Doctrine migrations and install Symfony bundle assets. Enable Analytics in
 **Extensions → Plugins**. Purge any external HTML cache after configuration changes.
 
 ## Reports
 
-Administrators can open **Analytics** or select **Views** in the page or post library.
+Administrators can open **Audience → Analytics**, use the seven-day summary
+on **Overview**, or select **Views** in the page or post library.
 Compare today, yesterday, the last 7, 30 or 90 days, or any interval up to 366 days
 with the preceding interval of equal length. The chart and daily table use the
 site publishing time zone. The ranking lists up to 20 items by views. Sort that
-selection by gains or declines when comparison history is available.
+selection by gains or declines when comparison history is available. The growth
+and decline panels also look beyond the top 20, including content that received
+no views in the selected period.
 
 The first recorded view approximates the start of coverage. History can have
 gaps if counting was paused. Detail averages begin at publication or the start
@@ -33,32 +36,80 @@ day of tracking. It cannot establish causation.
   This is the original default. Basic counting can also wait for analytics consent.
 - Audience and engagement requires analytics consent in the shared privacy dialog.
   It adds daily counts by source category, explicitly allowed public utm_campaign
-  names (case-insensitive), device, operating system, browser, local hour and country
+  names (case-insensitive), device, operating system, browser, preferred language, local hour and country
   when provided by the web server in GEOIP_COUNTRY_CODE. No IP lookup or external service is needed.
-  Only recognized sources get individual labels. Unknown referrals are grouped.
+  Only recognized sources get individual labels. To track a referring website,
+  list its public domain in collection settings. Matching subdomains are grouped
+  under the first matching name. Unlisted sites stay in broad source categories.
 - Engagement samples cover the visible interval until the first hide or page exit.
   The view response supplies the site date for the sample. Samples are accepted
   on that day and the following day, including visits that cross midnight.
   Time stops after 30 seconds idle and is capped at an hour. Scroll depth estimates
   how much content appeared on screen. Internal and external clicks are totals,
   capped at 50 each per sample. Samples can be lost when a browser closes.
+  For posts that supply a reading estimate, compare it with the average active
+  time of those same samples. Neither measure proves that someone read a post.
 
 Public previews and signed-in staff are excluded. Consent-managed scripts run
 only for anonymous visitors. Blockers, automated requests, disabled JavaScript
 and missing consent affect counts. These are views, including repeat visits.
-The plugin stores no visitor IDs, IP addresses, raw referrers, user agents or
-click URLs. Web server logging and external integrations operate independently.
+Basic and audience modes store no visitor identifiers. No mode stores raw
+referrer URLs, IP addresses, user agents or click URLs. Infrastructure logs
+and external integrations operate independently.
 
-Aggregates are outside CMS content backups. Retention defaults to unlimited.
-After choosing a retention window, schedule bin/console cms89:analytics:prune
-daily to delete older aggregates. This applies even when counting is off.
+## Advanced collection
+
+Advanced adds session and visitor reports to audience and engagement. Changing
+the mode changes the consent prompt. Only after granting analytics permission
+does a browser save a random first-party identifier in its local consent record.
+Withdrawal replaces the record without the ID. The grant expires after 90 days
+and CMS89 discards the expired record on its next access. Removing site data or
+using a different browser creates a new visitor. Without persistent storage or
+secure randomness, only the consented aggregate metrics can be counted.
+
+The server stores a keyed hash of the ID. It groups repeated transitions
+between items in each session and keeps the last view time. A session ends
+after 30 minutes without a new view or at midnight in the site time zone.
+Multiple tabs can affect the order of the paths. With multiple web workers,
+configure the same application secret and a shared Symfony lock store. If a
+session lock cannot be acquired, the view and engagement still count toward
+aggregate statistics without being attributed to a browser.
+
+- **Unique visitors** counts distinct browsers across the selected dates. Daily
+  counts cannot be added together. The report shows how many views contributed.
+  If only some views have a browser ID, the report shows the measured counts
+  and skips comparisons. A dash means no visitor data was available. After the
+  first identified visit, past days with no recorded views count as quiet days.
+  Browsers with any repeat session during the period count as returning. Other
+  observed browsers count as new. Visitor figures cover the last 90 days at most.
+- **Recent visitors** counts browsers with a view in the last five minutes.
+  Reports ending today refresh this count every minute while visible.
+- **Pages per session** includes reloads. **Bounce rate** is the share of
+  completed sessions with just one recorded view. Entries include sessions
+  still in progress. Exit counts include only completed sessions.
+- **Reading paths** show consecutive views of different items. Open a detail
+  report to see destinations after the selected item. Titles are resolved from
+  currently published content. Removed content stays anonymous.
+
+Aggregates and visitor data are outside CMS content backups. Schedule
+`bin/console cms89:analytics:prune` daily, including after switching modes or
+disabling the plugin. This command deletes session records older than the last
+90 site days, even if aggregate retention is unlimited. Old records remain on
+disk until the command runs. Aggregate retention defaults to unlimited.
 
 ## AI insights
 
 Configure the shared provider under **Extensions → AI settings**. With at least
 five views in the report, an administrator can opt in per request and optionally
 ask a question. The provider receives report dates, aggregate figures, relevant
-published titles and the question. Keep private details out of questions.
+published titles and the question. When visitor figures are included, the
+provider also receives the number of views with a browser ID and whether
+visitor coverage is incomplete for the report or its comparison period.
+Each reading path needs at least five
+distinct browsers. Bounce rates require completed sessions from at least five
+browsers. Returning counts require five browsers in each of the new and
+returning groups. Browser hashes, session IDs and individual browsing histories
+never go to the provider. Keep private details out of questions.
 CMS89 links suggested experiments to its own evidence. Treat proposals as ideas
 to review. Successful responses are cached for an hour for matching evidence,
 question and settings. There are no scheduled provider calls.

@@ -12,6 +12,9 @@ use Cms89\Analytics\Domain\InsightResult;
 use Cms89\Analytics\InsightProvider;
 use Cms89\Analytics\Insights;
 use Cms89\Analytics\ViewCounts;
+use Cms89\Analytics\VisitRecorder;
+use Cms89\Analytics\VisitReports;
+use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostReferences;
 use Cms89\Cms\Content\Contracts\PublishedPageTitles;
@@ -19,6 +22,7 @@ use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
+use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -27,9 +31,11 @@ use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 
 #[Group('database')]
 final class AnalyticsInsightsTest extends WebTestCase
@@ -58,6 +64,92 @@ final class AnalyticsInsightsTest extends WebTestCase
     {
         $this->client->request('GET', '/login');
         $this->client->submitForm('Sign in', ['_username' => 'owner@example.test', '_password' => 'test-password-123']);
+    }
+
+    public function testUnchangedCollectionPreservesTheExistingConsentRevision(): void
+    {
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $revision = function (string $mode, string $referrers = '') use ($plugins): string {
+            $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => $mode, 'referrers' => $referrers]);
+
+            return $this->client->request('GET', '/about')->filter('[data-privacy]')->attr('data-privacy');
+        };
+        foreach (['consent' => 'CMS89 page views', 'enhanced' => 'CMS89 audience and engagement'] as $mode => $name) {
+            $old = new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js',
+                options: ['mode' => $mode, 'campaigns' => '']);
+            $expected = hash('sha256', json_encode([$old], JSON_THROW_ON_ERROR));
+            self::assertSame($expected, $revision($mode));
+            if ('consent' === $mode) {
+                self::assertSame($expected, $revision($mode, 'news.example'));
+            } else {
+                self::assertNotSame($expected, $revision($mode, 'news.example'));
+            }
+            self::assertNotSame($expected, $revision('advanced'));
+        }
+    }
+
+    public function testLockStoreFailureStillCountsTheViewAndAcceptsEngagement(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $store = $this->createStub(PersistingStoreInterface::class);
+        $store->method('save')->willThrowException(new \RuntimeException('Lock store offline.'));
+        $recorder = new VisitRecorder($counts, $db, new LockFactory($store), 'test');
+        $id = $this->page->getId();
+        $day = $recorder->record('page', $id, ['source' => ['Reddit', 1]], bin2hex(random_bytes(16)));
+        self::assertSame($counts->today()->format('Y-m-d'), $day);
+        $counts->record('page', $id, ['depth' => ['50%', 1]], $day);
+        $report = $counts->report(1);
+        self::assertSame(1, $report['current']['all']);
+        self::assertSame(1, $report['metrics']['source']['Reddit']);
+        self::assertSame(1, $report['metrics']['depth']['50%']);
+        self::assertSame([], $report['visits']);
+    }
+
+    public function testLockStoreFailureDuringRefreshOrReleaseDoesNotLoseOrDuplicateViews(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        foreach (['putOffExpiration', 'delete'] as $method) {
+            $store = $this->createStub(PersistingStoreInterface::class);
+            $store->method($method)->willThrowException(new \RuntimeException('Lock store offline.'));
+            $store->method('exists')->willThrowException(new \RuntimeException('Lock store still offline.'));
+            $recorder = new VisitRecorder($counts, $db, new LockFactory($store), 'test');
+            $day = $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
+            self::assertSame($counts->today()->format('Y-m-d'), $day);
+        }
+        $report = $counts->report(1);
+        self::assertSame(2, $report['current']['all']);
+        self::assertSame(1, $report['visits']['current']['views']);
+    }
+
+    public function testSlowWritesDoNotMoveTheSessionTimestampPastTimeoutOrMidnight(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $time = new MockClock('2026-10-12 23:30:00 UTC');
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(static function () use ($time) {
+            $instant = $time->now();
+            if ('23:59:59' === $instant->format('H:i:s')) {
+                $time->sleep(2);
+            }
+
+            return $instant;
+        });
+        $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $container->get(PostReferences::class),
+            $container->get(PublishedPageTitles::class), $clock);
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
+        $browser = bin2hex(random_bytes(16));
+        $recorder->record('page', $this->page->getId(), [], $browser);
+        $time->sleep(VisitRecorder::TIMEOUT - 1);
+        $expected = $time->now()->getTimestamp();
+        $recorder->record('page', $this->page->getId(), [], $browser);
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(DISTINCT session_id) FROM plugin_analytics_visits'));
+        self::assertSame($expected, (int) $db->fetchOne('SELECT MAX(last_seen) FROM plugin_analytics_visits'));
     }
 
     public function testEnhancedCountsRequireNewScriptAndKeepOnlyAllowedBuckets(): void
@@ -111,6 +203,413 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
         $this->client->request('GET', $url.'?from=2026-02-31&to='.$today);
         self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testAdvancedViewsNeedConsentAndOnlyAdminsCanSeeBrowserTotals(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $endpoint = '/_analytics/page/'.$this->page->getId();
+        $visitor = bin2hex(random_bytes(16));
+        $headers = ['HTTP_X_CMS89_VIEW' => '1', 'HTTP_X_CMS89_SOURCE' => 'Google', 'HTTP_X_CMS89_VISITOR' => $visitor,
+            'HTTP_X_CMS89_ADVANCED' => '1', 'HTTP_X_CMS89_REFERRAL' => 'news.example', 'HTTP_ACCEPT_LANGUAGE' => 'fr-FR, en;q=0.8'];
+        foreach (['basic', 'enhanced'] as $mode) {
+            $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => $mode]);
+            $this->client->request('POST', $endpoint, server: $headers);
+            self::assertResponseStatusCodeSame(204);
+            self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_visits'));
+        }
+        $this->login();
+        $this->client->request('GET', '/admin/plugins/analytics/settings');
+        $this->client->submitForm('Save analytics settings', ['form[mode]' => 'advanced', 'form[referrers]' => 'https://news.example/private']);
+        self::assertResponseStatusCodeSame(422);
+        $this->client->submitForm('Save analytics settings', ['form[mode]' => 'advanced', 'form[referrers]' => 'News.example, blog.test']);
+        self::assertResponseRedirects();
+        $this->client->request('POST', $endpoint, server: $headers);
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_visits'));
+        $this->client->restart();
+        $this->client->request('GET', '/admin/plugins/analytics/recent');
+        self::assertResponseRedirects();
+        $this->client->request('GET', '/about');
+        self::assertSelectorExists('script[data-visitors="true"]');
+        self::assertSelectorTextContains('[data-privacy]', 'random browser ID');
+        self::assertSelectorNotExists('script[data-view]');
+        $before = $container->get(ViewCounts::class)->report(7)['current']['all'];
+        foreach ([['HTTP_X_CMS89_ADVANCED' => '0'], ['HTTP_SEC_FETCH_SITE' => 'cross-site'], ['HTTP_USER_AGENT' => 'crawler']] as $invalid) {
+            $this->client->request('POST', $endpoint, server: $invalid + $headers);
+        }
+        self::assertSame($before, $container->get(ViewCounts::class)->report(7)['current']['all']);
+        $this->client->request('POST', $endpoint, server: ['HTTP_X_CMS89_VISITOR' => 'bad', 'HTTP_X_CMS89_REFERRAL' => 'private.example'] + $headers);
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_visits'));
+        $this->client->request('POST', $endpoint, server: $headers);
+        $day = $this->client->getResponse()->headers->get('X-CMS89-Day');
+        $this->client->request('POST', $endpoint, server: ['HTTP_X_CMS89_ENGAGEMENT' => '4,64,1,1', 'HTTP_X_CMS89_DAY' => $day, 'HTTP_X_CMS89_MINUTES' => '3'] + $headers);
+        self::assertResponseStatusCodeSame(204);
+        $hash = $db->fetchOne('SELECT browser_id FROM plugin_analytics_visits');
+        self::assertNotSame($visitor, $hash);
+        self::assertSame(64, strlen($hash));
+        $report = $container->get(ViewCounts::class)->report(7);
+        self::assertSame($before + 2, $report['current']['all']);
+        self::assertSame(1, $report['visits']['current']['views']);
+        self::assertSame(['news.example' => 1], $report['metrics']['referral']);
+        self::assertGreaterThanOrEqual(1, $report['metrics']['language']['fr']);
+        self::assertSame(64, $report['engagement']['current']);
+        self::assertStringNotContainsString($hash, json_encode($report, JSON_THROW_ON_ERROR));
+        $this->login();
+        $this->client->request('GET', '/admin');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.desk-analytics', 'Unique visitors');
+        self::assertSelectorCount(1, '#analytics-navigation a');
+        $this->client->request('GET', '/admin/plugins/analytics');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#visitors', 'Unique visitors');
+        self::assertSelectorTextContains('#paths', 'Visible topic');
+        self::assertSelectorTextContains('#engagement', '3 min');
+        self::assertSelectorTextSame('[data-recent]', '1');
+        self::assertSelectorTextContains('.analytics-live', 'identified visitors in the last 5 minutes');
+        self::assertSelectorExists('[data-series]');
+        self::assertSelectorExists('#analytics-navigation [aria-current="page"]');
+        foreach (['', '/page/'.$this->page->getId()] as $suffix) {
+            $this->client->request('GET', '/admin/plugins/analytics'.$suffix.'/recent');
+            self::assertResponseIsSuccessful();
+            self::assertTrue($this->client->getResponse()->headers->hasCacheControlDirective('no-store'));
+            self::assertSame('{"visitors":1}', $this->client->getResponse()->getContent());
+        }
+        $plugins->disable('analytics', $plugins->get('analytics')->version);
+        $this->client->request('GET', '/admin/plugins/analytics/recent');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/admin');
+        self::assertSelectorNotExists('#analytics-navigation');
+        self::assertSelectorNotExists('.desk-analytics');
+    }
+
+    public function testSessionsAggregateRepeatedPathsAndExpireAtInactivityOrMidnight(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $clock = new MockClock('2026-10-12 22:00:00 UTC');
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $pages = $container->get(PublishedPageTitles::class);
+        $posts = $container->get(PostReferences::class);
+        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+        $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
+        $other = new Page('Next story', 'next', 'Text.');
+        $other->publish();
+        $container->get(PageRepository::class)->save($other);
+        $a = $this->page->getId();
+        $b = $other->getId();
+        $first = bin2hex(random_bytes(16));
+        $second = bin2hex(random_bytes(16));
+        $visit = static fn (string $id, string $browser) => $recorder->record('page', $id, ['source' => ['Direct or unknown', 1]], $browser);
+        foreach ([$a, $b, $a, $b] as $id) {
+            $visit($id, $first);
+        }
+        $visit($a, $second);
+        $report = $counts->report(7);
+        $visits = $report['visits'];
+        self::assertSame(2, $visits['recent']);
+        self::assertSame(2, $visits['current']['visitors']);
+        self::assertSame(2, $visits['current']['sessions']);
+        self::assertSame(2.5, $visits['current']['pages']);
+        self::assertNull($visits['current']['bounce']);
+        self::assertSame(2, (int) $visits['paths']['entries'][0]['hits']);
+        self::assertSame([], $visits['paths']['exits']);
+        self::assertSame('Next story', $visits['paths']['next'][0]['title']);
+        self::assertSame(2, (int) $visits['paths']['next'][0]['hits']);
+        $clock->sleep(300);
+        self::assertSame(0, $reports->recent());
+        $clock->sleep(1500);
+        self::assertSame(50.0, $counts->report(7)['visits']['current']['bounce']);
+        $visit($b, $second);
+        $clock->sleep(89 * 60);
+        $visit($a, $first);
+        $clock->sleep(61);
+        $visit($a, $first);
+        $visits = $counts->report(2)['visits'];
+        self::assertSame(2, $visits['current']['visitors']);
+        self::assertSame(2, $visits['current']['returning']);
+        self::assertSame(5, $visits['current']['sessions']);
+        self::assertSame(4, $visits['current']['exits']);
+        self::assertSame(75.0, $visits['current']['bounce']);
+        self::assertSame(1, $visits['daily']['2026-10-13']['visitors']);
+        self::assertSame(2, $visits['daily']['2026-10-12']['visitors']);
+        self::assertSame(4, $counts->report(1)['visits']['previous']['sessions']);
+        $detail = $counts->report(2, null, 'page', $b)['visits'];
+        self::assertSame(0, $detail['recent']);
+        self::assertSame(2, $detail['current']['sessions']);
+        self::assertSame('Visible topic', $detail['paths']['next'][0]['title']);
+        $clock->sleep(86400);
+        $quiet = $counts->report(1)['visits'];
+        self::assertSame(0, $quiet['current']['visitors']);
+        self::assertNull($quiet['current']['pages']);
+        self::assertSame(1, $quiet['previous']['visitors']);
+        $clock->sleep(88 * 86400);
+        self::assertGreaterThan(0, $counts->prune(0));
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_visits'));
+        self::assertSame(8, (int) $db->fetchOne('SELECT SUM(views) FROM plugin_analytics_daily'));
+    }
+
+    public function testConcurrentViewsDuringPublicationChecksCountBothAndKeepIdentifiersOutOfAi(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $other = DriverManager::getConnection($db->getParams());
+        $site = $container->get(SiteConfiguration::class);
+        $posts = $container->get(PostReferences::class);
+        $pages = $container->get(PublishedPageTitles::class);
+        $clock = new MockClock('2026-10-12 12:00 UTC');
+        $id = $this->page->getId();
+        $locks = $container->get(LockFactory::class);
+        $writer = new ViewCounts($other, $site, $posts, $pages, $clock);
+        $titles = $this->createStub(PublishedPageTitles::class);
+        $titles->method('publishedTitles')->willReturnCallback(static function (array $ids) use ($writer, $pages, $id): array {
+            $result = $pages->publishedTitles($ids);
+            $writer->record('page', $id);
+
+            return $result;
+        });
+        $reader = new ViewCounts($db, $site, $posts, $titles, $clock);
+        $recorder = new VisitRecorder($reader, $db, $locks, 'test');
+        $sqlite = $db->getDatabasePlatform() instanceof SQLitePlatform;
+        if ($sqlite) {
+            $db->executeStatement('PRAGMA journal_mode = WAL');
+        }
+        try {
+            for ($i = 0; $i < 5; ++$i) {
+                $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
+            }
+            $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+            $counts = new ViewCounts($db, $site, $posts, $pages, $clock, visits: $reports);
+            $report = $counts->report(7);
+            self::assertSame(10, $report['current']['all']);
+            self::assertSame(5, $report['visits']['current']['visitors']);
+            self::assertSame(5, $report['visits']['current']['new']);
+            $facts = $container->get(Insights::class)->facts($report);
+            self::assertStringContainsString('5 distinct browsers', array_column($facts, 'value', 'type')['visitors']);
+            foreach ($db->fetchAllAssociative('SELECT browser_id, session_id FROM plugin_analytics_visits') as $row) {
+                foreach ($row as $identifier) {
+                    self::assertStringNotContainsString($identifier, json_encode($facts, JSON_THROW_ON_ERROR));
+                }
+            }
+        } finally {
+            $other->close();
+            if ($sqlite) {
+                $db->executeStatement('PRAGMA journal_mode = MEMORY');
+            }
+        }
+    }
+
+    public function testDeclinesIncludeContentOutsideTheTopTwenty(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $today = $counts->today();
+        $db->insert('plugin_analytics_daily', ['day' => $today->modify('-1 day')->format('Y-m-d'), 'content_id' => $this->page->getId(), 'kind' => 'page', 'views' => 80]);
+        for ($i = 0; $i < 21; ++$i) {
+            $db->insert('plugin_analytics_daily', ['day' => $today->format('Y-m-d'), 'content_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'views' => $i + 1]);
+        }
+        $report = $counts->report(1);
+        self::assertCount(20, $report['top']);
+        self::assertSame(-80, (int) $report['movement']['losses'][0]['delta']);
+        self::assertSame('Visible topic', $report['movement']['losses'][0]['title']);
+        self::assertSame(21, (int) $report['movement']['gains'][0]['delta']);
+    }
+
+    public function testAiRequiresFiveContributingBrowsersForEachPathAndCompletedSessionSample(): void
+    {
+        $container = self::getContainer();
+        $this->configureAi();
+        $calls = [];
+        $provider = $this->createStub(InsightProvider::class);
+        $provider->method('suggest')->willReturnCallback(static function ($provider, $model, $key, $payload) use (&$calls) {
+            $calls[] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['facts'];
+
+            return new InsightResult([new Insight(0, 'Try another story.')]);
+        });
+        $container->set(InsightProvider::class, $provider);
+        $plugins = $container->get(PluginManager::class);
+        $version = $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced'])->version;
+        $clock = new MockClock('2026-10-12 08:00:00 UTC');
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $pages = $container->get(PublishedPageTitles::class);
+        $posts = $container->get(PostReferences::class);
+        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+        $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
+        $other = new Page('Next story', 'next', 'Text.');
+        $other->publish();
+        $container->get(PageRepository::class)->save($other);
+        $a = $this->page->getId();
+        $b = $other->getId();
+        $first = bin2hex(random_bytes(16));
+        for ($i = 0; $i < 5; ++$i) {
+            $recorder->record('page', $a, [], $first);
+            $clock->sleep(VisitRecorder::TIMEOUT);
+        }
+        for ($i = 0; $i < 5; ++$i) {
+            $recorder->record('page', $a, [], $first);
+            $recorder->record('page', $b, [], $first);
+        }
+        $others = [];
+        for ($i = 0; $i < 4; ++$i) {
+            $others[] = $browser = bin2hex(random_bytes(16));
+            $recorder->record('page', $a, [], $browser);
+        }
+        $insights = $container->get(Insights::class);
+        $configuration = $container->get(AiSettings::class)->configuration();
+        $question = 'Explore paths '.bin2hex(random_bytes(6));
+        $report = $counts->report(1);
+        self::assertSame(5, $report['visits']['current']['exits']);
+        self::assertSame(5, (int) $report['visits']['paths']['next'][0]['hits']);
+        $insights->generate($report, $configuration, $version, $question);
+        $types = array_column($calls[0], 'type');
+        self::assertContains('visitors', $types);
+        self::assertStringNotContainsString('returning', array_column($calls[0], 'value', 'type')['visitors']);
+        self::assertNotContains('next', $types);
+        self::assertNotContains('bounce', $types);
+        self::assertNotContains('next', array_column($insights->facts($counts->report(1, null, 'page', $a)), 'type'));
+
+        foreach ($others as $browser) {
+            $recorder->record('page', $b, [], $browser);
+        }
+        $clock->sleep(VisitRecorder::TIMEOUT);
+        $insights->generate($counts->report(1), $configuration, $version, $question);
+        $paths = array_values(array_filter($calls[1], static fn ($fact) => 'next' === $fact['type']));
+        self::assertCount(1, $paths);
+        self::assertSame('Visible topic → Next story', $paths[0]['label']);
+        self::assertSame('9 transitions', $paths[0]['value']);
+        self::assertContains('bounce', array_column($calls[1], 'type'));
+        self::assertContains('next', array_column($insights->facts($counts->report(1, null, 'page', $a)), 'type'));
+    }
+
+    public function testAiSeparatesVisitorCoverageFromAggregateHistory(): void
+    {
+        $container = self::getContainer();
+        $this->configureAi();
+        $requests = [];
+        $provider = $this->createStub(InsightProvider::class);
+        $provider->method('suggest')->willReturnCallback(static function ($provider, $model, $key, $payload) use (&$requests) {
+            $requests[] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+
+            return new InsightResult([new Insight(0, 'Try another story.')]);
+        });
+        $container->set(InsightProvider::class, $provider);
+        $plugins = $container->get(PluginManager::class);
+        $version = $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced'])->version;
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        $yesterday = $counts->today()->modify('-1 day')->format('Y-m-d');
+        $db->insert('plugin_analytics_daily', ['day' => $yesterday, 'content_id' => $id, 'kind' => 'page', 'views' => 10]);
+        $recorder = $container->get(VisitRecorder::class);
+        $configuration = $container->get(AiSettings::class)->configuration();
+        $insights = $container->get(Insights::class);
+        $question = 'Compare readership '.bin2hex(random_bytes(6));
+        for ($i = 0; $i < 5; ++$i) {
+            $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
+        }
+        $insights->generate($counts->report(1), $configuration, $version, $question);
+        self::assertFalse($requests[0]['visitorCoverage']['partial']);
+        $counts->record('page', $id);
+        $insights->generate($counts->report(1), $configuration, $version, $question);
+        self::assertFalse($requests[1]['partialHistory']);
+        self::assertTrue($requests[1]['visitorCoverage']['partial']);
+        self::assertSame(5, $requests[1]['visitorCoverage']['identifiedViews']);
+        self::assertSame(6, $requests[1]['visitorCoverage']['totalViews']);
+        self::assertTrue($requests[1]['visitorCoverage']['comparisonIncomplete']);
+    }
+
+    public function testOverviewDistinguishesUnmeasuredAndQuietDaysAndLinksZeroTitles(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $this->login();
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '—');
+
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        $day = $counts->today()->modify('-8 days')->format('Y-m-d');
+        $db->insert('plugin_analytics_daily', ['day' => $day, 'content_id' => $id, 'kind' => 'page', 'views' => 1]);
+        $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $id,
+            'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $day, 'repeat_visit' => 0,
+            'last_seen' => $counts->today()->modify('-8 days')->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '0');
+        $zero = new Page('0', 'zero', 'Text.');
+        $zero->publish();
+        $container->get(PageRepository::class)->save($zero);
+        $counts->record('page', $id);
+        $container->get(VisitRecorder::class)->record('page', $zero->getId(), [], bin2hex(random_bytes(16)));
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '1');
+        self::assertSelectorTextContains('.desk-analytics', '1 of 2 views');
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertSelectorTextSame('#paths a[href*="'.$zero->getId().'"]', '0');
+    }
+
+    public function testMissingVisitorCoverageIsNotAZeroOrADecline(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $today = $counts->today();
+        $day = $today->format('Y-m-d');
+        $yesterday = $today->modify('-1 day')->format('Y-m-d');
+        $id = $this->page->getId();
+        $db->insert('plugin_analytics_daily', ['day' => $yesterday, 'content_id' => $id, 'kind' => 'page', 'views' => 5]);
+        $this->login();
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '—');
+        self::assertSelectorTextContains('.desk-analytics', 'Identified in last 5 min');
+
+        for ($i = 0; $i < 5; ++$i) {
+            $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $id,
+                'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $yesterday, 'repeat_visit' => 0,
+                'last_seen' => $today->modify('-1 day')->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+        }
+        $quiet = $counts->report(1)['visits'];
+        self::assertSame(0, $quiet['current']['visitors']);
+        self::assertFalse($quiet['partial']);
+        self::assertSame(['visitors' => 0, 'sessions' => 0], $quiet['daily'][$day]);
+        $db->update('plugin_analytics_daily', ['views' => 6], ['day' => $yesterday]);
+        $this->client->request('GET', '/admin/plugins/analytics/1');
+        self::assertSelectorTextContains('#visitors', 'incomplete');
+        self::assertSelectorNotExists('#visitors .loss');
+        $db->update('plugin_analytics_daily', ['views' => 5], ['day' => $yesterday]);
+
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'basic']);
+        self::assertNull($counts->report(1)['visits']['current'] ?? null);
+        $counts->record('page', $id);
+        foreach (['', '/page/'.$id] as $path) {
+            $crawler = $this->client->request('GET', '/admin/plugins/analytics'.$path.'/1');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('#visitors', 'unavailable');
+            self::assertSelectorNotExists('#visitors .loss');
+            self::assertSelectorTextSame('.analytics-totals dd', '1');
+            $daily = json_decode($crawler->filter('[data-days]')->attr('data-days'), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(5, $daily[$yesterday]['visitors']);
+            self::assertNull($daily[$day]['visitors'] ?? null);
+        }
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $visits = $counts->report(1)['visits'];
+        self::assertTrue($visits['partial']);
+        self::assertNull($visits['current'] ?? null);
+        $container->get(VisitRecorder::class)->record('page', $id, [], bin2hex(random_bytes(16)));
+        $mixed = $counts->report(1)['visits'];
+        self::assertSame(1, $mixed['current']['visitors']);
+        self::assertTrue($mixed['partial']);
+        $this->client->request('GET', '/admin/plugins/analytics/1');
+        self::assertSelectorTextContains('#visitors', '1 of 2 views');
+        self::assertSelectorNotExists('#visitors .loss');
     }
 
     public function testEngagementStaysWithTheOriginalViewAcrossMidnight(): void
@@ -192,7 +691,11 @@ final class AnalyticsInsightsTest extends WebTestCase
         $root = '/admin/plugins/analytics';
         $counts = self::getContainer()->get(ViewCounts::class);
         $counts->record('page', $this->page->getId());
+        $return = '/admin/plugins?q=analytics&status=enabled#plugin-analytics';
+        $this->client->request('GET', '/admin/plugins?q=analytics&status=enabled');
+        self::assertSelectorExists('#analytics-navigation a[href="'.$root.'?'.$query.'"]');
         $crawler = $this->client->request('GET', $root.'?'.$query);
+        self::assertSelectorExists('.breadcrumbs a[href="'.$return.'"]');
         $crawler = $this->client->click($crawler->selectLink('7 days')->link());
         self::assertStringEndsWith('/7?'.$query, $this->client->getRequest()->getUri());
         $crawler = $this->client->click($crawler->selectLink('Visible topic')->link());
@@ -202,7 +705,9 @@ final class AnalyticsInsightsTest extends WebTestCase
         $crawler = $this->client->click($crawler->selectLink('All content')->link());
         self::assertStringContainsString($query, $this->client->getRequest()->getUri());
         $this->client->click($crawler->selectLink('Collection settings')->link());
-        self::assertSelectorExists('a[href="'.$root.'?'.$query.'"]');
+        self::assertSelectorExists('.breadcrumbs a[href="'.$return.'"]');
+        self::assertSelectorExists('.breadcrumbs a[href="'.$root.'?'.$query.'"]');
+        self::assertSelectorExists('#analytics-navigation a[href="'.$root.'?'.$query.'"]');
         $this->client->submitForm('Save analytics settings');
         self::assertResponseRedirects($root.'?'.$query, 303);
     }

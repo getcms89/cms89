@@ -6,7 +6,7 @@
         <p>{{ 'Optional scripts only run with your permission. You can change your choice on this site at any time.'|trans({}, 'site_privacy', public_locale) }}</p>
         {% set labels = {functional:'Functional', analytics:'Analytics', marketing:'Marketing'} %}
         {% for category, names in scripts.choices %}
-            <label><input type="checkbox" value="{{ category }}"> <strong>{{ labels[category]|trans({}, 'site_privacy', public_locale) }}</strong> · {{ names|map(name => name in ['CMS89 audience and engagement', 'CMS89 page views'] ? name|trans({}, 'site_privacy', public_locale) : name)|join(', ') }}</label>
+            <label><input type="checkbox" value="{{ category }}"> <strong>{{ labels[category]|trans({}, 'site_privacy', public_locale) }}</strong> · {{ names|map(name => name in ['CMS89 audience, engagement and visits across pages using a random browser ID for 90 days', 'CMS89 audience and engagement', 'CMS89 page views'] ? name|trans({}, 'site_privacy', public_locale) : name)|join(', ') }}</label>
         {% endfor %}
         <div>
             <button type="button" data-reject>{{ 'Reject optional'|trans({}, 'site_privacy', public_locale) }}</button>

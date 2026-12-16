@@ -10,7 +10,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Lock\LockFactory;
 
-#[AsCommand(name: 'cms89:analytics:prune', description: 'Apply the Analytics retention window. Disabled by default.')]
+#[AsCommand(name: 'cms89:analytics:prune', description: 'Prune visitor records after 90 days and aggregates according to Analytics settings.')]
 final readonly class PruneAnalytics
 {
     public function __construct(private PluginManager $plugins, private ViewCounts $counts, private LockFactory $locks)
@@ -30,7 +30,7 @@ final readonly class PruneAnalytics
         } finally {
             $lock->release();
         }
-        $output->writeln("Removed $removed aggregate rows.");
+        $output->writeln("Removed $removed analytics rows.");
 
         return Command::SUCCESS;
     }

@@ -30,13 +30,14 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
     }
 
     /** @param array<string,mixed> $settings
-     * @return array{mode:string,campaigns:string,retention:int}
+     * @return array{mode:string,campaigns:string,referrers:string,retention:int}
      */
     public function normalizeSettings(array $settings): array
     {
         return [
-            'mode' => in_array($settings['mode'] ?? null, ['consent', 'enhanced'], true) ? $settings['mode'] : 'basic',
+            'mode' => in_array($settings['mode'] ?? null, ['consent', 'enhanced', 'advanced'], true) ? $settings['mode'] : 'basic',
             'campaigns' => implode(', ', array_unique(array_map('trim', explode(',', strtolower($settings['campaigns'] ?? ''))))),
+            'referrers' => implode(', ', array_unique(array_map('trim', explode(',', strtolower($settings['referrers'] ?? ''))))),
             'retention' => in_array($settings['retention'] ?? null, [90, 365, 730], true) ? $settings['retention'] : 0,
         ];
     }
@@ -44,8 +45,17 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
     public function scripts(array $settings): iterable
     {
         if ('basic' !== $settings['mode']) {
-            yield new PublicScript('CMS89 '.('enhanced' === $settings['mode'] ? 'audience and engagement' : 'page views'),
-                'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: ['mode' => $settings['mode'], 'campaigns' => $settings['campaigns']]);
+            $name = match ($settings['mode']) {
+                'advanced' => 'CMS89 audience, engagement and visits across pages using a random browser ID for 90 days',
+                'enhanced' => 'CMS89 audience and engagement',
+                default => 'CMS89 page views',
+            };
+            // Options are part of the shared consent revision. Keep unchanged manifests stable on upgrade.
+            $options = ['mode' => $settings['mode'], 'campaigns' => $settings['campaigns']];
+            if ('consent' !== $settings['mode'] && '' !== $settings['referrers']) {
+                $options['referrers'] = $settings['referrers'];
+            }
+            yield new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: $options);
         }
     }
 }

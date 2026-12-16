@@ -12,7 +12,7 @@ final class Audience
     private const array SOURCES = ['Direct or unknown', 'Internal', 'Other referral', 'Google', 'Bing', 'DuckDuckGo', 'LinkedIn', 'Reddit', 'Bluesky', 'X', 'Facebook', 'ChatGPT', 'Claude', 'Perplexity'];
 
     /** @return array<string,array{string,int}> */
-    public static function views(Request $request, string $campaigns): array
+    public static function views(Request $request, string $campaigns, string $referrers = ''): array
     {
         $agent = $request->headers->get('User-Agent', '');
         $source = $request->headers->get('X-CMS89-Source');
@@ -44,6 +44,14 @@ final class Audience
         if (preg_match('/^[A-Z]{2}$/D', $country)) {
             $buckets['country'] = $country;
         }
+        $language = $request->getLanguages()[0] ?? '';
+        if (preg_match('/^([a-z]{2,3})(?:_|$)/i', $language, $lang)) {
+            $buckets['language'] = strtolower($lang[1]);
+        }
+        $referrer = $request->headers->get('X-CMS89-Referral', '');
+        if ('' !== $referrer && in_array($referrer, array_map('trim', explode(',', $referrers)), true)) {
+            $buckets['referral'] = $referrer;
+        }
         $campaign = strtolower($request->headers->get('X-CMS89-Campaign', ''));
         if ('' !== $campaign && in_array($campaign, array_map('trim', explode(',', $campaigns)), true)) {
             $buckets['campaign'] = $campaign;
@@ -53,13 +61,17 @@ final class Audience
     }
 
     /** @return array<string,array{string,int}> */
-    public static function engagement(string $header): array
+    public static function engagement(string $header, ?string $minutes = null): array
     {
         if (!preg_match('/^([0-4]),(\d{1,4}),(\d{1,2}),(\d{1,2})$/D', $header, $parts)) {
             return [];
         }
 
-        return [
+        $estimate = null !== $minutes && preg_match('/^[1-9][0-9]{0,2}$/D', $minutes)
+            ? ['minutes' => ['estimated', (int) $minutes], 'timed' => ['samples', 1], 'reading' => ['active', min(3600, (int) $parts[2])]]
+            : [];
+
+        return $estimate + [
             'depth' => [((int) $parts[1] * 25).'%', 1],
             'seconds' => ['active', min(3600, (int) $parts[2])],
             'internal' => ['clicks', min(50, (int) $parts[3])],

@@ -1,6 +1,7 @@
 {
     const data = document.currentScript.dataset;
-    const { mode, campaigns } = JSON.parse(data.options ?? '{}');
+    const { mode, campaigns = '', referrers = '' } = JSON.parse(data.options ?? '{}');
+    const advanced = mode === 'advanced';
     const endpoint = data.view ?? document.querySelector('meta[name="cms89-view"]')?.content;
     let withdrawn = false;
     if (mode)
@@ -21,15 +22,19 @@
             mode: 'same-origin',
             referrerPolicy: 'no-referrer',
             keepalive: true,
-            headers: { 'X-CMS89-View': '1', ...headers },
+            headers: { 'X-CMS89-View': '1', ...(advanced ? { 'X-CMS89-Advanced': '1' } : {}), ...headers },
         }).catch(() => {});
     }
 
-    function source() {
+    function source(headers) {
         if (!document.referrer) return 'Direct or unknown';
         try {
             const host = new URL(document.referrer).hostname;
             if (host === location.hostname) return 'Internal';
+            const referral = referrers
+                .split(/\s*,\s*/)
+                .find((domain) => domain && (host === domain || host.endsWith('.' + domain)));
+            if (referral) headers['X-CMS89-Referral'] = referral;
             const sources = {
                 Google: ['google.com', 'google.fr', 'google.de', 'google.co.uk'],
                 Bing: ['bing.com'],
@@ -104,7 +109,9 @@
             events.abort();
             const day = (await view)?.headers.get('X-CMS89-Day');
             if (!day) return;
+            const minutes = article.dataset?.readingMinutes;
             send({
+                ...(/^[1-9]\d{0,2}$/.test(minutes) ? { 'X-CMS89-Minutes': minutes } : {}),
                 'X-CMS89-Day': day,
                 'X-CMS89-Engagement': [
                     depth,
@@ -128,9 +135,12 @@
     function countView() {
         if (!permitted() || document.visibilityState !== 'visible') return;
         document.removeEventListener('visibilitychange', countView);
-        if (mode === 'enhanced') {
+        if (mode === 'enhanced' || advanced) {
             const campaign = new URLSearchParams(location.search).get('utm_campaign')?.toLowerCase();
-            const headers = { 'X-CMS89-Source': source() };
+            const headers = {};
+            headers['X-CMS89-Source'] = source(headers);
+            const visitor = advanced && window.cms89Privacy.visitor?.();
+            if (/^[a-f0-9]{32}$/.test(visitor)) headers['X-CMS89-Visitor'] = visitor;
             if (campaign && campaigns.split(/\s*,\s*/).includes(campaign)) headers['X-CMS89-Campaign'] = campaign;
             engagement(send(headers));
         } else send(mode === 'consent' ? { 'X-CMS89-Consent': '1' } : {});

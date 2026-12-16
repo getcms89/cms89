@@ -24,9 +24,12 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Lock\LockFactory;
 
 #[Group('database')]
 final class AnalyticsInsightsTest extends WebTestCase
@@ -247,6 +250,69 @@ final class AnalyticsInsightsTest extends WebTestCase
                 $db->executeStatement('PRAGMA journal_mode = MEMORY');
             }
         }
+    }
+
+    public function testAiSeparatesMatchingContentTitlesAndReferralLabels(): void
+    {
+        $this->configureAi();
+        $container = self::getContainer();
+        $calls = [];
+        $provider = $this->createStub(InsightProvider::class);
+        $provider->method('suggest')->willReturnCallback(static function ($provider, $model, $key, $payload) use (&$calls) {
+            $calls[] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+
+            return new InsightResult([new Insight(1, 'Check this evidence.')]);
+        });
+        $container->set(InsightProvider::class, $provider);
+        $pages = $container->get(PageRepository::class);
+        $google = new Page('Google', 'google', 'Published article.');
+        $google->publish();
+        $pages->save($google);
+        $counts = $container->get(ViewCounts::class);
+        for ($i = 0; $i < 7; ++$i) {
+            $counts->record('page', $google->getId());
+            $counts->record('page', $this->page->getId(), ['source' => ['Google', 1]]);
+        }
+        $this->page->unpublish();
+        $pages->save($this->page);
+        $this->login();
+        $input = ['form[question]' => 'Compare '.bin2hex(random_bytes(6)), 'form[agree]' => '1'];
+        foreach ([$google, $this->page] as $page) {
+            $this->client->request('GET', '/admin/plugins/analytics/page/'.$page->getId().'/7');
+            $this->client->submitForm('Generate insights', $input);
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('.analytics-idea');
+        }
+        self::assertCount(2, $calls);
+        self::assertSame('page', $calls[0]['facts'][1]['type']);
+        self::assertSame('source', $calls[1]['facts'][1]['type']);
+        self::assertSame('Google', $calls[0]['facts'][1]['label']);
+        self::assertSame('Google', $calls[1]['facts'][1]['label']);
+        self::assertStringNotContainsString($google->getId(), json_encode($calls, JSON_THROW_ON_ERROR));
+    }
+
+    public function testPruneSkipsConcurrentSettingsChangesAndReadsTheNewRetention(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['retention' => 90]);
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $db->insert('plugin_analytics_daily', ['kind' => 'page', 'content_id' => $this->page->getId(), 'day' => '2020-01-01', 'views' => 7]);
+        $command = new CommandTester((new Application(self::$kernel))->find('cms89:analytics:prune'));
+        $lock = $container->get(LockFactory::class)->createLock(PluginManager::CHANGE_LOCK);
+        self::assertTrue($lock->acquire());
+        try {
+            self::assertSame(1, $command->execute([]));
+            self::assertStringContainsString('busy', $command->getDisplay());
+        } finally {
+            $lock->release();
+        }
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['retention' => 0]);
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(7, (int) $db->fetchOne('SELECT SUM(views) FROM plugin_analytics_daily'));
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['retention' => 90]);
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_daily'));
     }
 
     public function testAiRequiresExplicitConsentAndReusesOnlyMatchingReports(): void

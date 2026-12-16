@@ -54,7 +54,7 @@
 
     function engagement(view) {
         const article = document.querySelector('[data-reading-article],.rich-document') ?? document.documentElement;
-        let depth = 0,
+        let furthest = 0,
             active = 0,
             last = performance.now(),
             interaction = last;
@@ -69,8 +69,9 @@
             active += Math.max(0, Math.min(now, interaction + 30000) - last);
             last = now;
             const rect = article.getBoundingClientRect();
-            if (rect.height > 0)
-                depth = Math.max(depth, Math.min(4, Math.floor((4 * (innerHeight - rect.top)) / rect.height)));
+            // Images can still be loading. Measure distance until the final layout is known.
+            furthest = Math.max(furthest, Math.min(rect.height, innerHeight - rect.top));
+            return rect.height;
         }
         function touch() {
             sample();
@@ -98,7 +99,8 @@
         async function finish() {
             if (finished) return;
             finished = true;
-            sample();
+            const height = sample();
+            const depth = height > 0 ? Math.min(4, Math.floor((4 * furthest) / height)) : 0;
             events.abort();
             const day = (await view)?.headers.get('X-CMS89-Day');
             if (!day) return;

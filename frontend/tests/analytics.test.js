@@ -83,3 +83,41 @@ test('enhanced counts disclose only source labels and allowed campaigns, and sto
         }
     }
 });
+
+test('reading depth uses the final article height and retains progress after scrolling back', async () => {
+    for (const scroll of [0, 1000]) {
+        const window = Object.assign(new EventTarget(), { cms89Privacy: { allows: () => true } });
+        const rect = { top: 100, height: 200 };
+        const document = Object.assign(new EventTarget(), {
+            visibilityState: 'visible',
+            currentScript: { dataset: { view: '/view', options: JSON.stringify({ mode: 'enhanced' }) } },
+            querySelector: () => ({ getBoundingClientRect: () => rect }),
+        });
+        let now = 0;
+        const calls = [];
+        runInNewContext(source, {
+            document,
+            window,
+            location: new URL('https://cms.test/blog/test'),
+            URLSearchParams,
+            AbortController,
+            performance: { now: () => now },
+            innerHeight: 600,
+            fetch: async (url, options) => {
+                calls.push(options.headers);
+                return { headers: new Headers({ 'X-CMS89-Day': '2026-12-15' }) };
+            },
+        });
+        rect.height = 2000;
+        if (scroll) {
+            now = 500;
+            rect.top -= scroll;
+            window.dispatchEvent(new Event('scroll'));
+            rect.top += scroll;
+        }
+        now = 5000;
+        window.dispatchEvent(new Event('pagehide'));
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(calls[1]['X-CMS89-Engagement'], scroll ? '3,5,0,0' : '1,5,0,0');
+    }
+});

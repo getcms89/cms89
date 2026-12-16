@@ -251,3 +251,37 @@ test('the chart distinguishes a missing current period from a measured quiet day
         window.close();
     }
 });
+
+test('older live responses and failures cannot replace the latest count after a tab becomes visible', async () => {
+    const window = new Window();
+    const { document } = window;
+    try {
+        document.body.innerHTML = '<strong data-recent="/admin/plugins/analytics/recent">3</strong>';
+        const pending = [];
+        let refresh;
+        runInNewContext(report, {
+            document,
+            window: {
+                setInterval: (fn) => {
+                    refresh = fn;
+                },
+            },
+            fetch: () => new Promise((resolve) => pending.push(resolve)),
+        });
+        const slow = refresh();
+        const failing = refresh();
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        pending[2]({ ok: true, json: async () => ({ visitors: 11 }) });
+        await new Promise((resolve) => setImmediate(resolve));
+        const recent = document.querySelector('[data-recent]');
+        assert.equal(recent.textContent, '11');
+        pending[0]({ ok: true, json: async () => ({ visitors: 4 }) });
+        await slow;
+        assert.equal(recent.textContent, '11');
+        pending[1]({ ok: false });
+        await failing;
+        assert.equal(recent.textContent, '11');
+    } finally {
+        window.close();
+    }
+});

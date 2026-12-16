@@ -6,8 +6,10 @@ namespace Cms89\Analytics;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
+use Symfony\Component\Lock\Exception\LockConflictedException;
+use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\LockFactory;
 
 final readonly class VisitRecorder
@@ -16,7 +18,6 @@ final readonly class VisitRecorder
 
     public function __construct(
         private ViewCounts $views,
-        private ClockInterface $clock,
         private Connection $db,
         private LockFactory $locks,
         #[Autowire('%kernel.secret%')] private string $secret,
@@ -32,24 +33,35 @@ final readonly class VisitRecorder
         }
         $browser = hash_hmac('sha256', 'cms89.analytics.'.$token, $this->secret);
         // Keep simultaneous tabs in one session without creating a lock file per browser.
-        $lock = $this->locks->createLock('cms89.analytics.'.substr($browser, 0, 2));
-        if (!$lock->acquire(true)) {
-            return $this->views->record($kind, $id, $metrics);
+        // Release explicitly even if the store fails during the initial lease refresh.
+        $lock = $this->locks->createLock('cms89.analytics.'.substr($browser, 0, 2), autoRelease: false);
+        try {
+            $acquired = $lock->acquire(true);
+        } catch (LockAcquiringException|LockConflictedException) {
+            // Aggregate counting needs no lock. Never retry a write that already started.
+            $acquired = false;
         }
         try {
+            if (!$acquired) {
+                return $this->views->record($kind, $id, $metrics);
+            }
+
             // Keep publication checks outside the write transaction. SQLite cannot
             // upgrade an old read snapshot when another browser has just committed.
-            return $this->views->record($kind, $id, $metrics, onView: function (string $day) use ($browser, $kind, $id): void {
-                $this->visit($browser, $day, $kind, $id);
+            return $this->views->record($kind, $id, $metrics, onView: function (string $day, int $timestamp) use ($browser, $kind, $id): void {
+                $this->visit($browser, $day, $timestamp, $kind, $id);
             });
         } finally {
-            $lock->release();
+            try {
+                $lock->release();
+            } catch (LockReleasingException) {
+                // Symfony logs cleanup failures. Preserve the write result and its engagement day.
+            }
         }
     }
 
-    private function visit(string $browser, string $day, string $kind, string $id): void
+    private function visit(string $browser, string $day, int $now, string $kind, string $id): void
     {
-        $now = $this->clock->now()->getTimestamp();
         $cutoff = (new \DateTimeImmutable($day))->modify('-89 days')->format('Y-m-d');
         $last = $this->db->fetchAssociative(
             'SELECT session_id, day, last_seen, repeat_visit, kind, content_id FROM plugin_analytics_visits

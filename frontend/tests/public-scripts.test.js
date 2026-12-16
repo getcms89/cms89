@@ -7,7 +7,7 @@ import { Window } from 'happy-dom';
 const script = (path) => readFileSync(new URL('../../packages/' + path, import.meta.url), 'utf8');
 
 const storageKey = 'cms89.privacy:/';
-function page(saved = null, { scope = '', defer = false, blocked = false, advanced = false } = {}) {
+function page(saved = null, { scope = '', defer = false, blocked = false, advanced = false, now = Date.now } = {}) {
     const window = new Window({
         url: 'https://cms.test/about',
         settings: { disableJavaScriptFileLoading: true, disableJavaScriptEvaluation: true },
@@ -17,6 +17,7 @@ function page(saved = null, { scope = '', defer = false, blocked = false, advanc
         '<div class="cms-privacy" data-privacy="v1"><button data-open hidden></button><p role="alert" hidden></p><dialog><input type="checkbox" value="analytics"><input type="checkbox" value="functional"><button data-reject></button><button data-save></button><button data-accept></button></dialog><script></script></div>';
     let reloads = 0;
     const context = {
+        Date: { now },
         window,
         document,
         localStorage: blocked ? null : localStorage,
@@ -307,6 +308,90 @@ test('other modes and denied or unavailable storage never issue a persistent bro
         document.querySelector(reject ? '[data-reject]' : '[data-accept]').click();
         assert.equal(window.cms89Privacy.visitor(), null);
         assert.equal(JSON.parse(localStorage.getItem(storageKey))?.visitor, undefined);
+        window.close();
+    }
+});
+
+test('renewing an expired analytics grant works before and during the dialog, even for the same choices', () => {
+    for (const expireWhileOpen of [false, true]) {
+        let time = Date.now();
+        const saved = {
+            revision: 'v1',
+            allowed: ['analytics', 'functional'],
+            visitor: 'a'.repeat(32),
+            expires: time + 1000,
+        };
+        const { document, localStorage, window } = page(saved, { advanced: true, now: () => time });
+        if (!expireWhileOpen) time += 2000;
+        document.querySelector('[data-open]').click();
+        assert.equal(document.querySelector('input').checked, expireWhileOpen);
+        if (expireWhileOpen) time += 2000;
+        document.querySelector('[data-accept]').click();
+        const renewed = JSON.parse(localStorage.getItem(storageKey));
+        assert.deepEqual(renewed.allowed, ['analytics', 'functional']);
+        assert.match(renewed.visitor, /^[a-f0-9]{32}$/);
+        assert.notEqual(renewed.visitor, saved.visitor);
+        assert.equal(renewed.expires, time + 90 * 86400000);
+        assert.equal(window.cms89Privacy.visitor(), renewed.visitor);
+        window.close();
+    }
+});
+
+test('a remote refusal still takes precedence when the old grant expires in an open dialog', () => {
+    let time = Date.now();
+    const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+    const { document, localStorage, window } = page(saved, { advanced: true, now: () => time });
+    document.querySelector('[data-open]').click();
+    time += 2000;
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: [] }));
+    document.querySelector('[data-accept]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(window.cms89Privacy.visitor(), null);
+    window.close();
+});
+
+test('a concurrent renewal with the same categories cannot grant extras from an older dialog', () => {
+    for (const queued of [true, false]) {
+        let time = Date.now();
+        const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+        const { document, localStorage, window } = page(saved, { advanced: true, now: () => time });
+        document.querySelector('[data-open]').click();
+        time += 2000;
+        const renewal = { ...saved, visitor: 'b'.repeat(32), expires: time + 90000 };
+        localStorage.setItem(storageKey, JSON.stringify(renewal));
+        if (!queued) window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        document.querySelector('[data-accept]').click();
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)), renewal);
+        assert.equal(document.head.textContent.includes('window.optional'), false);
+        window.close();
+    }
+});
+
+test('failed cleanup cannot turn an expired grant into a refusal or reuse its ID', () => {
+    for (const writable of [true, false]) {
+        let time = Date.now();
+        const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+        const { document, localStorage, window, context } = page(saved, { advanced: true, now: () => time });
+        const blocked = () => {
+            throw new Error('Storage unavailable');
+        };
+        context.localStorage = {
+            getItem: localStorage.getItem.bind(localStorage),
+            setItem: writable ? localStorage.setItem.bind(localStorage) : blocked,
+            removeItem: blocked,
+        };
+        time += 2000;
+        document.querySelector('[data-open]').click();
+        document.querySelector('[data-accept]').click();
+        assert.equal(window.cms89Privacy.allows('functional'), true);
+        const id = window.cms89Privacy.visitor();
+        if (writable) {
+            assert.match(id, /^[a-f0-9]{32}$/);
+            assert.notEqual(id, saved.visitor);
+        } else {
+            assert.equal(id, null);
+            assert.equal(document.querySelector('[role=alert]').hidden, false);
+        }
         window.close();
     }
 });

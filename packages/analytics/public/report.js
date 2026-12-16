@@ -27,8 +27,10 @@
     }
     const recent = document.querySelector('[data-recent]');
     if (recent) {
+        let latest = 0;
         async function refresh() {
             if (document.visibilityState !== 'visible') return;
+            const request = ++latest;
             try {
                 const response = await fetch(recent.dataset.recent, {
                     mode: 'same-origin',
@@ -37,9 +39,9 @@
                 });
                 if (!response.ok) throw new Error();
                 const data = await response.json();
-                recent.textContent = data.visitors.toLocaleString();
+                if (request === latest) recent.textContent = data.visitors.toLocaleString();
             } catch {
-                recent.textContent = '—';
+                if (request === latest) recent.textContent = '—';
             }
         }
         window.setInterval(refresh, 60000);

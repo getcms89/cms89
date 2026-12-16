@@ -71,7 +71,9 @@ The server stores a keyed hash of the ID. It groups repeated transitions
 between items in each session and keeps the last view time. A session ends
 after 30 minutes without a new view or at midnight in the site time zone.
 Multiple tabs can affect the order of the paths. With multiple web workers,
-configure the same application secret and a shared Symfony lock store.
+configure the same application secret and a shared Symfony lock store. If a
+session lock cannot be acquired, the view and engagement still count toward
+aggregate statistics without being attributed to a browser.
 
 - **Unique visitors** counts distinct browsers across the selected dates. Daily
   counts cannot be added together. The report shows how many views contributed.
@@ -100,7 +102,10 @@ disk until the command runs. Aggregate retention defaults to unlimited.
 Configure the shared provider under **Extensions → AI settings**. With at least
 five views in the report, an administrator can opt in per request and optionally
 ask a question. The provider receives report dates, aggregate figures, relevant
-published titles and the question. Each reading path needs at least five
+published titles and the question. When visitor figures are included, the
+provider also receives the number of views with a browser ID and whether
+visitor coverage is incomplete for the report or its comparison period.
+Each reading path needs at least five
 distinct browsers. Bounce rates require completed sessions from at least five
 browsers. Returning counts require five browsers in each of the new and
 returning groups. Browser hashes, session IDs and individual browsing histories

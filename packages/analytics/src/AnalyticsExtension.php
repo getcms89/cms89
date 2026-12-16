@@ -20,14 +20,14 @@ final class AnalyticsExtension extends AbstractExtension implements GlobalsInter
         return ['cms89_analytics' => $this];
     }
 
-    /** @return array<string,int> */
+    /** @return array{views:int,visitors?:?int,identified?:int,recent?:int,started?:?string} */
     public function overview(): array
     {
         $today = $this->counts->today();
-        $range = [$today->modify('-6 days')->format('Y-m-d'), $today->format('Y-m-d')];
         if ('advanced' === $this->mode()) {
-            return $this->visits->overview($range);
+            return $this->visits->overview($today);
         }
+        $range = [$today->modify('-6 days')->format('Y-m-d'), $today->format('Y-m-d')];
 
         return ['views' => (int) $this->db->fetchOne('SELECT SUM(views) FROM plugin_analytics_daily WHERE day BETWEEN ? AND ?', $range)];
     }

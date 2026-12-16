@@ -55,6 +55,8 @@ final readonly class SymfonyInsightProvider implements InsightProvider
                 .'Recommend up to four concrete editorial experiments addressing the question using only the supplied facts. '
                 .'Use the language of the question or titles. Each evidence value must be an integer index from the facts list. '
                 .'Do not infer causes, actual reading or individual identities. Visitor counts represent consenting browsers only. Do not equate browsers with people. Partial periods do not support trend claims. '
+                .'If visitorCoverage.partial is true, treat visitor, session, bounce and path figures as a partial sample. Never extrapolate it to all views. '
+                .'If visitorCoverage.comparisonIncomplete is true, do not infer trends for those measures. '
                 .'CMS89 displays the evidence separately. Suggestions must be short plain text without numbers, percentages, markup or URLs. '
                 .'Return an empty list for insufficient evidence or unrelated questions.'
             ), Message::ofUser($text));

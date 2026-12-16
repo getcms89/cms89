@@ -22,21 +22,31 @@ final readonly class VisitReports
     ) {
     }
 
-    /**
-     * @param list<string> $range
-     *
-     * @return array<string,int>
-     */
-    public function overview(array $range): array
+    /** @return array{views:int,visitors:?int,identified:int,recent:int,started:?string} */
+    public function overview(\DateTimeImmutable $today): array
     {
+        $end = $today->format('Y-m-d');
+        $since = $today->modify('-6 days')->format('Y-m-d');
+        $cutoff = $today->modify('-89 days')->format('Y-m-d');
         $totals = $this->db->fetchAssociative(
             'SELECT (SELECT SUM(views) FROM plugin_analytics_daily WHERE day BETWEEN ? AND ?) AS views,
-                (SELECT COUNT(DISTINCT browser_id) FROM plugin_analytics_visits WHERE day BETWEEN ? AND ?) AS visitors,
-                (SELECT COUNT(DISTINCT browser_id) FROM plugin_analytics_visits WHERE last_seen > ?) AS recent',
-            [...$range, ...$range, $this->clock->now()->getTimestamp() - 300],
+                COUNT(DISTINCT browser_id) AS visitors, SUM(hits) AS identified,
+                (SELECT MIN(day) FROM plugin_analytics_visits WHERE day BETWEEN ? AND ?) AS first_day,
+                (SELECT COUNT(DISTINCT browser_id) FROM plugin_analytics_visits WHERE last_seen > ?) AS recent
+             FROM plugin_analytics_visits WHERE day BETWEEN ? AND ?',
+            [$since, $end, $cutoff, $end, $this->clock->now()->getTimestamp() - 300, $since, $end],
         );
+        $views = (int) $totals['views'];
+        $identified = (int) $totals['identified'];
+        $first = $totals['first_day'];
+        // Match the full report on quiet weeks and weeks without any usable browser IDs.
+        $measured = null !== $first && (0 === $views || $identified > 0);
 
-        return array_map('intval', $totals ?: []);
+        return [
+            'views' => $views, 'visitors' => $measured ? (int) $totals['visitors'] : null,
+            'identified' => $identified, 'recent' => (int) $totals['recent'],
+            'started' => $first > $since ? $first : null,
+        ];
     }
 
     /** @param list<string> $scope */

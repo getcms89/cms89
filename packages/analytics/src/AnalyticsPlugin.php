@@ -50,8 +50,12 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
                 'enhanced' => 'CMS89 audience and engagement',
                 default => 'CMS89 page views',
             };
-            yield new PublicScript($name,
-                'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: ['mode' => $settings['mode'], 'campaigns' => $settings['campaigns'], 'referrers' => $settings['referrers']]);
+            // Options are part of the shared consent revision. Keep unchanged manifests stable on upgrade.
+            $options = ['mode' => $settings['mode'], 'campaigns' => $settings['campaigns']];
+            if ('consent' !== $settings['mode'] && '' !== $settings['referrers']) {
+                $options['referrers'] = $settings['referrers'];
+            }
+            yield new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: $options);
         }
     }
 }

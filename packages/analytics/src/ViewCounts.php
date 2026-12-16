@@ -32,12 +32,17 @@ final readonly class ViewCounts
 
     public function today(): \DateTimeImmutable
     {
-        return $this->clock->now()->setTimezone(new \DateTimeZone($this->site->get()->identity['timezone']))->setTime(12, 0);
+        return $this->now()->setTime(12, 0);
+    }
+
+    private function now(): \DateTimeImmutable
+    {
+        return $this->clock->now()->setTimezone(new \DateTimeZone($this->site->get()->identity['timezone']));
     }
 
     /**
      * @param array<string,array{string,int}> $metrics
-     * @param \Closure(string):void|null      $onView  record additional data in the same write transaction
+     * @param \Closure(string,int):void|null  $onView  record additional data in the same write transaction
      */
     public function record(string $kind, string $id, array $metrics = [], ?string $engagementDay = null, ?\Closure $onView = null): ?string
     {
@@ -53,7 +58,7 @@ final readonly class ViewCounts
             return null;
         }
 
-        $now = $this->clock->now()->setTimezone($this->today()->getTimezone());
+        $now = $this->now();
         $today = $now->setTime(12, 0);
         $day = $today->format('Y-m-d');
         $engagement = null !== $engagementDay;
@@ -68,7 +73,7 @@ final readonly class ViewCounts
             $metrics['hour'] = [$now->format('H').':00', 1];
         }
         // Keep all increments for one request together.
-        $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day, $onView): void {
+        $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day, $now, $onView): void {
             $mysql = $this->db->getDatabasePlatform() instanceof AbstractMySQLPlatform;
             if (!$engagement) {
                 $this->db->executeStatement(
@@ -79,7 +84,7 @@ final readonly class ViewCounts
                 );
             }
             if (!$engagement && null !== $onView) {
-                $onView($day);
+                $onView($day, $now->getTimestamp());
             }
             $rows = $params = [];
             foreach ($metrics as $metric => [$bucket,$hits]) {

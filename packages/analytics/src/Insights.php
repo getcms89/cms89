@@ -99,6 +99,16 @@ final readonly class Insights
         }
         $data = ['scope' => $report['detail']['kind'] ?? 'site', 'from' => $report['since'], 'to' => $report['end'], 'partialHistory' => $report['partial'],
             'includesToday' => $report['todayKey'] === $report['end'], 'question' => $question, 'facts' => []];
+        // View totals can cover the whole period even when identification was paused.
+        if (in_array('visitors', array_column($facts, 'type'), true)) {
+            $visits = $report['visits'];
+            $data['visitorCoverage'] = [
+                'partial' => $visits['first'] > $report['since'] || isset($visits['gaps']['current']),
+                'comparisonIncomplete' => $visits['partial'],
+                'identifiedViews' => $visits['current']['views'],
+                'totalViews' => $report['current']['all'],
+            ];
+        }
         foreach ($facts as $i => $fact) {
             $data['facts'][] = ['index' => $i, 'type' => $fact['type'], 'label' => $fact['label'], 'value' => $fact['value']];
         }

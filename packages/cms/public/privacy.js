@@ -2,30 +2,33 @@
     const { revision, scope, visitors } = document.currentScript.dataset;
     const storageKey = 'cms89.privacy:' + (scope || '/');
     const advanced = visitors === 'true';
+    // Expiration can be renewed explicitly. A concurrent refusal must still win.
+    const expired = { allowed: null };
     function record() {
         try {
             const raw = localStorage.getItem(storageKey);
             const saved = JSON.parse(raw);
             // An expired ID can outlive the Advanced manifest that created it.
-            if (saved?.visitor && !(saved.expires > Date.now())) {
-                if (localStorage.getItem(storageKey) === raw) localStorage.removeItem(storageKey);
-                return null;
+            const matches = saved?.revision === revision && Array.isArray(saved?.allowed);
+            const grant = matches && advanced && saved.allowed.includes('analytics');
+            if ((saved?.visitor || grant) && !(saved.expires > Date.now())) {
+                if (localStorage.getItem(storageKey) !== raw) return null;
+                try {
+                    localStorage.removeItem(storageKey);
+                } catch {
+                    // A read-only store still contains an expired grant. Never reuse its ID.
+                }
+                return grant ? expired : null;
             }
-            if (saved?.revision !== revision || !Array.isArray(saved.allowed)) return null;
-            if (advanced && saved.allowed.includes('analytics') && !(saved.expires > Date.now())) return null;
-            return saved;
+            return matches ? saved : null;
         } catch {
             // Visitors can still make a choice for the current page.
         }
         return null;
     }
-    function read() {
-        return record()?.allowed ?? null;
-    }
-    function choice(next) {
+    function choice(next, previous) {
         const saved = { revision, allowed: next };
         if (advanced && next.includes('analytics')) {
-            const previous = record();
             saved.expires = previous?.expires ?? Date.now() + 90 * 86400000;
             if (previous?.visitor) saved.visitor = previous.visitor;
             else if (window.crypto?.getRandomValues) {
@@ -40,8 +43,8 @@
             a === b || (a !== null && b !== null && a.length === b.length && a.every((choice) => b.includes(choice)))
         );
     }
-    let stored = read();
-    let allowed = stored;
+    let stored = record();
+    let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
     let syncDialog;
@@ -60,11 +63,10 @@
         if (next?.length) document.dispatchEvent(new CustomEvent('cms89:privacy', { detail: next }));
     }
     function reconcile() {
-        const current = read();
-        if (!same(stored, current)) {
-            stored = current;
-            apply(current);
-        }
+        const previous = stored?.allowed ?? null;
+        stored = record();
+        const current = stored?.allowed ?? null;
+        if (!same(previous, current)) apply(current);
         return !withdrawn;
     }
 
@@ -88,8 +90,7 @@
     }
     function visitor() {
         if (!advanced || !allows('analytics')) return null;
-        const saved = record();
-        return saved?.allowed.includes('analytics') ? saved.visitor : null;
+        return stored?.allowed?.includes('analytics') ? stored.visitor : null;
     }
     window.cms89Privacy = { allows, whenAllowed, visitor };
     window.addEventListener('storage', (event) => {
@@ -107,32 +108,42 @@
             const dialog = root.querySelector('dialog');
             const choices = [...dialog.querySelectorAll('input')];
             const open = root.querySelector('[data-open]');
+            let openedWith;
             function show() {
-                for (const box of choices) box.checked = allowed?.includes(box.value) ?? false;
+                openedWith = stored;
+                const selected = openedWith?.expires <= Date.now() ? null : allowed;
+                for (const box of choices) box.checked = selected?.includes(box.value) ?? false;
                 dialog.showModal();
             }
             function save(next) {
                 dialog.close();
                 if (withdrawn) return;
-                const current = read();
-                if (!same(stored, current)) {
-                    // A storage event is still queued. Honor either tab's refusal before starting any scripts.
-                    next = next.filter((category) => current?.includes(category));
-                } else if (same(allowed, next)) return;
+                const current = record();
+                if (current !== expired) {
+                    // A renewal in another tab can keep the same categories. Honor both choices.
+                    if (
+                        openedWith?.visitor !== current?.visitor ||
+                        openedWith?.expires !== current?.expires ||
+                        !same(openedWith?.allowed ?? null, current?.allowed ?? null)
+                    ) {
+                        next = next.filter((category) => current?.allowed.includes(category));
+                    } else if (same(allowed, next)) return;
+                }
                 try {
-                    localStorage.setItem(storageKey, JSON.stringify(choice(next)));
-                    stored = next;
+                    const saved = choice(next, current);
+                    localStorage.setItem(storageKey, JSON.stringify(saved));
+                    stored = saved;
                 } catch {
                     try {
                         localStorage.removeItem(storageKey);
                     } catch {
                         /* Storage is inaccessible. */
                     }
-                    stored = read();
+                    stored = record();
                     root.querySelector('[role="alert"]').hidden = false;
                 }
                 // Never reload into an old grant that storage failed to remove.
-                apply(next, stored === null || same(stored, next));
+                apply(next, !stored?.allowed || same(stored.allowed, next));
             }
 
             syncDialog = () => {

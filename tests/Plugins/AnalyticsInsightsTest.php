@@ -22,6 +22,7 @@ use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
+use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -30,9 +31,11 @@ use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 
 #[Group('database')]
 final class AnalyticsInsightsTest extends WebTestCase
@@ -61,6 +64,92 @@ final class AnalyticsInsightsTest extends WebTestCase
     {
         $this->client->request('GET', '/login');
         $this->client->submitForm('Sign in', ['_username' => 'owner@example.test', '_password' => 'test-password-123']);
+    }
+
+    public function testUnchangedCollectionPreservesTheExistingConsentRevision(): void
+    {
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $revision = function (string $mode, string $referrers = '') use ($plugins): string {
+            $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => $mode, 'referrers' => $referrers]);
+
+            return $this->client->request('GET', '/about')->filter('[data-privacy]')->attr('data-privacy');
+        };
+        foreach (['consent' => 'CMS89 page views', 'enhanced' => 'CMS89 audience and engagement'] as $mode => $name) {
+            $old = new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js',
+                options: ['mode' => $mode, 'campaigns' => '']);
+            $expected = hash('sha256', json_encode([$old], JSON_THROW_ON_ERROR));
+            self::assertSame($expected, $revision($mode));
+            if ('consent' === $mode) {
+                self::assertSame($expected, $revision($mode, 'news.example'));
+            } else {
+                self::assertNotSame($expected, $revision($mode, 'news.example'));
+            }
+            self::assertNotSame($expected, $revision('advanced'));
+        }
+    }
+
+    public function testLockStoreFailureStillCountsTheViewAndAcceptsEngagement(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $store = $this->createStub(PersistingStoreInterface::class);
+        $store->method('save')->willThrowException(new \RuntimeException('Lock store offline.'));
+        $recorder = new VisitRecorder($counts, $db, new LockFactory($store), 'test');
+        $id = $this->page->getId();
+        $day = $recorder->record('page', $id, ['source' => ['Reddit', 1]], bin2hex(random_bytes(16)));
+        self::assertSame($counts->today()->format('Y-m-d'), $day);
+        $counts->record('page', $id, ['depth' => ['50%', 1]], $day);
+        $report = $counts->report(1);
+        self::assertSame(1, $report['current']['all']);
+        self::assertSame(1, $report['metrics']['source']['Reddit']);
+        self::assertSame(1, $report['metrics']['depth']['50%']);
+        self::assertSame([], $report['visits']);
+    }
+
+    public function testLockStoreFailureDuringRefreshOrReleaseDoesNotLoseOrDuplicateViews(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        foreach (['putOffExpiration', 'delete'] as $method) {
+            $store = $this->createStub(PersistingStoreInterface::class);
+            $store->method($method)->willThrowException(new \RuntimeException('Lock store offline.'));
+            $store->method('exists')->willThrowException(new \RuntimeException('Lock store still offline.'));
+            $recorder = new VisitRecorder($counts, $db, new LockFactory($store), 'test');
+            $day = $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
+            self::assertSame($counts->today()->format('Y-m-d'), $day);
+        }
+        $report = $counts->report(1);
+        self::assertSame(2, $report['current']['all']);
+        self::assertSame(1, $report['visits']['current']['views']);
+    }
+
+    public function testSlowWritesDoNotMoveTheSessionTimestampPastTimeoutOrMidnight(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $time = new MockClock('2026-10-12 23:30:00 UTC');
+        $clock = $this->createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(static function () use ($time) {
+            $instant = $time->now();
+            if ('23:59:59' === $instant->format('H:i:s')) {
+                $time->sleep(2);
+            }
+
+            return $instant;
+        });
+        $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $container->get(PostReferences::class),
+            $container->get(PublishedPageTitles::class), $clock);
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
+        $browser = bin2hex(random_bytes(16));
+        $recorder->record('page', $this->page->getId(), [], $browser);
+        $time->sleep(VisitRecorder::TIMEOUT - 1);
+        $expected = $time->now()->getTimestamp();
+        $recorder->record('page', $this->page->getId(), [], $browser);
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(DISTINCT session_id) FROM plugin_analytics_visits'));
+        self::assertSame($expected, (int) $db->fetchOne('SELECT MAX(last_seen) FROM plugin_analytics_visits'));
     }
 
     public function testEnhancedCountsRequireNewScriptAndKeepOnlyAllowedBuckets(): void
@@ -206,7 +295,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $posts = $container->get(PostReferences::class);
         $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
         $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
-        $recorder = new VisitRecorder($counts, $clock, $db, $container->get(LockFactory::class), 'test');
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
         $other = new Page('Next story', 'next', 'Text.');
         $other->publish();
         $container->get(PageRepository::class)->save($other);
@@ -283,7 +372,7 @@ final class AnalyticsInsightsTest extends WebTestCase
             return $result;
         });
         $reader = new ViewCounts($db, $site, $posts, $titles, $clock);
-        $recorder = new VisitRecorder($reader, $clock, $db, $locks, 'test');
+        $recorder = new VisitRecorder($reader, $db, $locks, 'test');
         $sqlite = $db->getDatabasePlatform() instanceof SQLitePlatform;
         if ($sqlite) {
             $db->executeStatement('PRAGMA journal_mode = WAL');
@@ -350,7 +439,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $posts = $container->get(PostReferences::class);
         $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
         $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
-        $recorder = new VisitRecorder($counts, $clock, $db, $container->get(LockFactory::class), 'test');
+        $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
         $other = new Page('Next story', 'next', 'Text.');
         $other->publish();
         $container->get(PageRepository::class)->save($other);
@@ -395,6 +484,74 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertSame('9 transitions', $paths[0]['value']);
         self::assertContains('bounce', array_column($calls[1], 'type'));
         self::assertContains('next', array_column($insights->facts($counts->report(1, null, 'page', $a)), 'type'));
+    }
+
+    public function testAiSeparatesVisitorCoverageFromAggregateHistory(): void
+    {
+        $container = self::getContainer();
+        $this->configureAi();
+        $requests = [];
+        $provider = $this->createStub(InsightProvider::class);
+        $provider->method('suggest')->willReturnCallback(static function ($provider, $model, $key, $payload) use (&$requests) {
+            $requests[] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+
+            return new InsightResult([new Insight(0, 'Try another story.')]);
+        });
+        $container->set(InsightProvider::class, $provider);
+        $plugins = $container->get(PluginManager::class);
+        $version = $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced'])->version;
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        $yesterday = $counts->today()->modify('-1 day')->format('Y-m-d');
+        $db->insert('plugin_analytics_daily', ['day' => $yesterday, 'content_id' => $id, 'kind' => 'page', 'views' => 10]);
+        $recorder = $container->get(VisitRecorder::class);
+        $configuration = $container->get(AiSettings::class)->configuration();
+        $insights = $container->get(Insights::class);
+        $question = 'Compare readership '.bin2hex(random_bytes(6));
+        for ($i = 0; $i < 5; ++$i) {
+            $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
+        }
+        $insights->generate($counts->report(1), $configuration, $version, $question);
+        self::assertFalse($requests[0]['visitorCoverage']['partial']);
+        $counts->record('page', $id);
+        $insights->generate($counts->report(1), $configuration, $version, $question);
+        self::assertFalse($requests[1]['partialHistory']);
+        self::assertTrue($requests[1]['visitorCoverage']['partial']);
+        self::assertSame(5, $requests[1]['visitorCoverage']['identifiedViews']);
+        self::assertSame(6, $requests[1]['visitorCoverage']['totalViews']);
+        self::assertTrue($requests[1]['visitorCoverage']['comparisonIncomplete']);
+    }
+
+    public function testOverviewDistinguishesUnmeasuredAndQuietDaysAndLinksZeroTitles(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $this->login();
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '—');
+
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        $day = $counts->today()->modify('-8 days')->format('Y-m-d');
+        $db->insert('plugin_analytics_daily', ['day' => $day, 'content_id' => $id, 'kind' => 'page', 'views' => 1]);
+        $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $id,
+            'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $day, 'repeat_visit' => 0,
+            'last_seen' => $counts->today()->modify('-8 days')->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '0');
+        $zero = new Page('0', 'zero', 'Text.');
+        $zero->publish();
+        $container->get(PageRepository::class)->save($zero);
+        $counts->record('page', $id);
+        $container->get(VisitRecorder::class)->record('page', $zero->getId(), [], bin2hex(random_bytes(16)));
+        $this->client->request('GET', '/admin');
+        self::assertSelectorTextSame('.desk-analytics dl div:nth-child(2) dd', '1');
+        self::assertSelectorTextContains('.desk-analytics', '1 of 2 views');
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertSelectorTextSame('#paths a[href*="'.$zero->getId().'"]', '0');
     }
 
     public function testMissingVisitorCoverageIsNotAZeroOrADecline(): void

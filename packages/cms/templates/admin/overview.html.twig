@@ -43,7 +43,15 @@
         <dl>
             <div><dt>Views</dt><dd>{{ traffic.views|number_format }}</dd></div>
             {% if traffic.visitors is defined %}
-                <div><dt>Unique visitors</dt><dd>{{ traffic.views and not traffic.visitors ? '—' : traffic.visitors|number_format }}</dd></div>
+                <div>
+                    <dt>Unique visitors</dt>
+                    <dd>{{ traffic.visitors is null ? '—' : traffic.visitors|number_format }}</dd>
+                    {% if traffic.identified < traffic.views %}
+                        <small>{{ traffic.identified|number_format }} of {{ traffic.views|number_format }} views with a browser ID</small>
+                    {% elseif traffic.started %}
+                        <small>Since {{ traffic.started }}</small>
+                    {% endif %}
+                </div>
                 <div><dt>Identified in last 5 min</dt><dd>{{ traffic.recent|number_format }}</dd></div>
             {% endif %}
         </dl>

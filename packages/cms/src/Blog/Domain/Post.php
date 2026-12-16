@@ -188,11 +188,13 @@ final class Post
         $this->setReading($snapshot->reading);
     }
 
-    public function publish(?\DateTimeImmutable $at = null): void
+    public function publish(?\DateTimeImmutable $at = null, bool $minor = false): void
     {
         if ('' === trim($this->text)) {
             throw new UserFacingError('Add some content before publishing.');
         }
+        $first = null === $this->publishedAt;
+        $changed = $this->hasUnpublishedChanges();
         $this->publishedSeo = $this->seo;
         $this->publishedTaxonomyIds = $this->taxonomyIds;
         $this->publishedSeriesId = $this->seriesId;
@@ -207,7 +209,10 @@ final class Post
         $this->publishedShowDate = $this->showDate;
         $this->status = PostStatus::Published;
         $this->publishedAt ??= $at ?? new \DateTimeImmutable();
-        $this->publishedUpdatedAt = new \DateTimeImmutable();
+        // A fresh object also signals a publication to DoctrinePostRepository when the visible date stays put.
+        $this->publishedUpdatedAt = !$first && $changed && !$minor
+            ? new \DateTimeImmutable()
+            : clone ($this->publishedUpdatedAt ?? $this->publishedAt);
         $this->updatedAt = new \DateTimeImmutable();
     }
 
@@ -226,20 +231,23 @@ final class Post
         $this->updatedAt = new \DateTimeImmutable();
     }
 
-    public function hasUnpublishedChanges(): bool
+    public function hasUnpublishedChanges(?PostSnapshot $candidate = null): bool
     {
-        return PostStatus::Published === $this->status && (
-            $this->getReading() !== $this->getPublishedReading()
-            || $this->seo !== $this->publishedSeo
-            || $this->taxonomyIds !== $this->publishedTaxonomyIds
-            || $this->title !== $this->publishedTitle
-            || $this->slug !== $this->publishedSlug
-            || $this->document !== $this->publishedDocument
-            || $this->excerpt !== $this->publishedExcerpt
-            || $this->featuredImage !== $this->publishedFeaturedImage
-            || $this->showTitle !== $this->publishedShowTitle
-            || $this->showDate !== $this->publishedShowDate
-        );
+        if (PostStatus::Published !== $this->status) {
+            return false;
+        }
+        $candidate ??= $this->draftSnapshot();
+
+        return $candidate->reading !== $this->getPublishedReading()
+            || !PostSnapshot::sameValue($candidate->seo, $this->publishedSeo)
+            || $candidate->taxonomyIds !== $this->publishedTaxonomyIds
+            || $candidate->title !== $this->publishedTitle
+            || $candidate->slug !== $this->publishedSlug
+            || !PostSnapshot::sameValue($candidate->document, $this->publishedDocument)
+            || $candidate->excerpt !== $this->publishedExcerpt
+            || !PostSnapshot::sameValue($candidate->featuredImage, $this->publishedFeaturedImage)
+            || $candidate->showTitle !== $this->publishedShowTitle
+            || $candidate->showDate !== $this->publishedShowDate;
     }
 
     public function getId(): string

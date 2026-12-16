@@ -1,5 +1,13 @@
 # Site administration
 
+## Analytics
+
+With [Analytics](../packages/analytics) installed, open **Plugins** and enable
+**Analytics**. Administrators can compare the last 7, 30 or 90 days with the
+preceding period, inspect daily views and see the 20 most viewed pages and posts.
+The Pages and Posts lists show 30-day and lifetime counts. Counting starts when
+the plugin is enabled. Disabling it stops counting and keeps the existing totals.
+
 ## Accounts and sessions
 
 The administrator command prompts for a hidden password and confirmation. Password

@@ -6,8 +6,8 @@ namespace Cms89\Cms\Blog\Application;
 
 use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\EditorPost;
-use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\PostRevisionEditor;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Blog\Domain\DuplicateSlug;
@@ -19,7 +19,7 @@ use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Shared\Error\UserFacingError;
 
-final readonly class EditPosts implements PostEditor
+final readonly class EditPosts implements PostRevisionEditor
 {
     public function __construct(
         private PostRepository $posts,
@@ -112,7 +112,7 @@ final readonly class EditPosts implements PostEditor
         }
         $post->setTaxonomyIds($taxonomyIds);
         if (null !== $seo) {
-            $post->setSeo($seo);
+            $post->setSeo(self::matchingSeo($post, $seo));
         }
         if (null !== $reading) {
             $post->setReading($reading);
@@ -122,11 +122,51 @@ final readonly class EditPosts implements PostEditor
         return PostViews::editor($post);
     }
 
-    public function publish(string $id, int $version): EditorPost
+    /**
+     * Keep the live representation when a legacy empty SEO object and editor defaults are equivalent.
+     *
+     * @param array<string, mixed> $seo
+     *
+     * @return array<string, mixed>
+     */
+    private static function matchingSeo(Post $post, array $seo): array
+    {
+        $published = $post->getPublishedSeo();
+        if (null !== $post->getPublishedAt() && PostSnapshot::sameValue($seo ?: SeoMetadata::defaults(), $published ?: SeoMetadata::defaults())) {
+            return $published;
+        }
+
+        return $seo;
+    }
+
+    public function previewDates(string $id, array $snapshot, bool $minor = false): ?array
+    {
+        $post = $this->posts->find($id);
+        if (null === $post || null === ($published = $post->getPublishedAt())) {
+            return null;
+        }
+        $ids = array_values(array_unique($snapshot['taxonomyIds']));
+        sort($ids);
+        $candidate = new PostSnapshot(
+            trim($snapshot['title']), trim($snapshot['slug'] ?? $post->getSlug()), $snapshot['document'], '',
+            $snapshot['showTitle'], $snapshot['showDate'], trim($snapshot['excerpt']), $snapshot['featuredImage'],
+            $ids, self::matchingSeo($post, $snapshot['seo']), ReadingOptions::normalize($snapshot['reading'] ?? []),
+        );
+
+        return [
+            'publishedAt' => $published,
+            'modifiedAt' => !$minor && $post->hasUnpublishedChanges($candidate)
+                ? new \DateTimeImmutable()
+                : ($post->getPublishedUpdatedAt() ?? $published),
+        ];
+    }
+
+    public function publish(string $id, int $version, bool $minor = false): EditorPost
     {
         $post = $this->posts->find($id) ?? throw new PostMissing();
         self::expect($post, $version);
-        $post->publish();
+        $post->setSeo(self::matchingSeo($post, $post->getSeo()));
+        $post->publish(minor: $minor);
         $this->posts->save($post);
 
         return PostViews::editor($post);
@@ -154,7 +194,7 @@ final readonly class EditPosts implements PostEditor
         $scheduled = new PostSnapshot(
             $snapshot['title'], $snapshot['slug'], $document, $this->documents->plainText($document),
             $snapshot['showTitle'], $snapshot['showDate'], $snapshot['excerpt'], $snapshot['featuredImage'],
-            $snapshot['taxonomyIds'], $snapshot['seo'], $snapshot['reading'] ?? [],
+            $snapshot['taxonomyIds'], self::matchingSeo($post, $snapshot['seo']), $snapshot['reading'] ?? [],
         );
         $other = $this->posts->findBySlug($scheduled->slug);
         if (null !== $other && $other->getId() !== $id) {
@@ -169,6 +209,8 @@ final readonly class EditPosts implements PostEditor
             }
         }
         $post->publishSnapshot($scheduled, $at);
+        // The restored draft may have been autosaved before empty SEO was normalized.
+        $post->setSeo(self::matchingSeo($post, $post->getSeo()));
         $this->posts->save($post);
     }
 

@@ -22,6 +22,7 @@ final readonly class PublishedPost
         /** The excerpt the writer wrote, or '' when $excerpt was taken from the text. */
         public string $summary = '',
         public string $plainText = '',
+        public ?\DateTimeImmutable $modifiedAt = null,
     ) {
     }
 }

@@ -11,6 +11,7 @@ final readonly class PublicationPayload
     public function __construct(
         #[Assert\Positive] public int $version,
         #[Assert\Length(max: 64)] public ?string $scheduleRevision = null,
+        public bool $minor = false,
     ) {
     }
 }

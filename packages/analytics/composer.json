@@ -1,0 +1,27 @@
+{
+    "name": "cms89/analytics",
+    "description": "Private daily page and blog post view counts for CMS89.",
+    "type": "symfony-bundle",
+    "license": "GPL-3.0-or-later",
+    "homepage": "https://github.com/getcms89/cms89",
+    "support": {
+        "issues": "https://github.com/getcms89/cms89/issues",
+        "source": "https://github.com/getcms89/cms89/tree/main/packages/analytics"
+    },
+    "require": {
+        "cms89/plugin-api": "^4.1",
+        "doctrine/doctrine-bundle": "^3.3",
+        "doctrine/doctrine-migrations-bundle": "^4.0",
+        "doctrine/orm": "^3.7",
+        "php": ">=8.4",
+        "symfony/asset": "^8.1",
+        "symfony/clock": "^8.2",
+        "symfony/framework-bundle": "^8.2",
+        "symfony/twig-bundle": "^8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Cms89\\Analytics\\": "src/"
+        }
+    }
+}

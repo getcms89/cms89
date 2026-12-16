@@ -9,6 +9,7 @@ use Cms89\Cms\Blog\Application\PostQueries;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Content\Contracts\PublishedPages;
+use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
@@ -85,6 +86,27 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertNull($this->workflow()->state('page', $page->id)['schedule']);
         self::assertNull($this->workflow()->state('page', $page->id)['preview']);
         self::assertSame(['published' => 0, 'failed' => 0], self::getContainer()->get(ManagePublications::class)->publishDue());
+    }
+
+    public function testScheduledLegacyDraftWithExpandedSeoDefaultsLeavesNoPendingChanges(): void
+    {
+        $posts = self::getContainer()->get(PostEditor::class);
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Legacy', 'legacy', $this->doc('Existing article.'));
+        $live = $posts->publish($draft->id, $draft->version);
+        // Simulate an autosave from an older editor against a live post with empty SEO.
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $em->getConnection()->update('blog_posts', [
+            'seo' => json_encode(array_reverse(SeoMetadata::defaults(), true), JSON_THROW_ON_ERROR),
+            'published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null,
+        ], ['id' => $live->id]);
+        $em->clear();
+        $this->workflow()->schedule('post', $live->id, $live->version, $this->clock->now()->modify('+1 hour'));
+        $this->clock->sleep(3601);
+        self::assertSame(1, self::getContainer()->get(ManagePublications::class)->publishDue()['published']);
+        $em->clear();
+        self::assertFalse($posts->get($live->id)->hasUnpublishedChanges);
+        $published = self::getContainer()->get(PostQueries::class)->publishedBySlug($live->slug);
+        self::assertSame('2020-03-05', $published->modifiedAt?->format('Y-m-d'));
     }
 
     public function testPostScheduleKeepsTheLiveVersionUntilDueAndManualPublicationCancelsAnotherSchedule(): void

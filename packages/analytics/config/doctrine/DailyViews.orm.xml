@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Cms89\Analytics\Domain\DailyViews" table="plugin_analytics_daily">
+        <indexes>
+            <index name="analytics_by_day" columns="day"/>
+        </indexes>
+        <id name="kind" type="string" length="4"/>
+        <id name="contentId" type="string" column="content_id" length="32"/>
+        <id name="day" type="string" length="10"/>
+        <field name="views" type="integer"/>
+    </entity>
+</doctrine-mapping>

@@ -9,10 +9,14 @@
 {% set reading_view = preview_type|default('page') == 'post' ? post_reading(document,reading_options|default({}),preview_post_id|default(null)) : {document:document,outline:[],series:null} %}
 {% block title %}{{ seo.title|default('') ?: preview_title }} · Preview{% endblock %}
 {% block body %}
+{% import '@blog/public/_dates.html.twig' as dates %}
+{% set published = preview_dates.publishedAt ?? date() %}
+{% set modified = preview_dates.modifiedAt ?? published %}
+{% set update_label = dates.update(show_date, published, modified) %}
 {% set heading %}
     {% if show_title or show_date %}
     <div class="article-header">
-        {% if show_date %}<p class="eyebrow"><span class="status-dot"></span> {{ 'Published'|trans({}, 'site_content', site_language()) }} <time datetime="{{ 'now'|date('c') }}">{{ 'now'|site_date }}</time></p>{% endif %}
+        {% if show_date %}<p class="eyebrow"><span class="status-dot"></span> {{ 'Published'|trans({}, 'site_content', site_language()) }} <time datetime="{{ published|date('c') }}">{{ published|site_date }}</time>{{ update_label }}</p>{% endif %}
         {% if show_title %}<h1>{{ preview_title }}</h1>{% endif %}
     </div>
     {% endif %}
@@ -28,6 +32,6 @@
 {% set post_tags = post_terms|default([])|filter(term=>term.type == 'tag')|map(term=>{name:term.name,slug:term.slug,url:path('blog_tag',{slug:term.slug})})|merge([]) %}
 {% set body %}{% if is_post %}{{ article.body(featured, content, topics) }}{% else %}{{ featured }}{{ content }}{% endif %}{% endset %}
 {% set fallback %}<article class="reading{{ is_post ? ' blog-reading' : '' }}">{{ heading }}{{ body }}</article>{% endset %}
-{% set details = {title:preview_title,url:path('cms89_home'),slug:'',excerpt:excerpt|default(''),summary:excerpt|default(''),readingMinutes:reading_view.readingMinutes|default(null),showTitle:show_title,showDate:show_date,isHomepage:(not is_post and is_homepage|default(false)),publishedAt:'now'|date('c'),publishedDate:'now'|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'} %}
-{{ theme_render(preview_type|default('page'), is_post ? {mediaPreview:true,post:details,urls:{home:path('cms89_home'),blog:path('blog_index')}} : {mediaPreview:true,page:details}, {backLink:'',header:heading,featuredImage:featured,topics:topics,categories:categories,tags:tags,body:body,comments:'',content:content}, fallback) }}
+{% set details = {title:preview_title,url:path('cms89_home'),slug:'',excerpt:excerpt|default(''),summary:excerpt|default(''),readingMinutes:reading_view.readingMinutes|default(null),showTitle:show_title,showDate:show_date,isHomepage:(not is_post and is_homepage|default(false)),publishedAt:published|date('c'),publishedDate:published|site_date,updatedAt:update_label ? modified|date("c") : null,updatedDate:update_label ? modified|site_date : null,categories:post_categories,tags:post_tags,topicsPosition:'after-content'} %}
+{{ theme_render(preview_type|default('page'), is_post ? {mediaPreview:true,post:details,urls:{home:path('cms89_home'),blog:path('blog_index')}} : {mediaPreview:true,page:details}, {backLink:'',header:heading,updated:update_label,featuredImage:featured,topics:topics,categories:categories,tags:tags,body:body,comments:'',content:content}, fallback) }}
 {% endblock %}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Content\Infrastructure\Persistence;
 
 use Cms89\Cms\Content\Contracts\PageLibrary;
+use Cms89\Cms\Content\Contracts\PublishedPageTitles;
 use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Shared\Persistence\JsonText;
 use Cms89\Cms\Shared\Persistence\LibraryPagination;
@@ -13,10 +14,24 @@ use Doctrine\DBAL\Connection;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
 #[AsAlias(PageLibrary::class)]
-final readonly class DoctrinePageLibrary implements PageLibrary
+#[AsAlias(PublishedPageTitles::class)]
+final readonly class DoctrinePageLibrary implements PageLibrary, PublishedPageTitles
 {
     public function __construct(private Connection $db, private LibraryPagination $pagination)
     {
+    }
+
+    public function publishedTitles(array $ids): array
+    {
+        $titles = [];
+        foreach (array_chunk(array_unique($ids), 500) as $batch) {
+            $titles += $this->db->executeQuery(
+                "SELECT id, published_title FROM content_pages WHERE status = 'published' AND id IN (?)",
+                [$batch], [ArrayParameterType::STRING],
+            )->fetchAllKeyValue();
+        }
+
+        return $titles;
     }
 
     public function feature(string $routeKey): ?array

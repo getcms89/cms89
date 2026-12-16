@@ -8,6 +8,7 @@ use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
+use Cms89\Cms\Blog\Contracts\PostLibrary;
 use Cms89\Cms\Blog\Domain\Series;
 use Cms89\Cms\Blog\Domain\SeriesRepository;
 use Cms89\Cms\Blog\Domain\TaxonomyRepository;
@@ -16,6 +17,7 @@ use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -53,6 +55,136 @@ final class BlogTest extends WebTestCase
         $this->browser->request('GET', '/login');
         $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
         self::assertResponseRedirects();
+    }
+
+    public function testReaderDatesOnlyAdvanceForPublishedRevisions(): void
+    {
+        $this->editor();
+        $url = '/admin/editor/api/posts/'.$this->id.'/publish';
+        $live = $this->send('POST', $url, ['version' => $this->save()['version']]);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorCount(1, '.blog-reading time');
+
+        $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $db->update('blog_posts', ['published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null], ['id' => $this->id]);
+        $draft = $this->save($live['version'], 'Corrected');
+        $live = $this->send('POST', $url, ['version' => $draft['version'], 'minor' => true]);
+        $draft = $this->save($live['version'], 'New edition');
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorTextContains('h1', 'Corrected');
+        self::assertSelectorCount(1, '.blog-reading time');
+        self::assertSelectorExists('meta[property="article:modified_time"][content^="2020-03-05"]');
+
+        $live = $this->send('POST', $url, ['version' => $draft['version']]);
+        $crawler = $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorTextContains('.blog-reading', 'Updated');
+        self::assertSelectorCount(2, '.blog-reading time');
+        $schema = json_decode($crawler->filter('script[type="application/ld+json"]')->text(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertStringStartsWith('2020-03-05', $schema['datePublished']);
+        self::assertGreaterThan($schema['datePublished'], $schema['dateModified']);
+
+        $posts = self::getContainer()->get(PostEditor::class);
+        $hidden = $posts->save($this->id, $live['version'], 'Hidden date', 'first-story', $this->document('Body'), showDate: false);
+        $posts->publish($this->id, $hidden->version);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorNotExists('.blog-reading time, meta[property="article:modified_time"], script[type="application/ld+json"]');
+    }
+
+    public function testRevertedAutosaveKeepsLegacyPublicationDateButRealSeoChangesAdvanceIt(): void
+    {
+        $this->editor();
+        $url = '/admin/editor/api/posts/'.$this->id;
+        $live = $this->send('POST', $url.'/publish', ['version' => $this->save()['version']]);
+        $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $db->update('blog_posts', ['published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null], ['id' => $this->id]);
+        $payload = [
+            'title' => 'Our first story', 'slug' => 'first-story', 'excerpt' => 'A short introduction.',
+            'document' => $this->document('The story body.'), 'seo' => [],
+        ];
+        $edited = $this->send('PUT', $url, ['version' => $live['version'], 'title' => 'Temporary title'] + $payload);
+        self::assertTrue($edited['hasUnpublishedChanges']);
+        $reverted = $this->send('PUT', $url, ['version' => $edited['version']] + $payload);
+        self::assertFalse($reverted['hasUnpublishedChanges']);
+        $live = $this->send('POST', $url.'/publish', ['version' => $reverted['version']]);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorExists('meta[property="article:modified_time"][content^="2020-03-05"]');
+        self::assertSelectorCount(1, '.blog-reading time');
+
+        $edited = $this->send('PUT', $url, ['version' => $live['version'], 'seo' => ['title' => 'New search title']] + $payload);
+        self::assertTrue($edited['hasUnpublishedChanges']);
+        $this->send('POST', $url.'/publish', ['version' => $edited['version']]);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorCount(2, '.blog-reading time');
+        self::assertSelectorTextContains('title', 'New search title');
+    }
+
+    public function testReorderedJsonPropertiesKeepReaderDatesButReorderedParagraphsAdvanceThem(): void
+    {
+        $posts = self::getContainer()->get(PostEditor::class);
+        $document = $this->document('First');
+        $document['content'][] = $this->document('Second')['content'][0];
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Order', 'order', $document);
+        $live = $posts->publish($draft->id, $draft->version);
+        $stored = $live->document;
+        $stored['content'][0] = array_reverse($stored['content'][0], true);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $em->getConnection()->update('blog_posts', [
+            'published_document' => json_encode($stored, JSON_THROW_ON_ERROR),
+            'published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null,
+        ], ['id' => $live->id]);
+        $em->clear();
+        self::assertFalse($posts->get($live->id)->hasUnpublishedChanges);
+        $library = self::getContainer()->get(PostLibrary::class);
+        self::assertFalse((bool) $library->list('Order', 'published', 1)['items'][0]['hasUnpublishedChanges']);
+        $live = $posts->publish($live->id, $live->version);
+        $this->browser->request('GET', '/blog/order');
+        self::assertSelectorCount(1, '.blog-reading time');
+
+        $document['content'] = array_reverse($document['content']);
+        $posts = self::getContainer()->get(PostEditor::class);
+        $draft = $posts->save($live->id, $live->version, 'Order', 'order', $document);
+        self::assertTrue($draft->hasUnpublishedChanges);
+        $library = self::getContainer()->get(PostLibrary::class);
+        self::assertTrue((bool) $library->list('Order', 'published', 1)['items'][0]['hasUnpublishedChanges']);
+        $posts->publish($draft->id, $draft->version);
+        $this->browser->request('GET', '/blog/order');
+        self::assertSelectorCount(2, '.blog-reading time');
+    }
+
+    public function testRevisionPreviewsKeepPublicationAndRespectMinorCorrections(): void
+    {
+        $this->editor();
+        $live = $this->send('POST', '/admin/editor/api/posts/'.$this->id.'/publish', ['version' => $this->save()['version']]);
+        $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $db->update('blog_posts', ['published_at' => '2020-03-05 10:00:00', 'published_updated_at' => '2021-06-01 10:00:00'], ['id' => $this->id]);
+        $preview = [
+            'postId' => $this->id, 'title' => 'Updated story', 'document' => $this->document('The story body.'),
+            'slug' => 'first-story', 'excerpt' => 'A short introduction.',
+        ];
+        $unchanged = ['title' => 'Our first story'] + $preview;
+        $this->browser->jsonRequest('POST', '/admin/editor/posts/preview', $unchanged, ['HTTP_X_CSRF_TOKEN' => $this->csrf]);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('.blog-reading time[datetime^="2021-06-01"]');
+        foreach ([true, false] as $minor) {
+            $this->browser->jsonRequest('POST', '/admin/editor/posts/preview', $preview + ['minor' => $minor], ['HTTP_X_CSRF_TOKEN' => $this->csrf]);
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('.blog-reading time[datetime^="2020-03-05"]');
+            self::assertSelectorCount(2, '.blog-reading time');
+            self::assertSelectorCount($minor ? 1 : 0, '.blog-reading time[datetime^="2021-06-01"]');
+        }
+        $this->browser->jsonRequest('POST', '/admin/editor/posts/preview', $preview + ['showDate' => false], ['HTTP_X_CSRF_TOKEN' => $this->csrf]);
+        self::assertSelectorNotExists('.blog-reading time');
+
+        $draft = $this->save($live['version'], 'Updated story');
+        $state = self::getContainer()->get(PublicationWorkflow::class)->share('post', $this->id, $draft['version']);
+        $this->browser->restart();
+        $this->browser->request('GET', $state['preview']['url']);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('.blog-reading time[datetime^="2020-03-05"]');
+        self::assertSelectorCount(2, '.blog-reading time');
+        self::assertSelectorNotExists('.blog-reading time[datetime^="2021-06-01"]');
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorExists('.blog-reading time[datetime^="2021-06-01"]');
     }
 
     private function editor(): array
@@ -168,6 +300,7 @@ final class BlogTest extends WebTestCase
         self::assertSame('/blog/', $config['publicBase']);
         self::assertSame('/admin/posts', $config['listUrl']);
         self::assertSame('/admin/editor/api/posts/'.$this->id, $config['saveUrl']);
+        self::assertTrue($config['supportsMinorCorrections']);
         self::assertSame('/admin/editor/posts/preview', $config['previewUrl']);
         self::assertStringEndsWith(':post:new', $config['recoveryKey']);
         self::assertSelectorExists('.sidebar a[href="/admin/posts"][aria-current="page"]');

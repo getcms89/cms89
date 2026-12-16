@@ -1,0 +1,75 @@
+.analytics-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 1rem;
+}
+.analytics-totals > div,
+.analytics section {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    background: var(--white);
+    border-radius: 1rem;
+}
+.analytics section {
+    margin-top: 1rem;
+}
+.analytics h2 {
+    margin: 0 0 1rem;
+}
+.analytics dd {
+    font-size: 2rem;
+    font-weight: 650;
+    margin: 0;
+}
+.analytics-chart {
+    display: flex;
+    gap: 2px;
+    height: 12rem;
+    position: relative;
+    border-bottom: 1px solid var(--line);
+}
+.analytics-chart > div {
+    flex: 1;
+    background: linear-gradient(to top, var(--green) var(--height), transparent var(--height));
+}
+.analytics-chart > div:hover {
+    background-color: var(--sage);
+}
+.analytics-chart span {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: var(--ink);
+    color: var(--paper);
+    padding: 0.3rem 0.6rem;
+    border-radius: 0.4rem;
+    pointer-events: none;
+}
+.analytics-chart > div:hover span {
+    display: block;
+}
+.analytics-axis {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+}
+.analytics summary {
+    cursor: pointer;
+    margin-top: 1rem;
+}
+.analytics table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.analytics :is(th, td) {
+    text-align: left;
+    padding: 0.6rem;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.analytics :is(th, td):last-child {
+    text-align: right;
+}

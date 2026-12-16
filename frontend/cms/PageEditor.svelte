@@ -53,6 +53,7 @@
     let taxonomyIds = $state.raw(normalizeTaxonomyIds(initial.page.taxonomyIds));
     let reading = $state.raw(initial.page.reading || { seriesId: null, showToc: false });
     let showTitle = $state(initial.page.showTitle ?? true);
+    let minor = $state(false);
     let showDate = $state(initial.page.showDate ?? true);
     let document = $state.raw(initial.page.document);
     let publication = $state(initial.page.status);
@@ -337,9 +338,11 @@
             await save();
             if (queue.version === 0) throw new Error('Write a title or some content and save the draft first.');
             const data = { version: queue.version };
+            if (isPost && action === 'publish' && minor) data.minor = true;
             if (action === 'publish' && initial.publicationUrl) data.scheduleRevision = scheduleRevision;
             const result = await request(endpoint('/' + action), 'POST', data);
             queue.version = savedVersion = result.version;
+            minor = false;
             publication = result.status;
             pending = result.hasUnpublishedChanges;
             publicSlug = result.publishedSlug;
@@ -502,7 +505,7 @@
                               featuredImage,
                               taxonomyIds,
                               reading,
-                              ...(savedVersion > 0 ? { postId: pageId } : {}),
+                              ...(savedVersion > 0 ? { postId: pageId, slug, minor } : {}),
                           }
                         : { sidebar }),
                 }),
@@ -547,6 +550,7 @@
             applyDraft(result);
             queue.acceptCurrent();
             queue.version = savedVersion = result.version;
+            minor = false;
             publication = result.status;
             publicSlug = result.publishedSlug;
             pending = result.hasUnpublishedChanges;
@@ -1291,6 +1295,12 @@
                             }}
                         /><span>Show publication date</span></label
                     >
+                    {#if isPost && initial.supportsMinorCorrections && publication === 'published'}
+                        <label class="page-display-option">
+                            <input type="checkbox" bind:checked={minor} disabled={locked} />
+                            <span>Minor correction · keep the current date when publishing now</span>
+                        </label>
+                    {/if}
                     <p class="microcopy"
                         >Keep a title to find this {contentLabel} in the admin, menus and browser tabs. You can hide it on
                         the website and add your own heading in the content.</p

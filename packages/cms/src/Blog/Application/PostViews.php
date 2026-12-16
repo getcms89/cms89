@@ -37,7 +37,7 @@ final class PostViews
             $post->getPublishedDocument(), $excerpt, $post->getPublishedAt(),
             $post->isPublishedShowTitle(), $post->isPublishedShowDate(), $post->getPublishedFeaturedImage(),
             $post->getPublishedTaxonomyIds(), $post->getPublishedSeo(), $post->getPublishedReading(),
-            $post->getPublishedExcerpt() ?? '', $plainText,
+            $post->getPublishedExcerpt() ?? '', $plainText, $post->getPublishedUpdatedAt(),
         );
     }
 

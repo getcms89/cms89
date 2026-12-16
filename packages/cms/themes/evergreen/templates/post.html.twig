@@ -9,7 +9,7 @@
         <header class="article-header post-heading">
             {% if show_date or category %}<p class="eyebrow post-kicker">
                 {% if category %}<a class="post-category" href="{{ category.url }}">{{ category.name }}</a>{% endif %}
-                {% if show_date %}<time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{% endif %}
+                {% if show_date %}<time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{{ slots.updated|default("") }}{% endif %}
             </p>{% endif %}
             {% if post.showTitle %}<h1>{{ post.title }}</h1>{% endif %}
             {% if post.showTitle and post.summary|default('')|trim %}<p class="post-deck">{{ post.summary }}</p>{% endif %}
@@ -24,7 +24,7 @@
         {% if sidebar %}
             <aside class="theme-post-sidebar" aria-label="{{ 'Post details'|trans }}">
                 {% if settings.sidebarHeading|trim %}<h2 class="theme-post-sidebar-title">{{ settings.sidebarHeading|trans }}</h2>{% endif %}
-                {% if post.showDate %}<section class="theme-post-published"><h3>{{ 'Published'|trans }}</h3><time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time></section>{% endif %}
+                {% if post.showDate %}<section class="theme-post-published"><h3>{{ 'Published'|trans }}</h3><time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{{ slots.updated|default("") }}</section>{% endif %}
                 {% if settings.showTopics and slots.topics|trim %}{{ slots.topics }}{% endif %}
                 <nav class="theme-post-actions" aria-label="{{ 'Post actions'|trans }}">
                     <a href="{{ urls.blog }}">{{ 'All posts'|trans }} <span aria-hidden="true">→</span></a>

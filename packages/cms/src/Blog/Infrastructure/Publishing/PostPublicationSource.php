@@ -73,6 +73,6 @@ final readonly class PostPublicationSource implements PublicationSource, ReviewD
             }
         }
 
-        return ['template' => '@editor/preview.html.twig', 'values' => ['preview_type' => 'post', 'preview_title' => $s['title'], 'document' => $s['document'], 'show_title' => $s['showTitle'], 'show_date' => $s['showDate'], 'seo' => $s['seo'], 'excerpt' => $s['excerpt'], 'featured_image' => $s['featuredImage'], 'post_terms' => $terms, 'reading_options' => $s['reading'] ?? [], 'preview_post_id' => $id]];
+        return ['template' => '@editor/preview.html.twig', 'values' => ['preview_type' => 'post', 'preview_title' => $s['title'], 'document' => $s['document'], 'show_title' => $s['showTitle'], 'show_date' => $s['showDate'], 'seo' => $s['seo'], 'excerpt' => $s['excerpt'], 'featured_image' => $s['featuredImage'], 'post_terms' => $terms, 'reading_options' => $s['reading'] ?? [], 'preview_post_id' => $id, 'preview_dates' => $this->editor->previewDates($id, $s)]];
     }
 }

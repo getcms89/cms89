@@ -54,15 +54,18 @@ final class AnalyticsTest extends WebTestCase
         TestDatabase::reset($em);
         $container->get(ManageUsers::class)->create('admin@example.test', 'test-password-123', 'admin');
         $container->get(PluginManager::class)->enable('analytics', 0);
+        $today = $container->get(ViewCounts::class)->today();
         $em->getConnection()->insert('plugin_analytics_daily', [
-            'day' => gmdate('Y-m-d'), 'content_id' => str_repeat('a', 32), 'kind' => 'page', 'views' => 0,
+            'day' => $today->format('Y-m-d'), 'content_id' => str_repeat('a', 32), 'kind' => 'page', 'views' => 0,
         ]);
         $client->request('GET', '/login');
         $client->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
         $client->request('GET', '/admin/plugins/analytics/7');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('.analytics-chart');
+        self::assertSelectorTextSame('#totals dd', '0');
         self::assertSelectorTextContains('.analytics', 'No views recorded');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
     }
 
     public function testPublicViewsAndPrivateReports(): void

@@ -8,18 +8,20 @@
 <dl class="analytics-totals" id="totals">
     {% for key,metric in metrics %}
         {% set visitorMetric = key in ['visitors','sessions'] %}
-        {% set count = visitorMetric ? browsers[key] ?? null : report.current[key] %}
+        {% set count = visitorMetric ? browsers[key] ?? null : (report.observed ? report.current[key] : null) %}
         {% set previous = visitorMetric ? visits.previous[key] ?? null : report.previous[key] %}
         {% set comparable = visitorMetric ? not (visits.partial ?? true) : not report.partial %}
         <div>
             <dt>{{ icons.icon(metric[1], 17) }}{{ metric[0] }}</dt>
             <dd>{{ count is null ? '—' : count|number_format }}</dd>
-            {% if comparable and previous is not null %}
+            {% if count is null %}
+                <small>{{ visitorMetric ? 'No visitor data' : 'No view data' }}</small>
+            {% elseif comparable and previous is not null %}
                 {{ _self.comparison(count, previous) }}
             {% elseif key == 'all' and not item and showVisitors %}
                 <small>{{ report.current.post|number_format }} {{ report.current.post == 1 ? 'post view' : 'post views' }} · {{ report.current.page|number_format }} {{ report.current.page == 1 ? 'page view' : 'page views' }}</small>
             {% elseif visitorMetric %}
-                <small>{{ count is null ? 'No visitor data' : (key == 'visitors' ? 'Consenting browsers' : '30 min inactivity limit') }}</small>
+                <small>{{ key == 'visitors' ? 'Consenting browsers' : '30 min inactivity limit' }}</small>
             {% else %}
                 <small>Includes repeat views</small>
             {% endif %}

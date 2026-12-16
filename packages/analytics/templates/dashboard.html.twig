@@ -37,7 +37,18 @@
     {% include '@Cms89Analytics/_period.html.twig' %}
     {% if report.todayKey == report.end %}<p class="analytics-today microcopy">Today is still in progress.</p>{% endif %}
     {% include '@Cms89Analytics/_totals.html.twig' %}
-    {% if not peak %}<p class="notice">No views recorded in this period. Visits by signed-in editors and administrators are excluded.</p>{% endif %}
+    {% if not peak %}
+        <p class="notice">
+            {% if report.first and not report.observed %}
+                No view data is available for this period.
+            {% else %}
+                No views recorded in this period. Visits by signed-in editors and administrators are excluded.
+            {% endif %}
+            {% if not hasTraffic and report.partial and report.first %}
+                Available history starts on {{ report.first|date('M j, Y') }}.
+            {% endif %}
+        </p>
+    {% endif %}
     {% if hasTraffic or showVisitors %}
         <div class="{{ hasTraffic and showVisitors ? 'plugin-workspace-grid' : 'analytics-grid' }}">
             {% if hasTraffic %}{% include '@Cms89Analytics/_traffic.html.twig' %}{% endif %}

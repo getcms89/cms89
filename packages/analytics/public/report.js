@@ -56,23 +56,21 @@
         const controls = plot.parentElement.querySelector('.analytics-pan');
         const earlier = controls.querySelector('[data-earlier]');
         const later = controls.querySelector('[data-later]');
-        let initialized = false;
-        function update() {
+        let atLatest = true;
+        function update(resized) {
             if (!plot.clientWidth) return;
             const end = plot.scrollWidth - plot.clientWidth;
-            if (!initialized) {
-                plot.scrollLeft = end;
-                initialized = true;
-            }
+            if (resized && atLatest) plot.scrollLeft = end;
+            atLatest = plot.scrollLeft >= end - 1;
             controls.hidden = end <= 0;
             plot.tabIndex = end > 0 ? 0 : -1;
             earlier.disabled = plot.scrollLeft <= 0;
-            later.disabled = plot.scrollLeft >= end - 1;
+            later.disabled = atLatest;
         }
         earlier.addEventListener('click', () => plot.scrollBy(-plot.clientWidth, 0));
         later.addEventListener('click', () => plot.scrollBy(plot.clientWidth, 0));
-        plot.addEventListener('scroll', update);
-        new ResizeObserver(update).observe(plot);
+        plot.addEventListener('scroll', () => update(false));
+        new ResizeObserver(() => update(true)).observe(plot);
     }
 
     const tabs = Array.from(document.querySelectorAll('[data-series]'));

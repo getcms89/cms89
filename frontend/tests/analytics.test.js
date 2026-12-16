@@ -350,7 +350,7 @@ test('report ranking buttons sort the same content rows and expose the active ch
     }
 });
 
-test('long charts start on the latest dates, page both ways and hide controls when all dates fit', () => {
+test('long charts follow the latest dates on resize unless the reader has scrolled back', () => {
     const window = new Window();
     const { document } = window;
     try {
@@ -373,7 +373,7 @@ test('long charts start on the latest dates, page both ways and hide controls wh
             scrollWidth: { get: () => Math.max(width, 1200) },
         });
         plot.scrollBy = (distance) => {
-            plot.scrollLeft += distance;
+            plot.scrollLeft = Math.max(0, Math.min(plot.scrollWidth - width, plot.scrollLeft + distance));
             plot.dispatchEvent(new window.Event('scroll'));
         };
         class ResizeObserver {
@@ -392,15 +392,32 @@ test('long charts start on the latest dates, page both ways and hide controls wh
         assert.equal(controls.hidden, false);
         assert.equal(plot.scrollLeft, 600);
         assert.equal(later.disabled, true);
+        width = 400;
+        update();
+        assert.equal(plot.scrollLeft, 800);
+        assert.equal(later.disabled, true);
+        earlier.click();
+        assert.equal(plot.scrollLeft, 400);
+        width = 300;
+        update();
+        assert.equal(plot.scrollLeft, 400);
+        assert.equal(later.disabled, false);
+        earlier.click();
         earlier.click();
         assert.equal(plot.scrollLeft, 0);
         assert.equal(earlier.disabled, true);
+        width = 600;
+        update();
         later.click();
         assert.equal(plot.scrollLeft, 600);
         width = 1400;
         update();
         assert.equal(controls.hidden, true);
         assert.equal(plot.tabIndex, -1);
+        width = 500;
+        update();
+        assert.equal(plot.scrollLeft, 700);
+        assert.equal(later.disabled, true);
     } finally {
         window.close();
     }

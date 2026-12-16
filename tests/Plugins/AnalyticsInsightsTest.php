@@ -568,6 +568,33 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertSelectorTextSame('#paths a[href*="'.$zero->getId().'"]', '0');
     }
 
+    public function testPeriodBeforeViewHistoryShowsUnavailableTotalsAndTheFirstTrackedDate(): void
+    {
+        $container = self::getContainer();
+        $counts = $container->get(ViewCounts::class);
+        $counts->record('page', $this->page->getId());
+        $today = $counts->today();
+        $yesterday = $today->modify('-1 day')->format('Y-m-d');
+        $url = '/admin/plugins/analytics?from='.$yesterday.'&to='.$yesterday;
+        $this->login();
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#traffic');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
+        self::assertSelectorTextNotContains('.analytics', 'No views recorded');
+        self::assertSelectorTextSame('#totals dd', '—');
+        self::assertSelectorTextSame('#totals div:nth-child(2) dd', '—');
+        self::assertSelectorTextSame('#totals div:nth-child(3) dd', '—');
+
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('#totals dd', '—');
+        self::assertSelectorTextNotContains('#totals', '0 post views');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
+    }
+
     public function testAdvancedReportSeparatesViewAndVisitorHistoryAndKeepsCategoryComparisons(): void
     {
         $container = self::getContainer();

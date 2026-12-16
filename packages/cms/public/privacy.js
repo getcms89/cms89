@@ -139,6 +139,7 @@
             }
 
             let openedWith;
+            let unconfirmed;
             let fromFooter = false;
             function customizeChoices(editing) {
                 dialog.scrollTop = 0;
@@ -167,7 +168,7 @@
                 customizeChoices(manual);
                 open.setAttribute('aria-expanded', 'true');
                 if (!warning.hidden) showWarning();
-                else if (manual) (category ? dialog.querySelector('h2') : choices[0]).focus({ preventScroll: true });
+                else if (manual) (category ? dialog.querySelector('h2') : choices[0]).focus();
             }
             function close() {
                 if (!dialog.open) return;
@@ -202,14 +203,14 @@
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
+                    unconfirmed = null;
                 } catch {
-                    const previous = current ?? stored;
-                    let removed = false;
                     try {
                         localStorage.removeItem(storageKey);
-                        removed = true;
+                        unconfirmed = null;
                     } catch {
-                        /* Storage is inaccessible. */
+                        // Failed reads on subsequent retries cannot prove an earlier grant is gone.
+                        unconfirmed = current ?? stored ?? unconfirmed;
                     }
                     stored = record();
                     openedWith = stored;
@@ -217,7 +218,7 @@
                     reflectSelection(next);
                     showWarning();
                     // Unload page-only scripts, but never reload into a grant we failed to revoke.
-                    const remaining = stored ?? (removed ? null : previous);
+                    const remaining = stored ?? unconfirmed;
                     if (withdrawn && !remaining?.allowed?.some((category) => !next.includes(category))) {
                         try {
                             window.sessionStorage.setItem(unsavedKey, '1');
@@ -276,7 +277,8 @@
             try {
                 if (window.sessionStorage.getItem(unsavedKey)) {
                     window.sessionStorage.removeItem(unsavedKey);
-                    if (dialog.open) showWarning();
+                    if (!dialog.open) show();
+                    showWarning();
                 }
             } catch {
                 // Session storage is optional.

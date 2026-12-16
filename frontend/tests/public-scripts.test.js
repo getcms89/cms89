@@ -426,6 +426,54 @@ test('a failed withdrawal with an undeletable grant can be retried before reload
     window.close();
 });
 
+test('repeated storage failures cannot reload into an inaccessible saved grant', () => {
+    const saved = { revision: 'v1', allowed: ['analytics'] };
+    const { window, document, context, localStorage, reloads } = page(saved, { single: true });
+    document.querySelector('[data-open]').click();
+    context.localStorage = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        document.querySelector('[data-reject]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(reloads(), 0);
+    }
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)), saved);
+    context.localStorage = localStorage;
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
+test('the warning survives a partial withdrawal even when a stored refusal remains', () => {
+    const saved = { revision: 'v1', allowed: [] };
+    const first = page(saved);
+    const fail = () => {
+        throw new Error('Storage is read-only');
+    };
+    first.context.localStorage = {
+        getItem: first.localStorage.getItem.bind(first.localStorage),
+        setItem: fail,
+        removeItem: fail,
+    };
+    first.document.querySelector('[data-open]').click();
+    first.document.querySelector('[data-back]').click();
+    first.document.querySelector('[data-accept]').click();
+    first.document.querySelector('[data-customize]').click();
+    first.document.querySelector('input[value=analytics]').checked = false;
+    first.document.querySelector('[data-save]').click();
+    assert.equal(first.reloads(), 1);
+    const key = storageKey + ':unsaved';
+    const next = page(saved, { defer: true });
+    next.window.sessionStorage.setItem(key, first.window.sessionStorage.getItem(key));
+    first.window.close();
+    next.ready();
+    assert.equal(next.document.querySelector('dialog').open, true);
+    assert.equal(next.document.querySelector('[role=alert]').hidden, false);
+    assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+    assert.equal(next.window.sessionStorage.getItem(key), null);
+    next.window.close();
+});
+
 test('other tabs apply rejection and successive grants without reloading or repeating scripts', () => {
     const { window, document, localStorage, reloads } = page();
     const update = (allowed) => {

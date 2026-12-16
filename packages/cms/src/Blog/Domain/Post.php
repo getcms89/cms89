@@ -239,13 +239,13 @@ final class Post
         $candidate ??= $this->draftSnapshot();
 
         return $candidate->reading !== $this->getPublishedReading()
-            || $candidate->seo !== $this->publishedSeo
+            || !PostSnapshot::sameValue($candidate->seo, $this->publishedSeo)
             || $candidate->taxonomyIds !== $this->publishedTaxonomyIds
             || $candidate->title !== $this->publishedTitle
             || $candidate->slug !== $this->publishedSlug
-            || $candidate->document !== $this->publishedDocument
+            || !PostSnapshot::sameValue($candidate->document, $this->publishedDocument)
             || $candidate->excerpt !== $this->publishedExcerpt
-            || $candidate->featuredImage !== $this->publishedFeaturedImage
+            || !PostSnapshot::sameValue($candidate->featuredImage, $this->publishedFeaturedImage)
             || $candidate->showTitle !== $this->publishedShowTitle
             || $candidate->showDate !== $this->publishedShowDate;
     }

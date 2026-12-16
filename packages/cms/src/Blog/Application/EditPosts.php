@@ -132,7 +132,7 @@ final readonly class EditPosts implements PostRevisionEditor
     private static function matchingSeo(Post $post, array $seo): array
     {
         $published = $post->getPublishedSeo();
-        if (null !== $post->getPublishedAt() && ($seo ?: SeoMetadata::defaults()) === ($published ?: SeoMetadata::defaults())) {
+        if (null !== $post->getPublishedAt() && PostSnapshot::sameValue($seo ?: SeoMetadata::defaults(), $published ?: SeoMetadata::defaults())) {
             return $published;
         }
 
@@ -209,6 +209,8 @@ final readonly class EditPosts implements PostRevisionEditor
             }
         }
         $post->publishSnapshot($scheduled, $at);
+        // The restored draft may have been autosaved before empty SEO was normalized.
+        $post->setSeo(self::matchingSeo($post, $post->getSeo()));
         $this->posts->save($post);
     }
 

@@ -117,6 +117,35 @@ final class BlogTest extends WebTestCase
         self::assertSelectorTextContains('title', 'New search title');
     }
 
+    public function testReorderedJsonPropertiesKeepReaderDatesButReorderedParagraphsAdvanceThem(): void
+    {
+        $posts = self::getContainer()->get(PostEditor::class);
+        $document = $this->document('First');
+        $document['content'][] = $this->document('Second')['content'][0];
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Order', 'order', $document);
+        $live = $posts->publish($draft->id, $draft->version);
+        $stored = $live->document;
+        $stored['content'][0] = array_reverse($stored['content'][0], true);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $em->getConnection()->update('blog_posts', [
+            'published_document' => json_encode($stored, JSON_THROW_ON_ERROR),
+            'published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null,
+        ], ['id' => $live->id]);
+        $em->clear();
+        self::assertFalse($posts->get($live->id)->hasUnpublishedChanges);
+        $live = $posts->publish($live->id, $live->version);
+        $this->browser->request('GET', '/blog/order');
+        self::assertSelectorCount(1, '.blog-reading time');
+
+        $document['content'] = array_reverse($document['content']);
+        $posts = self::getContainer()->get(PostEditor::class);
+        $draft = $posts->save($live->id, $live->version, 'Order', 'order', $document);
+        self::assertTrue($draft->hasUnpublishedChanges);
+        $posts->publish($draft->id, $draft->version);
+        $this->browser->request('GET', '/blog/order');
+        self::assertSelectorCount(2, '.blog-reading time');
+    }
+
     public function testRevisionPreviewsKeepPublicationAndRespectMinorCorrections(): void
     {
         $this->editor();

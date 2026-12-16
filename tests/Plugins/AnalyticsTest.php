@@ -45,6 +45,26 @@ final class AnalyticsTest extends WebTestCase
         self::assertSame(1, $report['daily']['2026-09-10']);
     }
 
+    public function testDashboardSkipsTheChartWhenRankedRowsHaveAZeroPeak(): void
+    {
+        $client = self::createClient();
+        $client->setServerParameter('REMOTE_ADDR', TestNetwork::address());
+        $container = self::getContainer();
+        $em = $container->get(EntityManagerInterface::class);
+        TestDatabase::reset($em);
+        $container->get(ManageUsers::class)->create('admin@example.test', 'test-password-123', 'admin');
+        $container->get(PluginManager::class)->enable('analytics', 0);
+        $em->getConnection()->insert('plugin_analytics_daily', [
+            'day' => gmdate('Y-m-d'), 'content_id' => str_repeat('a', 32), 'kind' => 'page', 'views' => 0,
+        ]);
+        $client->request('GET', '/login');
+        $client->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
+        $client->request('GET', '/admin/plugins/analytics/7');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('.analytics-chart');
+        self::assertSelectorTextContains('.analytics', 'No views recorded');
+    }
+
     public function testPublicViewsAndPrivateReports(): void
     {
         $client = self::createClient();

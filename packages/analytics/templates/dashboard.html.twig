@@ -24,11 +24,11 @@
             </div>
         {% endfor %}
     </dl>
-    {% if report.top %}
+    {% set peak = max(report.daily) %}
+    {% if peak > 0 %}
         <section>
             <h2>Daily views</h2>
             <div class="analytics-chart" aria-hidden="true">
-                {% set peak = max(report.daily) %}
                 {% for day, views in report.daily %}
                     <div style="--height: {{ views * 100 / peak }}%">
                         <span>{{ day }} · {{ views }} views</span>

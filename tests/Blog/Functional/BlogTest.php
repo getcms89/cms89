@@ -89,6 +89,34 @@ final class BlogTest extends WebTestCase
         self::assertSelectorNotExists('.blog-reading time, meta[property="article:modified_time"], script[type="application/ld+json"]');
     }
 
+    public function testRevertedAutosaveKeepsLegacyPublicationDateButRealSeoChangesAdvanceIt(): void
+    {
+        $this->editor();
+        $url = '/admin/editor/api/posts/'.$this->id;
+        $live = $this->send('POST', $url.'/publish', ['version' => $this->save()['version']]);
+        $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $db->update('blog_posts', ['published_at' => '2020-03-05 10:00:00', 'published_updated_at' => null], ['id' => $this->id]);
+        $payload = [
+            'title' => 'Our first story', 'slug' => 'first-story', 'excerpt' => 'A short introduction.',
+            'document' => $this->document('The story body.'), 'seo' => [],
+        ];
+        $edited = $this->send('PUT', $url, ['version' => $live['version'], 'title' => 'Temporary title'] + $payload);
+        self::assertTrue($edited['hasUnpublishedChanges']);
+        $reverted = $this->send('PUT', $url, ['version' => $edited['version']] + $payload);
+        self::assertFalse($reverted['hasUnpublishedChanges']);
+        $live = $this->send('POST', $url.'/publish', ['version' => $reverted['version']]);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorExists('meta[property="article:modified_time"][content^="2020-03-05"]');
+        self::assertSelectorCount(1, '.blog-reading time');
+
+        $edited = $this->send('PUT', $url, ['version' => $live['version'], 'seo' => ['title' => 'New search title']] + $payload);
+        self::assertTrue($edited['hasUnpublishedChanges']);
+        $this->send('POST', $url.'/publish', ['version' => $edited['version']]);
+        $this->browser->request('GET', '/blog/first-story');
+        self::assertSelectorCount(2, '.blog-reading time');
+        self::assertSelectorTextContains('title', 'New search title');
+    }
+
     public function testRevisionPreviewsKeepPublicationAndRespectMinorCorrections(): void
     {
         $this->editor();

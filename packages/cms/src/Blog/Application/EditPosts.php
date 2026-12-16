@@ -112,7 +112,7 @@ final readonly class EditPosts implements PostRevisionEditor
         }
         $post->setTaxonomyIds($taxonomyIds);
         if (null !== $seo) {
-            $post->setSeo($seo);
+            $post->setSeo(self::matchingSeo($post, $seo));
         }
         if (null !== $reading) {
             $post->setReading($reading);
@@ -120,6 +120,23 @@ final readonly class EditPosts implements PostRevisionEditor
         $this->posts->save($post);
 
         return PostViews::editor($post);
+    }
+
+    /**
+     * Keep the live representation when a legacy empty SEO object and editor defaults are equivalent.
+     *
+     * @param array<string, mixed> $seo
+     *
+     * @return array<string, mixed>
+     */
+    private static function matchingSeo(Post $post, array $seo): array
+    {
+        $published = $post->getPublishedSeo();
+        if (null !== $post->getPublishedAt() && ($seo ?: SeoMetadata::defaults()) === ($published ?: SeoMetadata::defaults())) {
+            return $published;
+        }
+
+        return $seo;
     }
 
     public function previewDates(string $id, array $snapshot, bool $minor = false): ?array
@@ -130,15 +147,10 @@ final readonly class EditPosts implements PostRevisionEditor
         }
         $ids = array_values(array_unique($snapshot['taxonomyIds']));
         sort($ids);
-        // A preview expands legacy empty SEO into defaults even when the editor made no changes.
-        $seo = $snapshot['seo'];
-        if ([] === $post->getPublishedSeo() && SeoMetadata::defaults() === $seo) {
-            $seo = [];
-        }
         $candidate = new PostSnapshot(
             trim($snapshot['title']), trim($snapshot['slug'] ?? $post->getSlug()), $snapshot['document'], '',
             $snapshot['showTitle'], $snapshot['showDate'], trim($snapshot['excerpt']), $snapshot['featuredImage'],
-            $ids, $seo, ReadingOptions::normalize($snapshot['reading'] ?? []),
+            $ids, self::matchingSeo($post, $snapshot['seo']), ReadingOptions::normalize($snapshot['reading'] ?? []),
         );
 
         return [
@@ -153,6 +165,7 @@ final readonly class EditPosts implements PostRevisionEditor
     {
         $post = $this->posts->find($id) ?? throw new PostMissing();
         self::expect($post, $version);
+        $post->setSeo(self::matchingSeo($post, $post->getSeo()));
         $post->publish(minor: $minor);
         $this->posts->save($post);
 
@@ -181,7 +194,7 @@ final readonly class EditPosts implements PostRevisionEditor
         $scheduled = new PostSnapshot(
             $snapshot['title'], $snapshot['slug'], $document, $this->documents->plainText($document),
             $snapshot['showTitle'], $snapshot['showDate'], $snapshot['excerpt'], $snapshot['featuredImage'],
-            $snapshot['taxonomyIds'], $snapshot['seo'], $snapshot['reading'] ?? [],
+            $snapshot['taxonomyIds'], self::matchingSeo($post, $snapshot['seo']), $snapshot['reading'] ?? [],
         );
         $other = $this->posts->findBySlug($scheduled->slug);
         if (null !== $other && $other->getId() !== $id) {

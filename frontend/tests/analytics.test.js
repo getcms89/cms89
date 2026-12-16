@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../../packages/analytics/public/view.js', import.meta.url), 'utf8');
 
-test('each cached document counts once when visible and sends no referrer or visitor data', () => {
+test('each cached document counts once when visible and sends no referrer or request body', () => {
     const calls = [];
     const endpoint = '/_analytics/post/' + 'a'.repeat(32);
     for (const initial of ['hidden', 'visible']) {

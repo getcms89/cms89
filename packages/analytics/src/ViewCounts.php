@@ -85,11 +85,25 @@ final readonly class ViewCounts
             $daily[$today->modify("-$offset days")->format('Y-m-d')] = 0;
         }
         $current = $previous = ['all' => 0, 'post' => 0, 'page' => 0];
+        // Read totals and rankings in one statement so a concurrent view cannot split the report.
+        $top = [];
         $rows = $this->db->fetchAllAssociative(
-            'SELECT day, kind, SUM(views) AS hits FROM plugin_analytics_daily WHERE day BETWEEN ? AND ? GROUP BY day, kind',
-            [$today->modify('-'.(2 * $days - 1).' days')->format('Y-m-d'), $end],
+            'SELECT day, kind, NULL AS content_id, SUM(views) AS hits FROM plugin_analytics_daily
+             WHERE day BETWEEN ? AND ? GROUP BY day, kind
+             UNION ALL
+             SELECT NULL, kind, content_id, hits FROM (
+                 SELECT kind, content_id, SUM(views) AS hits FROM plugin_analytics_daily
+                 WHERE day BETWEEN ? AND ? GROUP BY kind, content_id
+                 ORDER BY hits DESC, kind, content_id LIMIT 20
+             ) AS ranked
+             ORDER BY hits DESC, kind, content_id',
+            [$today->modify('-'.(2 * $days - 1).' days')->format('Y-m-d'), $end, $since, $end],
         );
         foreach ($rows as $row) {
+            if (null !== $row['content_id']) {
+                $top[] = $row;
+                continue;
+            }
             $hits = (int) $row['hits'];
             if ($row['day'] < $since) {
                 $previous[$row['kind']] += $hits;
@@ -100,11 +114,6 @@ final readonly class ViewCounts
                 $current['all'] += $hits;
             }
         }
-        $top = $this->db->fetchAllAssociative(
-            'SELECT kind, content_id, SUM(views) AS hits FROM plugin_analytics_daily
-             WHERE day BETWEEN ? AND ? GROUP BY kind, content_id ORDER BY hits DESC, kind, content_id LIMIT 20',
-            [$since, $end],
-        );
         $ids = ['post' => [], 'page' => []];
         foreach ($top as $item) {
             $ids[$item['kind']][] = $item['content_id'];

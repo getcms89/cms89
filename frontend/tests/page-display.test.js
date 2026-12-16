@@ -599,6 +599,7 @@ function postConfiguration(page = {}) {
         ...config,
         contentType: 'post',
         mediaContentType: 'post',
+        supportsMinorCorrections: true,
         saveUrl: '/admin/editor/api/posts/' + pageId,
         editUrl: '/admin/editor/posts/' + pageId,
         previewUrl: '/admin/editor/post-preview',
@@ -607,6 +608,48 @@ function postConfiguration(page = {}) {
         recoveryKey: 'test:display:post:' + pageId,
     };
 }
+test('editors without revision support keep the original publish controls', async () => {
+    const { target } = create({
+        ...postConfiguration({ status: 'published', publishedSlug: 'homepage', hasUnpublishedChanges: true }),
+        supportsMinorCorrections: false,
+    });
+    await settle();
+    assert.doesNotMatch(target.textContent, /Minor correction/);
+    assert.equal(button(target, 'Update live post').disabled, false);
+});
+
+test('the private preview receives the current minor correction choice', async () => {
+    const { target, requests } = create(
+        postConfiguration({ status: 'published', publishedSlug: 'homepage', hasUnpublishedChanges: true }),
+        async () => ({ ok: true, redirected: false, text: async () => '<p>Preview</p>' }),
+    );
+    await settle();
+    const minor = [...target.querySelectorAll('label')].find((label) => label.textContent.includes('Minor correction'));
+    minor.querySelector('input').click();
+    button(target, 'Preview').click();
+    await settle();
+    assert.equal(requests[0].payload.minor, true);
+    assert.equal(requests[0].payload.postId, pageId);
+    assert.equal(requests[0].payload.slug, 'homepage');
+});
+
+test('a minor correction applies only to the next post publication and survives a draft save', async () => {
+    const { target, requests } = create(
+        postConfiguration({ status: 'published', publishedSlug: 'homepage', hasUnpublishedChanges: true }),
+    );
+    await settle();
+    const minor = [...target.querySelectorAll('label')]
+        .find((label) => label.textContent.includes('Minor correction'))
+        .querySelector('input');
+    minor.click();
+    await enterExcerpt(target, 'A spelling correction');
+    button(target, 'Update live post').click();
+    await settle();
+    assert.equal(requests[0].payload.minor, undefined);
+    assert.deepEqual(requests.at(-1).payload, { version: 4, minor: true });
+    assert.equal(minor.checked, false);
+});
+
 async function enterExcerpt(target, text) {
     const input = target.querySelector('.post-excerpt');
     assert.ok(input);

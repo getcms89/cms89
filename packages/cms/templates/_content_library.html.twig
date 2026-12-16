@@ -1,5 +1,7 @@
 {% import '@cms/_icons.html.twig' as ui %}
 {% set icon = icon|default('page') %}
+{% set show_views = cms89_analytics is defined and is_granted('ROLE_ADMIN') and cms89_analytics.enabled %}
+{% set counts = show_views ? cms89_analytics.library(singular, library.items|map(item => item.id)) : {} %}
 {% set filtered = query.parameters(1) is not empty %}
 {% set context = query.parameters(library.page) %}
 {% set back = context ? {back: context} : {} %}
@@ -61,6 +63,9 @@
                                         <div>
                                             <a data-library-focus="edit-{{ item.id }}" class="page-title" href="{{ path(edit_route, edit_parameters) }}">{{ item.title }}</a>
                                             <small class="content-library-slug">{{ path(live_route, {slug: item.slug}) }}</small>
+                                            {% if show_views %}
+                                                <small>Views · {{ counts[item.id].recent ?? 0 }} in 30 days · {{ counts[item.id].total ?? 0 }} total</small>
+                                            {% endif %}
                                             {% if is_homepage or is_blog_page %}
                                                 <div class="content-library-labels">
                                                     {% if is_homepage %}<span class="badge">{{ published ? 'Homepage' : 'Selected homepage' }}</span>{% endif %}

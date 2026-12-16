@@ -1,0 +1,66 @@
+{% extends '@cms/base.html.twig' %}
+{% block title %}Analytics · CMS89{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ asset('bundles/cms89analytics/report.css') }}">{% endblock %}
+{% block body %}
+<div class="analytics">
+    <div class="page-heading">
+        <h1>Analytics</h1>
+        <nav class="row-actions" aria-label="Reporting period">
+            {% for days in [7, 30, 90] %}
+                <a class="button button-small{{ days != report.days ? ' button-secondary' : '' }}" href="{{ path('admin_analytics', {days: days}) }}" {% if days == report.days %}aria-current="page"{% endif %}>{{ days }} days</a>
+            {% endfor %}
+        </nav>
+    </div>
+    {% if not enabled %}<p class="notice">Counting is off. <a href="{{ plugin_list_url('analytics') }}">Enable Analytics in Plugins</a> to start collecting views.</p>{% endif %}
+    <p>{{ report.since }} – {{ report.end }} · Includes today. Each visit to a page or post counts as a view, including repeat visits.</p>
+    <dl class="analytics-totals">
+        {% for key, label in {all: 'Total views', post: 'Blog post views', page: 'Page views'} %}
+            {% set count = report.current[key] %}
+            {% set before = report.previous[key] %}
+            <div>
+                <dt>{{ label }}</dt>
+                <dd>{{ count|number_format }}</dd>
+                <small>{% if before %}{{ count > before ? '+' : '' }}{{ ((count - before) * 100 / before)|round(1) }}% · {% endif %}{{ before|number_format }} in the previous {{ report.days }} days</small>
+            </div>
+        {% endfor %}
+    </dl>
+    {% if report.top %}
+        <section>
+            <h2>Daily views</h2>
+            <div class="analytics-chart" aria-hidden="true">
+                {% set peak = max(report.daily) %}
+                {% for day, views in report.daily %}
+                    <div style="--height: {{ views * 100 / peak }}%">
+                        <span>{{ day }} · {{ views }} views</span>
+                    </div>
+                {% endfor %}
+            </div>
+            <div class="analytics-axis"><span>{{ report.since }}</span><span>Peak · {{ peak|number_format }}</span><span>{{ report.end }}</span></div>
+            <details>
+                <summary>Daily counts</summary>
+                <table>
+                    <thead><tr><th>Date</th><th>Views</th></tr></thead>
+                    <tbody>
+                        {% for day, views in report.daily|reverse(true) %}
+                            <tr><td>{{ day }}</td><td>{{ views|number_format }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+        </section>
+        <section class="analytics-ranking">
+            <h2>Most viewed</h2>
+            <table>
+                <thead><tr><th>Title</th><th>Type</th><th>Views</th></tr></thead>
+                <tbody>
+                    {% for item in report.top %}
+                        <tr><td>{{ item.title }}</td><td>{{ item.kind|capitalize }}</td><td>{{ item.hits|number_format }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% else %}
+        <p class="notice">No views recorded in this period. Visits by signed-in editors and administrators are excluded.</p>
+    {% endif %}
+</div>
+{% endblock %}

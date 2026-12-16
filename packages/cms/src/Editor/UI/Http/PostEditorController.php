@@ -7,6 +7,7 @@ namespace Cms89\Cms\Editor\UI\Http;
 use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\PostRevisionEditor;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Content\Contracts\EditorBlockCatalog;
@@ -48,6 +49,7 @@ final class PostEditorController extends AbstractController
 
     #[Route('/posts/new', name: 'admin_post_editor_new', methods: ['GET'])]
     public function create(
+        PostEditor $posts,
         #[MapQueryString(key: 'back', validationFailedStatusCode: 400)] EditorOriginQuery $back = new EditorOriginQuery(),
     ): Response {
         return $this->screen([
@@ -55,7 +57,7 @@ final class PostEditorController extends AbstractController
             'document' => ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph']]],
             'version' => 0, 'status' => 'draft', 'hasUnpublishedChanges' => false,
             'publishedSlug' => null, 'updatedAt' => null, 'showTitle' => true, 'showDate' => true, 'excerpt' => '', 'featuredImage' => null,
-        ], $back);
+        ], $back, $posts);
     }
 
     #[Route('/posts/{id}', name: 'admin_post_editor_edit', methods: ['GET'], requirements: ['id' => '[a-f0-9]{32}'])]
@@ -65,7 +67,7 @@ final class PostEditorController extends AbstractController
         #[MapQueryString(key: 'back', validationFailedStatusCode: 400)] EditorOriginQuery $back = new EditorOriginQuery(),
     ): Response {
         try {
-            return $this->screen((array) $posts->get($id), $back);
+            return $this->screen((array) $posts->get($id), $back, $posts);
         } catch (PostMissing) {
             throw $this->createNotFoundException();
         }
@@ -91,7 +93,16 @@ final class PostEditorController extends AbstractController
         PostEditor $posts,
     ): JsonResponse {
         return $this->result(fn () => 'publish' === $action
-            ? $this->workflow->publishNow('post', $id, $payload->scheduleRevision, fn () => $posts->publish($id, $payload->version))
+            ? $this->workflow->publishNow('post', $id, $payload->scheduleRevision, static function () use ($posts, $id, $payload) {
+                if (!$payload->minor) {
+                    return $posts->publish($id, $payload->version);
+                }
+                if (!$posts instanceof PostRevisionEditor) {
+                    throw new UserFacingError('This editor does not support minor corrections.');
+                }
+
+                return $posts->publish($id, $payload->version, minor: true);
+            })
             : $posts->unpublish($id, $payload->version));
     }
 
@@ -107,7 +118,7 @@ final class PostEditorController extends AbstractController
                 $terms[] = $this->taxonomies->find($id) ?? throw new UserFacingError('A selected category or tag no longer exists.');
             }
 
-            return $this->render('@editor/preview.html.twig', [
+            $values = [
                 'preview_type' => 'post',
                 'post_terms' => $terms,
                 'reading_options' => $posts->validateReading($payload->reading ?? []),
@@ -119,7 +130,17 @@ final class PostEditorController extends AbstractController
                 'show_date' => $payload->showDate,
                 'featured_image' => $posts->validateFeaturedImage($payload->featuredImage),
                 'seo' => $posts->validateSeo($payload->seo ?? []),
-            ], new Response(headers: ['Cache-Control' => 'no-store']));
+            ];
+            if (null !== $payload->postId && $posts instanceof PostRevisionEditor) {
+                $values['preview_dates'] = $posts->previewDates($payload->postId, [
+                    'title' => $values['preview_title'], 'slug' => $payload->slug, 'document' => $values['document'],
+                    'showTitle' => $payload->showTitle, 'showDate' => $payload->showDate, 'excerpt' => $payload->excerpt,
+                    'featuredImage' => $values['featured_image'], 'taxonomyIds' => $payload->taxonomyIds,
+                    'seo' => $values['seo'], 'reading' => $values['reading_options'],
+                ], $payload->minor);
+            }
+
+            return $this->render('@editor/preview.html.twig', $values, new Response(headers: ['Cache-Control' => 'no-store']));
         } catch (UserFacingError $e) {
             return $this->json(['message' => $e->getMessage()], 422);
         }
@@ -140,13 +161,14 @@ final class PostEditorController extends AbstractController
         }
     }
 
-    private function screen(array $page, EditorOriginQuery $back): Response
+    private function screen(array $page, EditorOriginQuery $back, PostEditor $posts): Response
     {
         $destination = $back->destination('post');
 
         return $this->render('@editor/editor.html.twig', [
             'editor_config' => [
                 'contentType' => 'post',
+                'supportsMinorCorrections' => $posts instanceof PostRevisionEditor,
                 'page' => $page,
                 'reviewUrl' => $this->reviews?->reviewUrl('post', $page['id']),
                 'publishingTimezone' => $this->configuration->get()->identity['timezone'],

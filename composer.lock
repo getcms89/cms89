@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ceb099d360067f3ceabcf9d7f0e9e082",
+    "content-hash": "295ab74138bc5b3a1dc979ba41a063bf",
     "packages": [
         {
             "name": "cms89/ai-moderation",
@@ -51,6 +51,45 @@
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
                 "source": "https://github.com/getcms89/cms89/tree/main/packages/ai-moderation"
+            },
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
+            "name": "cms89/analytics",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/analytics",
+                "reference": "ac08ec636fd65f05551878e4e44d5e1d6052a445"
+            },
+            "require": {
+                "cms89/plugin-api": "^4.1",
+                "doctrine/doctrine-bundle": "^3.3",
+                "doctrine/doctrine-migrations-bundle": "^4.0",
+                "doctrine/orm": "^3.7",
+                "php": ">=8.4",
+                "symfony/asset": "^8.1",
+                "symfony/clock": "^8.2",
+                "symfony/framework-bundle": "^8.2",
+                "symfony/twig-bundle": "^8.2"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "Cms89\\Analytics\\": "src/"
+                }
+            },
+            "license": [
+                "GPL-3.0-or-later"
+            ],
+            "description": "Private daily page and blog post view counts for CMS89.",
+            "homepage": "https://github.com/getcms89/cms89",
+            "support": {
+                "issues": "https://github.com/getcms89/cms89/issues",
+                "source": "https://github.com/getcms89/cms89/tree/main/packages/analytics"
             },
             "transport-options": {
                 "symlink": true,
@@ -150,7 +189,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "1485ba3d98fbd3870efda0ff0e9ace1d3e0a454b"
+                "reference": "a5130e5ba0b9c839d0b8f142038985b995a62387"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^3.3",
@@ -195,7 +234,7 @@
                 "symfony/validator": "^8.2"
             },
             "provide": {
-                "cms89/plugin-api": "4.0.0"
+                "cms89/plugin-api": "4.1.0"
             },
             "type": "symfony-bundle",
             "autoload": {
@@ -12810,6 +12849,7 @@
     "minimum-stability": "stable",
     "stability-flags": {
         "cms89/ai-moderation": 20,
+        "cms89/analytics": 20,
         "cms89/captcha": 20,
         "cms89/classifieds": 20,
         "cms89/cms": 20,

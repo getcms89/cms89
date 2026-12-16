@@ -1,0 +1,3 @@
+{% macro update(show, published, modified) -%}
+    {%- if show and modified|site_date != published|site_date %} · {{ 'Updated'|trans({}, 'site_blog', site_language()) }} <time datetime="{{ modified|date('c') }}">{{ modified|site_date }}</time>{% endif -%}
+{%- endmacro %}

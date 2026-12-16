@@ -16,7 +16,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require Analytics publishing credentials for releases
+        env:
+          HAS_KEY: ${{ secrets.SPLIT_KEY_ANALYTICS != '' }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$HAS_KEY" != true ]; then
+            echo "::error::Tagged releases require SPLIT_KEY_ANALYTICS"
+            exit 1
+          fi
+
   split:
+    needs: preflight
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -24,6 +37,7 @@ jobs:
         include:
           - { package: cms, secret: SPLIT_KEY_CMS }
           - { package: ai-moderation, secret: SPLIT_KEY_AI_MODERATION }
+          - { package: analytics, secret: SPLIT_KEY_ANALYTICS }
           - { package: captcha, secret: SPLIT_KEY_CAPTCHA }
           - { package: classifieds, secret: SPLIT_KEY_CLASSIFIEDS }
           - { package: contact-form, secret: SPLIT_KEY_CONTACT_FORM }
@@ -40,6 +54,10 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           TARGET: git@github.com:${{ github.repository_owner }}/${{ matrix.package }}.git
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ "$PACKAGE" = analytics ] && [ -z "$DEPLOY_KEY" ]; then
+            echo "::warning::Analytics package publishing needs SPLIT_KEY_ANALYTICS"
+            exit 0
+          fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/split_key
           chmod 600 ~/.ssh/split_key

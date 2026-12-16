@@ -2,6 +2,9 @@
     "cms89/ai-moderation": {
         "version": "1.0.0"
     },
+    "cms89/analytics": {
+        "version": "dev-main"
+    },
     "cms89/captcha": {
         "version": "1.0.0"
     },

@@ -214,7 +214,10 @@ images before reading their properties. A theme chooses how to present these val
 the provided brand/footer fragments already include the chosen logo/contact links.
 Site settings apply directly; changing themes retains the identity.
  publishedAt dates are ISO8601 strings;
-publishedDate is formatted for display in the site's language. Category/tag data are lists of
+publishedDate is formatted for display in the site's language. On single posts, append
+`{{ slots.updated|default('') }}` after the publication time for the localized update label.
+The optional post.updatedAt and post.updatedDate contain the ISO timestamp and display text
+when dates are visible and the update is on a different day. Category/tag data are lists of
 {name,slug,url}. The legacy post.topicsPosition data field remains the constant
 after-content for compatibility and does not control layout.
 

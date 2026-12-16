@@ -6,8 +6,8 @@ namespace Cms89\Cms\Blog\Application;
 
 use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\EditorPost;
-use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\PostRevisionEditor;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Blog\Domain\DuplicateSlug;
@@ -19,7 +19,7 @@ use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Shared\Error\UserFacingError;
 
-final readonly class EditPosts implements PostEditor
+final readonly class EditPosts implements PostRevisionEditor
 {
     public function __construct(
         private PostRepository $posts,
@@ -122,11 +122,38 @@ final readonly class EditPosts implements PostEditor
         return PostViews::editor($post);
     }
 
-    public function publish(string $id, int $version): EditorPost
+    public function previewDates(string $id, array $snapshot, bool $minor = false): ?array
+    {
+        $post = $this->posts->find($id);
+        if (null === $post || null === ($published = $post->getPublishedAt())) {
+            return null;
+        }
+        $ids = array_values(array_unique($snapshot['taxonomyIds']));
+        sort($ids);
+        // A preview expands legacy empty SEO into defaults even when the editor made no changes.
+        $seo = $snapshot['seo'];
+        if ([] === $post->getPublishedSeo() && SeoMetadata::defaults() === $seo) {
+            $seo = [];
+        }
+        $candidate = new PostSnapshot(
+            trim($snapshot['title']), trim($snapshot['slug'] ?? $post->getSlug()), $snapshot['document'], '',
+            $snapshot['showTitle'], $snapshot['showDate'], trim($snapshot['excerpt']), $snapshot['featuredImage'],
+            $ids, $seo, ReadingOptions::normalize($snapshot['reading'] ?? []),
+        );
+
+        return [
+            'publishedAt' => $published,
+            'modifiedAt' => !$minor && $post->hasUnpublishedChanges($candidate)
+                ? new \DateTimeImmutable()
+                : ($post->getPublishedUpdatedAt() ?? $published),
+        ];
+    }
+
+    public function publish(string $id, int $version, bool $minor = false): EditorPost
     {
         $post = $this->posts->find($id) ?? throw new PostMissing();
         self::expect($post, $version);
-        $post->publish();
+        $post->publish(minor: $minor);
         $this->posts->save($post);
 
         return PostViews::editor($post);

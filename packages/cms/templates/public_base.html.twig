@@ -28,6 +28,13 @@
     {% for stylesheet in plugin_styles() %}<link rel="stylesheet" href="{{ asset(stylesheet.path) }}">{% endfor %}
     {% for stylesheet in theme_styles() %}<link rel="stylesheet" href="{{ stylesheet }}">{% endfor %}
     <style>:root{ {{ theme_tokens() }} }</style>
+    {% if cms89_analytics is defined and not theme.preview and not shared_preview|default(false) and not force_public_layout|default(false) and not is_granted('ROLE_EDITOR') %}
+        {% set route = app.request.attributes.get('_route') %}
+        {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
+        {% if view_id and cms89_analytics.enabled %}
+            <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) }}"></script>
+        {% endif %}
+    {% endif %}
     {% block page_styles %}{% endblock %}
     <link rel="stylesheet" href="{{ asset('bundles/cms89cms/controls.css') }}">
 </head>

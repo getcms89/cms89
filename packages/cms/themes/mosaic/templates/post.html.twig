@@ -5,7 +5,7 @@
         <header class="article-header post-heading">
             {% if post.showDate or category %}<p class="eyebrow post-kicker">
                 {% if category %}<a class="post-category" href="{{ category.url }}">{{ category.name }}</a>{% endif %}
-                {% if post.showDate %}<time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{% endif %}
+                {% if post.showDate %}<time datetime="{{ post.publishedAt }}">{{ post.publishedDate }}</time>{{ slots.updated|default("") }}{% endif %}
             </p>{% endif %}
             {% if post.showTitle %}<h1>{{ post.title }}</h1>{% endif %}
             {% if post.showTitle and post.summary|default('')|trim %}<p class="post-deck">{{ post.summary }}</p>{% endif %}

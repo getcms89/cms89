@@ -1,5 +1,17 @@
 # Writing and editing
 
+## Publication dates
+
+Blog posts keep their original publication date and position in the feed. A revision
+published on a later day adds an **Updated** date to the article. Saving drafts leaves
+the public dates alone. Hiding the publication date also hides the update and the
+article's date metadata.
+
+For a typo, select **Minor correction** under Post settings before choosing **Update
+live post**. This applies once, in the current editor tab. Scheduled publications and
+publishing from the post list use the usual date rules. The editor preview reflects
+the checkbox. Shared preview links show the saved draft as a regular update.
+
 ## Writing and publishing
 
 - Paragraphs, headings, bullet/numbered lists, quotes, code blocks, and dividers.

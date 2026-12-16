@@ -21,6 +21,8 @@ final readonly class PostPreviewPayload
         public array $taxonomyIds = [],
         public ?array $reading = null,
         #[Assert\Regex('/^[a-f0-9]{32}$/D')] public ?string $postId = null,
+        #[Assert\Length(max: 160)] public ?string $slug = null,
+        public bool $minor = false,
     ) {
     }
 }

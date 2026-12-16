@@ -9,14 +9,26 @@
 {% set reading_view = post_reading(post.document, post.reading|default({}), post.id, post.plainText|default(null)) %}
 {% set breadcrumb_label = post.title %}
 {% set site_locale = site_language() %}
+{% set modified = post.modifiedAt|default(post.publishedAt) %}
+{% import '@blog/public/_dates.html.twig' as dates %}
+{% set update_label = dates.update(post.showDate, post.publishedAt, modified) %}
 {% block title %}{{ search.title(post.seo.title|default('') ?: post.title) }}{% endblock %}
-{% block page_meta %}{{ search.meta(post.seo, post.title, post.excerpt, url('blog_post', feed_page|default(1) > 1 ? {slug:post.slug,page:feed_page} : {slug:post.slug}), 'article', post.featuredImage) }}{% endblock %}
+{% block page_meta %}{{ search.meta(post.seo, post.title, post.excerpt, url('blog_post', feed_page|default(1) > 1 ? {slug:post.slug,page:feed_page} : {slug:post.slug}), 'article', post.featuredImage) }}
+    {% if post.showDate %}
+        <meta property="article:published_time" content="{{ post.publishedAt|date('c') }}">
+        <meta property="article:modified_time" content="{{ modified|date('c') }}">
+        <script type="application/ld+json">{{ {
+            '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title,
+            datePublished: post.publishedAt|date('c'), dateModified: modified|date('c')
+        }|json_encode(constant('JSON_HEX_TAG'))|raw }}</script>
+    {% endif %}
+{% endblock %}
 {% block body %}
 {% set back_link %}<a class="back-link" href="{{ path('blog_index') }}">{{ ui.icon('back', 16) }} {{ 'All posts'|trans({}, 'site_blog', site_locale) }}</a>{% endset %}
 {% set heading %}
     {% if post.showTitle or post.showDate %}
     <header class="article-header">
-        {% if post.showDate %}<p class="eyebrow"><span class="status-dot"></span><time datetime="{{ post.publishedAt|date('c') }}">{{ post.publishedAt|site_date }}</time></p>{% endif %}
+        {% if post.showDate %}<p class="eyebrow"><span class="status-dot"></span><time datetime="{{ post.publishedAt|date('c') }}">{{ post.publishedAt|site_date }}</time>{{ update_label }}</p>{% endif %}
         {% if post.showTitle %}<h1>{{ post.title }}</h1>{% endif %}
     </header>
     {% endif %}
@@ -44,5 +56,5 @@
 {% set discussion %}{{ discussion_html|raw }}{% endset %}
 {% set body %}{{ article.body(featured, content, topics) }}{% endset %}
 {% set fallback %}<article class="reading blog-reading">{{ back_link }}{{ heading }}{{ body }}{{ discussion }}</article>{% endset %}
-{{ theme_render('post', {mediaPreview:force_public_layout|default(false),post:{title:post.title,url:path('blog_post',{slug:post.slug}),excerpt:post.excerpt,summary:post.summary,readingMinutes:reading_view.readingMinutes,showTitle:post.showTitle,showDate:post.showDate,publishedAt:post.publishedAt|date('c'),publishedDate:post.publishedAt|site_date,categories:post_categories,tags:post_tags,topicsPosition:'after-content'},urls:{home:path('cms89_home'),blog:path('blog_index')}}, {backLink:back_link,header:heading,topics:topics,categories:categories,tags:tags,body:body,featuredImage:featured,content:content,document:document_content,tableOfContents:toc,seriesNavigation:series_navigation,comments:discussion}, fallback) }}
+{{ theme_render('post', {mediaPreview:force_public_layout|default(false),post:{title:post.title,url:path('blog_post',{slug:post.slug}),excerpt:post.excerpt,summary:post.summary,readingMinutes:reading_view.readingMinutes,showTitle:post.showTitle,showDate:post.showDate,publishedAt:post.publishedAt|date('c'),publishedDate:post.publishedAt|site_date,updatedAt:update_label ? modified|date("c") : null,updatedDate:update_label ? modified|site_date : null,categories:post_categories,tags:post_tags,topicsPosition:'after-content'},urls:{home:path('cms89_home'),blog:path('blog_index')}}, {backLink:back_link,header:heading,updated:update_label,topics:topics,categories:categories,tags:tags,body:body,featuredImage:featured,content:content,document:document_content,tableOfContents:toc,seriesNavigation:series_navigation,comments:discussion}, fallback) }}
 {% endblock %}

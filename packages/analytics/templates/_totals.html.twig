@@ -1,0 +1,40 @@
+{% import '@cms/_icons.html.twig' as icons %}
+{% set metrics = {all: ['Total views','eye']} %}
+{% if showVisitors %}
+    {% set metrics = metrics|merge({visitors:['Unique visitors','users'],sessions:['Sessions','layers']}) %}
+{% elseif not item %}
+    {% set metrics = metrics|merge({post:['Blog post views','blog'],page:['Page views','page']}) %}
+{% endif %}
+<dl class="analytics-totals" id="totals">
+    {% for key,metric in metrics %}
+        {% set visitorMetric = key in ['visitors','sessions'] %}
+        {% set count = visitorMetric ? browsers[key] ?? null : report.current[key] %}
+        {% set previous = visitorMetric ? visits.previous[key] ?? null : report.previous[key] %}
+        {% set comparable = visitorMetric ? not (visits.partial ?? true) : not report.partial %}
+        <div>
+            <dt>{{ icons.icon(metric[1], 17) }}{{ metric[0] }}</dt>
+            <dd>{{ count is null ? '—' : count|number_format }}</dd>
+            {% if comparable and previous is not null %}
+                {{ _self.comparison(count, previous) }}
+            {% elseif key == 'all' and not item and showVisitors %}
+                <small>{{ report.current.post|number_format }} {{ report.current.post == 1 ? 'post view' : 'post views' }} · {{ report.current.page|number_format }} {{ report.current.page == 1 ? 'page view' : 'page views' }}</small>
+            {% elseif visitorMetric %}
+                <small>{{ count is null ? 'No visitor data' : (key == 'visitors' ? 'Consenting browsers' : '30 min inactivity limit') }}</small>
+            {% else %}
+                <small>Includes repeat views</small>
+            {% endif %}
+        </div>
+    {% endfor %}
+    <div>
+        <dt>{{ icons.icon('calendar', 17) }}Daily average</dt>
+        <dd>{{ report.observed ? (report.current.all / report.observed)|number_format(1) : '—' }}</dd>
+        <small>{{ report.observed }} {{ report.observed == 1 ? 'day' : 'days' }} tracked</small>
+    </div>
+</dl>
+
+{% macro comparison(count, previous) %}
+    <small>
+        {% if previous %}<strong class="{{ count >= previous ? 'gain' : 'loss' }}">{{ count > previous ? '+' : '' }}{{ ((count - previous) * 100 / previous)|round(1) }}%</strong> · {% endif %}
+        {{ previous|number_format }} previously
+    </small>
+{% endmacro %}

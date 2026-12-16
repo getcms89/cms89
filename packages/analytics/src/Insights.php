@@ -65,7 +65,7 @@ final readonly class Insights
             $facts[] = ['type' => 'visitors', 'label' => 'Consenting browsers', 'value' => sprintf(
                 '%d distinct browsers, %s%d sessions across %d tracked views from %s',
                 $visits['visitors'], $returning, $visits['sessions'], $visits['views'], max($report['since'], $report['visits']['first']),
-            ), 'target' => 'visitors'];
+            ), 'target' => 'totals'];
             if (null !== $visits['bounce'] && $visits['completedBrowsers'] >= self::MIN_BROWSERS) {
                 $facts[] = ['type' => 'bounce', 'label' => 'Single-view sessions', 'value' => $visits['bounce'].'% of '.$visits['exits'].' completed sessions', 'target' => 'visitors'];
             }

@@ -6,12 +6,18 @@ run Doctrine migrations and install Symfony bundle assets. Enable Analytics in
 
 ## Reports
 
-Administrators can open **Audience → Analytics**, use the seven-day summary
+Administrators can open **Extensions → Plugins → Analytics**, use the seven-day summary
 on **Overview**, or select **Views** in the page or post library.
 Compare today, yesterday, the last 7, 30 or 90 days, or any interval up to 366 days
 with the preceding interval of equal length. The chart and daily table use the
-site publishing time zone. The ranking lists up to 20 items by views. Sort that
-selection by gains or declines when comparison history is available. The growth
+site publishing time zone. Select Views, Unique visitors or Sessions above
+the chart to switch both the chart and daily table. Each metric uses its own
+available history. A single day is shown as a table. A dash means no measurement
+was available for that date. On longer charts, scroll or use Earlier and Later
+to see more dates.
+
+The ranking lists up to 20 items by views. Sort that selection by gains or
+declines when comparison history is available. The growth
 and decline panels also look beyond the top 20, including content that received
 no views in the selected period.
 

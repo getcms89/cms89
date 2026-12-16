@@ -170,23 +170,90 @@ test('only an advanced view sends the random ID, while engagement sends only bou
     }
 });
 
-test('report controls update the daily table and chart and clear stale live counts on failure', async () => {
-    const window = new Window({ url: 'https://cms.test/admin/plugins/analytics' });
-    const { document } = window;
+function trafficTabs(document) {
     document.body.innerHTML = `
-        <strong data-recent="/admin/plugins/analytics/recent">3</strong>
         <section id="traffic">
             <h2 data-chart-heading>Daily views</h2>
-            <label hidden data-series-label>
-                <select data-series><option value="views">Views</option><option value="visitors">Unique visitors</option><option value="sessions">Sessions</option></select>
-            </label>
-            <div data-days='{"2026-12-16":{"visitors":2,"sessions":4}}'>
-                <div data-count="9" data-before="5" data-day="2026-12-16" data-prior="2026-12-15"><span></span></div>
+            <div hidden data-series-label>
+                <button data-series="views" aria-controls="daily-views" aria-selected="true">Views</button>
+                <button data-series="visitors" aria-controls="daily-visitors" aria-selected="false">Unique visitors</button>
+                <button data-series="sessions" aria-controls="daily-sessions" aria-selected="false">Sessions</button>
             </div>
-            <span data-peak></span>
-            <table><thead><tr><th data-metric>Views</th></tr></thead>
-            <tbody><tr><td data-date="2026-12-16">9</td><td data-date="2026-12-15">5</td></tr></tbody></table>
+            <div role="tabpanel" id="daily-views"><details><summary>Daily counts</summary>9 views</details></div>
+            <div role="tabpanel" id="daily-visitors" hidden>2 unique visitors</div>
+            <div role="tabpanel" id="daily-sessions" hidden><details><summary>Daily counts</summary>4 sessions</details></div>
         </section>`;
+    return Array.from(document.querySelectorAll('[data-series]'));
+}
+
+test('daily metric tabs switch the entire panel and keep keyboard focus on the selected tab', () => {
+    const window = new Window();
+    const { document } = window;
+    try {
+        const tabs = trafficTabs(document);
+        runInNewContext(report, { document });
+        assert.equal(document.querySelector('[data-series-label]').hidden, false);
+        assert.equal(document.querySelector('[data-chart-heading]').textContent, 'Daily traffic');
+        function check(index) {
+            assert.deepEqual(
+                tabs.filter((tab) => tab.getAttribute('aria-selected') === 'true'),
+                [tabs[index]],
+            );
+            assert.deepEqual(
+                tabs.filter((tab) => tab.tabIndex === 0),
+                [tabs[index]],
+            );
+            const visible = Array.from(document.querySelectorAll('[role=tabpanel]')).filter((panel) => !panel.hidden);
+            assert.deepEqual(
+                visible.map((panel) => panel.id),
+                [tabs[index].getAttribute('aria-controls')],
+            );
+        }
+        for (const index of [1, 2, 0]) {
+            tabs[index].click();
+            check(index);
+        }
+        tabs[0].focus();
+        for (const [key, index] of [
+            ['ArrowLeft', 2],
+            ['ArrowRight', 0],
+            ['End', 2],
+            ['Home', 0],
+        ]) {
+            document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key }));
+            assert.equal(document.activeElement, tabs[index]);
+            check(index);
+        }
+    } finally {
+        window.close();
+    }
+});
+
+test('daily counts stay expanded across a switch to a single-day metric and back', () => {
+    const window = new Window();
+    const { document } = window;
+    try {
+        const tabs = trafficTabs(document);
+        runInNewContext(report, { document });
+        const views = document.querySelector('#daily-views details');
+        const sessions = document.querySelector('#daily-sessions details');
+        views.open = true;
+        tabs[1].click();
+        assert.equal(document.querySelector('#daily-visitors').hidden, false);
+        tabs[2].click();
+        assert.equal(sessions.open, true);
+        sessions.open = false;
+        tabs[0].click();
+        assert.equal(views.open, false);
+    } finally {
+        window.close();
+    }
+});
+
+test('the recent visitor count clears on refresh failure', async () => {
+    const window = new Window({ url: 'https://cms.test/admin/plugins/analytics' });
+    const { document } = window;
+    document.body.innerHTML = '<strong data-recent="/admin/plugins/analytics/recent">3</strong>';
     let refresh;
     let ok = true;
     const context = {
@@ -205,48 +272,11 @@ test('report controls update the daily table and chart and clear stale live coun
     };
     try {
         runInNewContext(report, context);
-        const selector = document.querySelector('[data-series]');
-        assert.equal(document.querySelector('[data-series-label]').hidden, false);
-        for (const [key, current, prior] of [
-            ['visitors', '2', '—'],
-            ['sessions', '4', '—'],
-            ['views', '9', '5'],
-        ]) {
-            selector.value = key;
-            selector.dispatchEvent(new window.Event('change'));
-            assert.equal(document.querySelector('[data-peak]').textContent, 'Peak · ' + current);
-            assert.deepEqual(
-                Array.from(document.querySelectorAll('td'), (cell) => cell.textContent),
-                [current, prior],
-            );
-            assert.equal(document.querySelector('[data-count]').style.getPropertyValue('--height'), '100%');
-        }
         await refresh();
         assert.equal(document.querySelector('[data-recent]').textContent, '7');
         ok = false;
         await refresh();
         assert.equal(document.querySelector('[data-recent]').textContent, '—');
-    } finally {
-        window.close();
-    }
-});
-
-test('the chart distinguishes a missing current period from a measured quiet day', () => {
-    const window = new Window();
-    const { document } = window;
-    try {
-        document.body.innerHTML = `
-            <h2 data-chart-heading></h2>
-            <label hidden data-series-label><select data-series><option value="visitors">Visitors</option></select></label>
-            <div data-days='{"2026-12-15":{"visitors":0,"sessions":0}}'>
-                <div data-count="22" data-before="0" data-day="2026-12-16" data-prior="2026-12-15"><span></span></div>
-            </div>
-            <span data-peak></span>`;
-        runInNewContext(report, { document });
-        assert.equal(document.querySelector('[data-peak]').textContent, 'Peak · —');
-        const tooltip = document.querySelector('[data-count] span').textContent;
-        assert.ok(tooltip.includes('2026-12-16 · — visitors'));
-        assert.ok(tooltip.includes('2026-12-15 · 0 previously'));
     } finally {
         window.close();
     }
@@ -281,6 +311,96 @@ test('older live responses and failures cannot replace the latest count after a 
         pending[1]({ ok: false });
         await failing;
         assert.equal(recent.textContent, '11');
+    } finally {
+        window.close();
+    }
+});
+
+test('report ranking buttons sort the same content rows and expose the active choice', () => {
+    const window = new Window();
+    const { document } = window;
+    try {
+        document.body.innerHTML = `
+            <section class="analytics-ranking">
+                <div data-sort-label hidden>
+                    <button data-rank="views" aria-pressed="true">Views</button>
+                    <button data-rank="gain" aria-pressed="false">Largest gains</button>
+                    <button data-rank="loss" aria-pressed="false">Largest declines</button>
+                </div>
+                <table><tbody>
+                    <tr data-hits="12" data-change="-1"><td>One</td></tr>
+                    <tr data-hits="9" data-change="-3"><td>Two</td></tr>
+                    <tr data-hits="8" data-change="6"><td>Three</td></tr>
+                </tbody></table>
+            </section>`;
+        runInNewContext(report, { document });
+        assert.equal(document.querySelector('[data-sort-label]').hidden, false);
+        for (const [rank, top] of [
+            ['gain', 'Three'],
+            ['loss', 'Two'],
+            ['views', 'One'],
+        ]) {
+            document.querySelector('[data-rank="' + rank + '"]').click();
+            assert.equal(document.querySelector('tbody td').textContent, top);
+            assert.equal(document.querySelectorAll('[aria-pressed=true]').length, 1);
+            assert.equal(document.querySelector('[aria-pressed=true]').dataset.rank, rank);
+        }
+    } finally {
+        window.close();
+    }
+});
+
+test('long charts start on the latest dates, page both ways and hide controls when all dates fit', () => {
+    const window = new Window();
+    const { document } = window;
+    try {
+        document.body.innerHTML = `
+            <div class="analytics-trend">
+                <div class="analytics-scroll"></div>
+                <div class="analytics-pan" hidden>
+                    <button data-earlier>Earlier</button>
+                    <button data-later>Later</button>
+                </div>
+            </div>`;
+        const plot = document.querySelector('.analytics-scroll');
+        const controls = document.querySelector('.analytics-pan');
+        const earlier = document.querySelector('[data-earlier]');
+        const later = document.querySelector('[data-later]');
+        let width = 0;
+        let update;
+        Object.defineProperties(plot, {
+            clientWidth: { get: () => width },
+            scrollWidth: { get: () => Math.max(width, 1200) },
+        });
+        plot.scrollBy = (distance) => {
+            plot.scrollLeft += distance;
+            plot.dispatchEvent(new window.Event('scroll'));
+        };
+        class ResizeObserver {
+            constructor(callback) {
+                update = callback;
+            }
+            observe(element) {
+                assert.equal(element, plot);
+                update();
+            }
+        }
+        runInNewContext(report, { document, ResizeObserver });
+        assert.equal(controls.hidden, true);
+        width = 600;
+        update();
+        assert.equal(controls.hidden, false);
+        assert.equal(plot.scrollLeft, 600);
+        assert.equal(later.disabled, true);
+        earlier.click();
+        assert.equal(plot.scrollLeft, 0);
+        assert.equal(earlier.disabled, true);
+        later.click();
+        assert.equal(plot.scrollLeft, 600);
+        width = 1400;
+        update();
+        assert.equal(controls.hidden, true);
+        assert.equal(plot.tabIndex, -1);
     } finally {
         window.close();
     }

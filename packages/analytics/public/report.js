@@ -1,15 +1,19 @@
 {
-    const sort = document.querySelector('[data-rank]');
-    if (sort) {
+    const sorts = document.querySelectorAll('[data-rank]');
+    if (sorts.length) {
         const body = document.querySelector('.analytics-ranking tbody');
         document.querySelector('[data-sort-label]').hidden = false;
-        sort.addEventListener('change', () => {
-            const score = (row) =>
-                sort.value === 'views'
-                    ? Number(row.dataset.hits)
-                    : Number(row.dataset.change) * (sort.value === 'gain' ? 1 : -1);
-            body.append(...[...body.rows].sort((a, b) => score(b) - score(a)));
-        });
+        for (const button of sorts) {
+            button.addEventListener('click', () => {
+                const sort = button.dataset.rank;
+                const score = (row) =>
+                    sort === 'views'
+                        ? Number(row.dataset.hits)
+                        : Number(row.dataset.change) * (sort === 'gain' ? 1 : -1);
+                body.append(...[...body.children].sort((a, b) => score(b) - score(a)));
+                for (const control of sorts) control.setAttribute('aria-pressed', String(control === button));
+            });
+        }
     }
     document.querySelector('[data-insights]')?.addEventListener('submit', (event) => {
         const button = event.target.querySelector('button');
@@ -48,47 +52,61 @@
         document.addEventListener('visibilitychange', refresh);
     }
 
-    const series = document.querySelector('[data-series]');
-    if (series) {
-        const chart = document.querySelector('[data-days]');
-        const days = JSON.parse(chart.dataset.days);
-        const views = {};
-        for (const { dataset } of chart.children) {
-            views[dataset.day] = Number(dataset.count);
-            views[dataset.prior] = Number(dataset.before);
-        }
-        const value = (day) => {
-            if (series.value === 'views') return views[day];
-            return days[day]?.[series.value] ?? null;
-        };
-        const format = (count) => (count === null ? '—' : count.toLocaleString());
-        function draw() {
-            const label = series.selectedOptions[0].textContent;
-            const measured = Array.from(chart.children, (bar) => value(bar.dataset.day)).filter(
-                (count) => count !== null,
-            );
-            const peak = measured.length ? Math.max(...measured) : null;
-            const scale = Math.max(1, ...Object.keys(views).map((day) => value(day) ?? 0));
-            document.querySelector('[data-chart-heading]').textContent = 'Daily ' + label.toLowerCase();
-            document.querySelector('[data-peak]').textContent = 'Peak · ' + format(peak);
-            for (const bar of chart.children) {
-                const { day, prior } = bar.dataset;
-                const current = value(day),
-                    previous = value(prior);
-                bar.style.setProperty('--height', ((current ?? 0) * 100) / scale + '%');
-                bar.style.setProperty('--prior', ((previous ?? 0) * 100) / scale + '%');
-                bar.firstElementChild.replaceChildren(
-                    day + ' · ' + format(current) + ' ' + label.toLowerCase(),
-                    document.createElement('br'),
-                    prior + ' · ' + format(previous) + ' previously',
-                );
+    for (const plot of document.querySelectorAll('.analytics-scroll')) {
+        const controls = plot.parentElement.querySelector('.analytics-pan');
+        const earlier = controls.querySelector('[data-earlier]');
+        const later = controls.querySelector('[data-later]');
+        let initialized = false;
+        function update() {
+            if (!plot.clientWidth) return;
+            const end = plot.scrollWidth - plot.clientWidth;
+            if (!initialized) {
+                plot.scrollLeft = end;
+                initialized = true;
             }
-            for (const heading of document.querySelectorAll('#traffic [data-metric]')) heading.textContent = label;
-            for (const cell of document.querySelectorAll('#traffic [data-date]'))
-                cell.textContent = format(value(cell.dataset.date));
+            controls.hidden = end <= 0;
+            plot.tabIndex = end > 0 ? 0 : -1;
+            earlier.disabled = plot.scrollLeft <= 0;
+            later.disabled = plot.scrollLeft >= end - 1;
+        }
+        earlier.addEventListener('click', () => plot.scrollBy(-plot.clientWidth, 0));
+        later.addEventListener('click', () => plot.scrollBy(plot.clientWidth, 0));
+        plot.addEventListener('scroll', update);
+        new ResizeObserver(update).observe(plot);
+    }
+
+    const tabs = Array.from(document.querySelectorAll('[data-series]'));
+    if (tabs.length) {
+        const panels = tabs.map((tab) => document.getElementById(tab.getAttribute('aria-controls')));
+        let expanded = false;
+        function select(tab) {
+            const details = panels.find((panel) => !panel.hidden)?.querySelector('details');
+            if (details) expanded = details.open;
+            tabs.forEach((other, index) => {
+                const selected = other === tab;
+                other.setAttribute('aria-selected', String(selected));
+                other.tabIndex = selected ? 0 : -1;
+                panels[index].hidden = !selected;
+                const table = panels[index].querySelector('details');
+                if (selected && table) table.open = expanded;
+            });
         }
         document.querySelector('[data-series-label]').hidden = false;
-        series.addEventListener('change', draw);
-        draw();
+        document.querySelector('[data-chart-heading]').textContent = 'Daily traffic';
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => select(tab));
+            tab.addEventListener('keydown', (event) => {
+                const next = {
+                    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                    ArrowRight: (index + 1) % tabs.length,
+                    Home: 0,
+                    End: tabs.length - 1,
+                }[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                tabs[next].focus();
+                select(tabs[next]);
+            });
+        });
     }
 }

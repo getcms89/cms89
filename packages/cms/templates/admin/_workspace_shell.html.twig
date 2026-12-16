@@ -26,14 +26,10 @@
     ] %}
     {% for link in plugin_admin_links() %}
         {% set item = {id: link.id, label: link.name, route: link.route, prefixes: [link.route ~ '_'], url: link.url} %}
-        {% if link.id == 'analytics' and link.enabled and cms89_analytics is defined and cms89_analytics.overview is defined %}
-            {% set groups = groups|merge([{id: 'analytics-navigation', label: 'Audience', items: [item|merge({icon: 'chart'})]}]) %}
-        {% else %}
-            {% set queues = admin_review.plugins[link.id]|default([])|filter(queue => queue.navigationRoute == link.route) %}
-            {% set plugin_links = plugin_links|merge([item|merge({
-                icon: 'plug', queues: queues, parent: 'admin_plugins', enabled: link.enabled,
-            })]) %}
-        {% endif %}
+        {% set queues = admin_review.plugins[link.id]|default([])|filter(queue => queue.navigationRoute == link.route) %}
+        {% set plugin_links = plugin_links|merge([item|merge({
+            icon: 'plug', queues: queues, parent: 'admin_plugins', enabled: link.enabled,
+        })]) %}
     {% endfor %}
 {% endif %}
 {% set extensions = extensions|merge([{label: 'AI connections'|trans({}, 'ai_settings'), route: 'admin_mcp_connections', prefixes: ['admin_mcp_'], icon: 'link'}]) %}

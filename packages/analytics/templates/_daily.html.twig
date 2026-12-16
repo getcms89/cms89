@@ -1,0 +1,75 @@
+{% import '@cms/_icons.html.twig' as icons %}
+{% set rows = metric.rows %}
+{% if metric.partial %}
+    <p class="analytics-coverage">
+        {{ icons.icon('calendar', 15) }}
+        <span>
+            Available history starts on {{ metric.first|date('M j, Y') }}.
+            {% if metric.peak is null %}No measurements for the selected dates. Only the previous period has data.
+            {% elseif key != 'views' and visits.gaps %}Some dates have incomplete visitor data.
+            {% elseif rows|length == 1 and report.days > 1 %}Daily trends need at least two days of data.
+            {% else %}The previous period is incomplete.{% endif %}
+        </span>
+    </p>
+{% endif %}
+{% if rows|length == 1 %}
+    {% set row = rows|first %}
+    <table class="analytics-single">
+        <thead><tr><th>Period</th><th>Date</th><th data-metric>{{ label }}</th></tr></thead>
+        <tbody>
+            <tr>
+                <td>Selected</td><td><time datetime="{{ row.day }}">{{ row.day|date('M j, Y') }}</time></td>
+                <td data-date="{{ row.day }}">{{ row.count is null ? '—' : row.count|number_format }}</td>
+            </tr>
+            <tr>
+                <td>Previous</td><td><time datetime="{{ row.prior }}">{{ row.prior|date('M j, Y') }}</time></td>
+                <td data-date="{{ row.prior }}">{{ row.previous is null ? '—' : row.previous|number_format }}</td>
+            </tr>
+        </tbody>
+    </table>
+{% else %}
+    {% set scale = max(1, metric.peak ?? 0, metric.previousPeak ?? 0) %}
+    <div class="analytics-key">
+        {% if metric.peak is not null %}<span>Selected dates</span>{% endif %}
+        {% if metric.previousPeak is not null %}<span class="analytics-prior-key">Previous period</span>{% endif %}
+        <strong data-peak>{{ metric.peak is null ? 'Previous peak' : 'Peak' }} · {{ (metric.peak ?? metric.previousPeak)|number_format }}</strong>
+    </div>
+    <div class="analytics-trend">
+        <div class="analytics-scroll" id="plot-{{ key }}" role="region" aria-label="Daily {{ label|lower }} chart" tabindex="0">
+            <div class="analytics-plot" aria-hidden="true" style="--days:{{ rows|length }}">
+                <div class="analytics-chart">
+                    {% for row in rows %}
+                        <div data-day="{{ row.day }}" style="--height:{{ (row.count ?? 0) * 100 / scale }}%;--prior:{{ (row.previous ?? 0) * 100 / scale }}%">
+                            <span>{{ row.day }} · {{ row.count ?? '—' }} {{ label|lower }}<br>{{ row.prior }} · {{ row.previous ?? '—' }} previously</span>
+                        </div>
+                    {% endfor %}
+                </div>
+                <div class="analytics-axis">
+                    {% set intervals = rows|length <= 4 ? 1 : max(2, (rows|length / 30)|round(0,'ceil')) %}
+                    {% for tick in 0..intervals %}
+                        {% set tickRow = rows[(tick * (rows|length - 1) / intervals)|round] %}
+                        <span>{{ (metric.peak is null ? tickRow.prior : tickRow.day)|date('M j') }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <div class="analytics-pan" hidden>
+            <button type="button" class="button button-secondary button-small" aria-controls="plot-{{ key }}" data-earlier>{{ icons.icon('back', 15) }} Earlier</button>
+            <button type="button" class="button button-secondary button-small" aria-controls="plot-{{ key }}" data-later>Later {{ icons.icon('arrow', 15) }}</button>
+        </div>
+    </div>
+    <details class="analytics-daily">
+        <summary>Daily counts</summary>
+        <table>
+            <thead><tr><th>Date</th><th data-metric>{{ label }}</th><th>Prior date</th><th data-metric>{{ label }}</th></tr></thead>
+            <tbody>
+                {% for row in rows|reverse %}
+                    <tr>
+                        <td><time datetime="{{ row.day }}">{{ row.day|date('M j, Y') }}</time></td><td data-date="{{ row.day }}">{{ row.count is null ? '—' : row.count|number_format }}</td>
+                        <td><time datetime="{{ row.prior }}">{{ row.prior|date('M j, Y') }}</time></td><td data-date="{{ row.prior }}">{{ row.previous is null ? '—' : row.previous|number_format }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+{% endif %}

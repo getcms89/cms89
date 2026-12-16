@@ -5,9 +5,15 @@
     const advanced = visitors === 'true';
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
-    function record() {
+    const unavailable = Symbol('storage unavailable');
+    function record(fallback = null) {
+        let raw;
         try {
-            const raw = localStorage.getItem(storageKey);
+            raw = localStorage.getItem(storageKey);
+        } catch {
+            return fallback;
+        }
+        try {
             const saved = JSON.parse(raw);
             // An expired ID can outlive the Advanced manifest that created it.
             const matches = saved?.revision === revision && Array.isArray(saved?.allowed);
@@ -45,6 +51,7 @@
         );
     }
     let stored = record();
+    let retrying = false;
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
@@ -64,7 +71,7 @@
     }
     function reconcile() {
         const previous = stored?.allowed ?? null;
-        stored = record();
+        stored = record(retrying ? stored : null);
         const current = stored?.allowed ?? null;
         if (!same(previous, current)) {
             apply(current);
@@ -139,7 +146,6 @@
             }
 
             let openedWith;
-            let unconfirmed;
             let fromFooter = false;
             function customizeChoices(editing) {
                 dialog.scrollTop = 0;
@@ -185,8 +191,8 @@
             }
             function save(next) {
                 if (withdrawn && warning.hidden) return;
-                const current = record();
-                if (current !== expired) {
+                const current = record(unavailable);
+                if (current !== expired && current !== unavailable) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
                     if (
                         openedWith?.visitor !== current?.visitor ||
@@ -200,26 +206,32 @@
                     }
                 }
                 try {
+                    if (current === unavailable) throw new Error('Cannot verify the current choice');
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
-                    unconfirmed = null;
+                    retrying = false;
                 } catch {
-                    try {
-                        localStorage.removeItem(storageKey);
-                        unconfirmed = null;
-                    } catch {
-                        // Failed reads on subsequent retries cannot prove an earlier grant is gone.
-                        unconfirmed = current ?? stored ?? unconfirmed;
+                    retrying = true;
+                    // A failed read is not a deletion. Keep the last confirmed snapshot for retries.
+                    if (current !== unavailable) {
+                        stored = current;
+                        if (current?.allowed?.some((key) => !next.includes(key))) {
+                            try {
+                                localStorage.removeItem(storageKey);
+                                stored = null;
+                            } catch {
+                                // The previous grant may still be present.
+                            }
+                        }
                     }
-                    stored = record();
+                    stored = record(stored);
                     openedWith = stored;
                     apply(next, false);
                     reflectSelection(next);
                     showWarning();
                     // Unload page-only scripts, but never reload into a grant we failed to revoke.
-                    const remaining = stored ?? unconfirmed;
-                    if (withdrawn && !remaining?.allowed?.some((category) => !next.includes(category))) {
+                    if (withdrawn && !stored?.allowed?.some((category) => !next.includes(category))) {
                         try {
                             window.sessionStorage.setItem(unsavedKey, '1');
                         } catch {
@@ -236,6 +248,7 @@
             }
 
             syncDialog = () => {
+                retrying = false;
                 warning.hidden = true;
                 if (allowed === null) show();
                 else close();

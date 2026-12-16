@@ -400,6 +400,39 @@ test('a failed choice shows an inline warning and retrying the same choice persi
     }
 });
 
+test('retrying after a read outage compares against the last confirmed preference', () => {
+    for (const reopen of [false, true]) {
+        const { window, document, context, localStorage } = page({ revision: 'v1', allowed: [] }, { single: true });
+        document.querySelector('[data-open]').click();
+        context.localStorage = null;
+        document.querySelector('[data-accept]').click();
+        assert.equal(document.querySelector('[role=alert]').hidden, false);
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+        if (reopen) {
+            document.querySelector('[data-close]').click();
+            document.querySelector('[data-open]').click();
+        }
+        context.localStorage = localStorage;
+        document.querySelector('[data-accept]').click();
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, ['analytics']);
+        assert.equal(document.querySelector('dialog').open, false);
+        assert.equal(document.querySelectorAll('script[src]').length, 1);
+        window.close();
+    }
+});
+
+test('retrying a failed save still respects a new refusal in another tab', () => {
+    const { window, document, context, localStorage } = page(null, { single: true });
+    context.localStorage = null;
+    document.querySelector('[data-accept]').click();
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: [] }));
+    context.localStorage = localStorage;
+    document.querySelector('[data-accept]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    window.close();
+});
+
 test('a failed withdrawal with an undeletable grant can be retried before reloading', () => {
     const { window, document, context, localStorage, reloads } = page(
         { revision: 'v1', allowed: ['analytics'] },

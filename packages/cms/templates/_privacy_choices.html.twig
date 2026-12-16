@@ -1,17 +1,70 @@
+{% import '@cms/_icons.html.twig' as icons %}
+{% set labels = {functional:'Optional features', analytics:'Site analytics', marketing:'Marketing'} %}
+{% set actions = {functional:'Allow features', analytics:'Allow analytics', marketing:'Allow marketing'} %}
+{% set advanced = 'CMS89 audience, engagement and visits across pages using a random browser ID for 90 days' %}
+{% set descriptions = {
+    'CMS89 page views': 'With your permission, CMS89 counts page views to show which pages people visit.',
+    'CMS89 audience and engagement': 'With your permission, CMS89 measures page views, traffic sources and reading activity.',
+    (advanced): 'With your permission, CMS89 uses a random browser ID for up to 90 days to measure visits and reading activity.'
+} %}
+{% set single = scripts.choices|length == 1 ? scripts.choices|keys|first : null %}
 <div class="cms-privacy" data-privacy="{{ scripts.revision }}">
-    <button type="button" hidden data-open>{{ 'Privacy choices'|trans({}, 'site_privacy', public_locale) }}</button>
-    <p role="alert" hidden>{{ 'Your browser could not save this choice. Clear site data before returning to remove previously saved permissions.'|trans({}, 'site_privacy', public_locale) }}</p>
-    <dialog aria-labelledby="privacy-title">
-        <h2 id="privacy-title">{{ 'Privacy choices'|trans({}, 'site_privacy', public_locale) }}</h2>
-        <p>{{ 'Optional scripts only run with your permission. You can change your choice on this site at any time.'|trans({}, 'site_privacy', public_locale) }}</p>
-        {% set labels = {functional:'Functional', analytics:'Analytics', marketing:'Marketing'} %}
-        {% for category, names in scripts.choices %}
-            <label><input type="checkbox" value="{{ category }}"> <strong>{{ labels[category]|trans({}, 'site_privacy', public_locale) }}</strong> · {{ names|map(name => name in ['CMS89 audience, engagement and visits across pages using a random browser ID for 90 days', 'CMS89 audience and engagement', 'CMS89 page views'] ? name|trans({}, 'site_privacy', public_locale) : name)|join(', ') }}</label>
-        {% endfor %}
-        <div>
-            <button type="button" data-reject>{{ 'Reject optional'|trans({}, 'site_privacy', public_locale) }}</button>
-            <button type="button" data-save>{{ 'Save choices'|trans({}, 'site_privacy', public_locale) }}</button>
-            <button type="button" data-accept>{{ 'Accept all'|trans({}, 'site_privacy', public_locale) }}</button>
+    <button class="cms-privacy-link" type="button" hidden data-open aria-controls="privacy-banner" aria-expanded="false">
+        {{ icons.icon('shield', 16) }}{{ 'Privacy settings'|trans({}, 'site_privacy', public_locale) }}
+    </button>
+    <dialog id="privacy-banner" aria-labelledby="privacy-title"{% if single %} data-category="{{ single }}"{% endif %}>
+        <div class="privacy-content">
+            <div class="privacy-heading">
+                {{ icons.icon('shield', 21) }}
+                <h2 id="privacy-title" tabindex="-1">{{ (single ? labels[single] : 'Optional tools')|trans({}, 'site_privacy', public_locale) }}</h2>
+            </div>
+            <p role="alert" tabindex="-1" hidden>{{ 'Your browser could not save this choice. Try again or clear site data to remove previous permissions.'|trans({}, 'site_privacy', public_locale) }}</p>
+            {% if single %}
+                {{ _self.description(scripts.choices[single], descriptions, public_locale) }}
+            {% else %}
+                {% set purposes = scripts.choices|keys|map(key => labels[key]|trans({}, 'site_privacy', public_locale)|lower) %}
+                <p data-summary>
+                    {{ 'Choose whether to allow %purposes%.'|trans({'%purposes%':purposes|join(', ', ' ' ~ 'and'|trans({}, 'site_privacy', public_locale) ~ ' ')}, 'site_privacy', public_locale) }}
+                    {% if advanced in scripts.choices.analytics|default([]) %}
+                        {{ 'Analytics uses a random browser ID for up to 90 days.'|trans({}, 'site_privacy', public_locale) }}
+                    {% endif %}
+                </p>
+            {% endif %}
+            {% if counts_basic_views|default(false) %}
+                <p class="privacy-description">{{ 'This site counts page views even if you decline.'|trans({}, 'site_privacy', public_locale) }}</p>
+            {% endif %}
+            {% if not single %}
+                <div data-options hidden>
+                    {% for category, names in scripts.choices %}
+                        <label>
+                            <input type="checkbox" value="{{ category }}">
+                            <span><strong>{{ labels[category]|trans({}, 'site_privacy', public_locale) }}</strong>
+                                {{ _self.description(names, descriptions, public_locale) }}
+                            </span>
+                        </label>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+        <button type="button" data-close aria-label="{{ 'Close'|trans({}, 'site_privacy', public_locale) }}">{{ icons.icon('close', 20) }}</button>
+        <div class="privacy-actions">
+            {% if not single %}<button type="button" data-customize>{{ 'Customize'|trans({}, 'site_privacy', public_locale) }}</button>{% endif %}
+            <button type="button" data-reject>{{ icons.icon('check', 16) }}{{ 'Decline'|trans({}, 'site_privacy', public_locale) }}</button>
+            <button type="button" data-accept>{{ icons.icon('check', 16) }}{{ (single ? actions[single] : 'Accept all')|trans({}, 'site_privacy', public_locale) }}</button>
+            {% if not single %}
+                <button type="button" data-back hidden>{{ icons.icon('back', 16) }}{{ 'Back'|trans({}, 'site_privacy', public_locale) }}</button>
+                <button type="button" data-save hidden>{{ 'Save choices'|trans({}, 'site_privacy', public_locale) }}</button>
+            {% endif %}
         </div>
     </dialog>
 </div>
+
+{% macro description(names, descriptions, locale) %}
+    {% for name in names|filter(name => descriptions[name] is defined) %}
+        <span class="privacy-description">{{ descriptions[name]|trans({}, 'site_privacy', locale) }}</span>
+    {% endfor %}
+    {% set tools = names|filter(name => descriptions[name] is not defined) %}
+    {% if tools %}
+        <span class="privacy-description">{{ 'Allow this site to use %tools%?'|trans({'%tools%':tools|join(', ')}, 'site_privacy', locale) }}</span>
+    {% endif %}
+{% endmacro %}

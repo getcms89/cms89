@@ -1,6 +1,7 @@
 {
     const { revision, scope, visitors } = document.currentScript.dataset;
     const storageKey = 'cms89.privacy:' + (scope || '/');
+    const unsavedKey = storageKey + ':unsaved';
     const advanced = visitors === 'true';
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
@@ -50,6 +51,7 @@
     let syncDialog;
     function apply(next, reload = true) {
         if (withdrawn || same(allowed, next)) return;
+        allowed = next;
         for (const category of active) {
             if (!next?.includes(category)) {
                 withdrawn = true;
@@ -58,15 +60,16 @@
                 return;
             }
         }
-        allowed = next;
-        syncDialog?.();
         if (next?.length) document.dispatchEvent(new CustomEvent('cms89:privacy', { detail: next }));
     }
     function reconcile() {
         const previous = stored?.allowed ?? null;
         stored = record();
         const current = stored?.allowed ?? null;
-        if (!same(previous, current)) apply(current);
+        if (!same(previous, current)) {
+            apply(current);
+            if (!withdrawn) syncDialog?.();
+        }
         return !withdrawn;
     }
 
@@ -108,16 +111,79 @@
             const dialog = root.querySelector('dialog');
             const choices = [...dialog.querySelectorAll('input')];
             const open = root.querySelector('[data-open]');
+            const accept = dialog.querySelector('[data-accept]');
+            const reject = dialog.querySelector('[data-reject]');
+            const customize = dialog.querySelector('[data-customize]');
+            const back = dialog.querySelector('[data-back]');
+            const confirm = dialog.querySelector('[data-save]');
+            const warning = dialog.querySelector('[role="alert"]');
+            const category = dialog.dataset.category;
+            const categories = category ? [category] : choices.map((box) => box.value);
+            // A theme may hide its RSS link or its entire footer at a breakpoint.
+            const footer = document.querySelector('footer:not(main footer, article footer), [role="contentinfo"]');
+            const links = footer?.querySelector(
+                '[data-privacy-links], .after-footer-base, .evergreen-footer-base, .mosaic-footer-base',
+            );
+            function visible(element) {
+                if (!element || element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+                return element.checkVisibility
+                    ? element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+                    : element.getClientRects().length > 0;
+            }
+            function placeOpener() {
+                const target = visible(links) ? links : visible(footer) ? footer : root;
+                if (open.parentElement === target) return;
+                const feed = target.querySelector(':scope > .rss-link');
+                if (feed) feed.after(open);
+                else target.append(open);
+            }
+
             let openedWith;
-            function show() {
-                openedWith = stored;
-                const selected = openedWith?.expires <= Date.now() ? null : allowed;
+            let fromFooter = false;
+            function customizeChoices(editing) {
+                dialog.scrollTop = 0;
+                if (!customize) return;
+                dialog.querySelector('[data-summary]').hidden = editing;
+                dialog.querySelector('[data-options]').hidden = !editing;
+                customize.hidden = accept.hidden = reject.hidden = editing;
+                back.hidden = confirm.hidden = !editing;
+            }
+            function reflectSelection(selected) {
                 for (const box of choices) box.checked = selected?.includes(box.value) ?? false;
-                dialog.showModal();
+                if (category && selected) {
+                    accept.setAttribute('aria-pressed', String(selected.includes(category)));
+                    reject.setAttribute('aria-pressed', String(!selected.includes(category)));
+                } else {
+                    accept.removeAttribute('aria-pressed');
+                    reject.removeAttribute('aria-pressed');
+                }
+            }
+            function show(manual = false) {
+                openedWith = stored;
+                reflectSelection(openedWith?.expires <= Date.now() ? null : allowed);
+                fromFooter = manual;
+                // A non-modal banner must not take focus from the page on arrival.
+                dialog.open = true;
+                customizeChoices(manual);
+                open.setAttribute('aria-expanded', 'true');
+                if (!warning.hidden) showWarning();
+                else if (manual) (category ? dialog.querySelector('h2') : choices[0]).focus({ preventScroll: true });
+            }
+            function close() {
+                if (!dialog.open) return;
+                const restore = fromFooter && dialog.contains(document.activeElement);
+                dialog.open = false;
+                open.setAttribute('aria-expanded', 'false');
+                if (restore) open.focus({ preventScroll: true });
+                fromFooter = false;
+            }
+            function showWarning() {
+                warning.hidden = false;
+                dialog.scrollTop = 0;
+                warning.focus({ preventScroll: true });
             }
             function save(next) {
-                dialog.close();
-                if (withdrawn) return;
+                if (withdrawn && warning.hidden) return;
                 const current = record();
                 if (current !== expired) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
@@ -127,36 +193,94 @@
                         !same(openedWith?.allowed ?? null, current?.allowed ?? null)
                     ) {
                         next = next.filter((category) => current?.allowed.includes(category));
-                    } else if (same(allowed, next)) return;
+                    } else if (warning.hidden && same(allowed, next)) {
+                        close();
+                        return;
+                    }
                 }
                 try {
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
                 } catch {
+                    const previous = current ?? stored;
+                    let removed = false;
                     try {
                         localStorage.removeItem(storageKey);
+                        removed = true;
                     } catch {
                         /* Storage is inaccessible. */
                     }
                     stored = record();
-                    root.querySelector('[role="alert"]').hidden = false;
+                    openedWith = stored;
+                    apply(next, false);
+                    reflectSelection(next);
+                    showWarning();
+                    // Unload page-only scripts, but never reload into a grant we failed to revoke.
+                    const remaining = stored ?? (removed ? null : previous);
+                    if (withdrawn && !remaining?.allowed?.some((category) => !next.includes(category))) {
+                        try {
+                            window.sessionStorage.setItem(unsavedKey, '1');
+                        } catch {
+                            // Reloading to stop third-party scripts takes priority.
+                        }
+                        location.reload();
+                    }
+                    return;
                 }
-                // Never reload into an old grant that storage failed to remove.
-                apply(next, !stored?.allowed || same(stored.allowed, next));
+                warning.hidden = true;
+                close();
+                if (withdrawn) location.reload();
+                else apply(next);
             }
 
             syncDialog = () => {
+                warning.hidden = true;
                 if (allowed === null) show();
-                else if (dialog.open) dialog.close();
+                else close();
             };
             open.hidden = false;
-            open.onclick = show;
-            root.querySelector('[data-reject]').onclick = () => save([]);
-            root.querySelector('[data-accept]').onclick = () => save(choices.map((box) => box.value));
-            root.querySelector('[data-save]').onclick = () =>
-                save(choices.filter((box) => box.checked).map((box) => box.value));
+            placeOpener();
+            window.addEventListener('resize', placeOpener);
+            open.onclick = () => show(true);
+            dialog.querySelector('[data-close]').onclick = close;
+            document.addEventListener('keydown', (event) => {
+                if (
+                    event.key === 'Escape' &&
+                    !event.defaultPrevented &&
+                    (event.target === document.body || dialog.contains(event.target))
+                )
+                    close();
+            });
+            reject.onclick = () => save([]);
+            accept.onclick = () => save(categories);
+            if (customize) {
+                customize.onclick = () => {
+                    customizeChoices(true);
+                    choices[0].focus();
+                };
+                back.onclick = () => {
+                    customizeChoices(false);
+                    customize.focus();
+                };
+                confirm.onclick = () => save(choices.filter((box) => box.checked).map((box) => box.value));
+            }
+            // Keep the last lines of the page and the footer reachable below the fixed banner.
+            if (window.ResizeObserver) {
+                new window.ResizeObserver(() => {
+                    const height = dialog.open ? Math.ceil(window.innerHeight - dialog.getBoundingClientRect().top) : 0;
+                    document.documentElement.style.setProperty('--cms-privacy-height', height + 'px');
+                }).observe(dialog);
+            }
             syncDialog();
+            try {
+                if (window.sessionStorage.getItem(unsavedKey)) {
+                    window.sessionStorage.removeItem(unsavedKey);
+                    if (dialog.open) showWarning();
+                }
+            } catch {
+                // Session storage is optional.
+            }
         },
         { once: true },
     );

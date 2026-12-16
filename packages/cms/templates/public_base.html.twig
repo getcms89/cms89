@@ -42,6 +42,7 @@
             {% if view_id and cms89_analytics is defined and cms89_analytics.enabled %}
                 {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) %}
                 {% if cms89_analytics.mode|default('basic') == 'basic' %}
+                    {% set counts_basic_views = true %}
                     <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
                 {% else %}
                     <meta name="cms89-view" content="{{ endpoint }}">

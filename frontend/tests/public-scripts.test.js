@@ -7,14 +7,40 @@ import { Window } from 'happy-dom';
 const script = (path) => readFileSync(new URL('../../packages/' + path, import.meta.url), 'utf8');
 
 const storageKey = 'cms89.privacy:/';
-function page(saved = null, { scope = '', defer = false, blocked = false, advanced = false, now = Date.now } = {}) {
+function page(
+    saved = null,
+    { scope = '', defer = false, blocked = false, advanced = false, single = false, now = Date.now } = {},
+) {
     const window = new Window({
         url: 'https://cms.test/about',
         settings: { disableJavaScriptFileLoading: true, disableJavaScriptEvaluation: true },
     });
     const { document, localStorage } = window;
-    document.body.innerHTML =
-        '<div class="cms-privacy" data-privacy="v1"><button data-open hidden></button><p role="alert" hidden></p><dialog><input type="checkbox" value="analytics"><input type="checkbox" value="functional"><button data-reject></button><button data-save></button><button data-accept></button></dialog><script></script></div>';
+    document.body.innerHTML = `
+        <main><a href="/blog">Blog</a></main>
+        <footer><a class="rss-link">RSS</a><a href="/login">Sign in</a></footer>
+        <div class="cms-privacy" data-privacy="v1">
+            <button data-open hidden></button>
+            <dialog ${single ? 'data-category="analytics"' : ''}>
+                <h2 tabindex="-1">Your privacy</h2>
+                <p role="alert" tabindex="-1" hidden></p>
+                <button data-close></button>
+                <button data-reject></button><button data-accept></button>
+                ${
+                    single
+                        ? ''
+                        : `
+                    <p data-summary></p>
+                    <button data-customize></button>
+                    <div data-options hidden>
+                        <input type="checkbox" value="analytics">
+                        <input type="checkbox" value="functional">
+                    </div>
+                    <button data-back hidden></button><button data-save hidden></button>
+                `
+                }
+            </dialog>
+        </div>`;
     let reloads = 0;
     const context = {
         Date: { now },
@@ -45,13 +71,122 @@ function page(saved = null, { scope = '', defer = false, blocked = false, advanc
     return { window, document, localStorage, context, ready, placement, reloads: () => reloads };
 }
 
+test('one optional category needs just one decision and can be reopened in the footer', () => {
+    const { document, window, localStorage, reloads } = page(null, { single: true, advanced: true, defer: true });
+    const reader = document.querySelector('main a');
+    reader.focus();
+    document.dispatchEvent(new window.Event('DOMContentLoaded'));
+    const banner = document.querySelector('dialog');
+    const open = document.querySelector('footer .rss-link + [data-open]');
+    assert.equal(document.activeElement, reader);
+    assert.equal(open.hidden, false);
+    assert.equal(banner.open, true);
+    assert.equal(document.querySelector('[data-save]'), null);
+    document.querySelector('[data-close]').click();
+    assert.equal(banner.open, false);
+    assert.equal(localStorage.getItem(storageKey), null);
+    assert.equal(document.querySelector('script[src]'), null);
+    open.click();
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    open.click();
+    assert.equal(document.querySelector('[data-reject]').getAttribute('aria-pressed'), 'true');
+    document.querySelector('[data-accept]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, ['analytics']);
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.head.textContent.includes('window.optional'), false);
+    open.click();
+    assert.equal(document.querySelector('[data-accept]').getAttribute('aria-pressed'), 'true');
+    document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(banner.open, false);
+    assert.equal(document.activeElement, open);
+    assert.equal(open.getAttribute('aria-expanded'), 'false');
+    open.click();
+    document.querySelector('[data-reject]').click();
+    assert.equal(reloads(), 1);
+    assert.equal(window.cms89Privacy.visitor(), null);
+    window.close();
+});
+
+test('settings stay accessible if the theme hides the RSS row or the whole footer', () => {
+    const { document, window, ready } = page({ revision: 'v1', allowed: [] }, { defer: true });
+    const footer = document.querySelector('footer');
+    footer.innerHTML = '<div hidden><nav><a class="rss-link">RSS</a></nav></div><div data-privacy-links></div>';
+    const links = footer.querySelector('[data-privacy-links]');
+    const open = document.querySelector('[data-open]');
+    ready();
+    assert.equal(open.parentElement, links);
+    links.hidden = true;
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(open.parentElement, footer);
+    footer.hidden = true;
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(open.parentElement, document.querySelector('[data-privacy]'));
+    open.click();
+    assert.equal(document.querySelector('dialog').open, true);
+    footer.hidden = false;
+    links.hidden = false;
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(open.parentElement, links);
+    assert.equal(document.querySelectorAll('[data-open]').length, 1);
+    window.close();
+});
+
+test('reopening a short banner resets scrolling after it becomes visible and before focus', () => {
+    for (const single of [true, false]) {
+        const { document, window } = page(null, { single });
+        const dialog = document.querySelector('dialog');
+        const target = dialog.querySelector(single ? 'h2' : 'input');
+        let offset = 180;
+        Object.defineProperty(dialog, 'scrollTop', {
+            get: () => offset,
+            set: (value) => {
+                if (dialog.open) offset = value;
+            },
+        });
+        dialog.querySelector('[data-close]').click();
+        let offsetAtFocus;
+        target.addEventListener('focus', () => {
+            offsetAtFocus = offset;
+        });
+        document.querySelector('[data-open]').click();
+        assert.equal(document.activeElement, target);
+        assert.equal(offsetAtFocus, 0);
+        window.close();
+    }
+});
+
+test('opening settings after dismissing the banner focuses a visible choice without granting consent', () => {
+    const { document, window, localStorage } = page();
+    document.querySelector('[data-close]').click();
+    document.querySelector('[data-open]').click();
+    assert.equal(document.querySelector('[data-options]').hidden, false);
+    assert.equal(document.activeElement, document.querySelector('input'));
+    assert.equal(document.querySelector('[data-accept]').hidden, true);
+    assert.equal(localStorage.getItem(storageKey), null);
+    assert.equal(document.querySelector('script[src]'), null);
+    window.close();
+});
+
 test('fresh page runs only essential scripts until visitor allows a category, then supports withdrawal', () => {
     const { window, document, localStorage, reloads } = page();
     assert.equal(document.querySelector('dialog').open, true);
     assert.equal(document.querySelector('head script').textContent, 'window.always=true');
     assert.equal(document.querySelector('script[src]'), null);
+    const customize = document.querySelector('[data-customize]');
+    const save = document.querySelector('[data-save]');
+    assert.equal(save.hidden, true);
+    customize.click();
+    assert.equal(save.hidden, false);
+    assert.equal(document.querySelector('[data-accept]').hidden, true);
+    assert.equal(document.activeElement, document.querySelector('input'));
     document.querySelector('input').checked = true;
-    document.querySelector('[data-save]').click();
+    document.querySelector('[data-back]').click();
+    assert.equal(document.activeElement, customize);
+    assert.equal(localStorage.getItem(storageKey), null);
+    customize.click();
+    save.click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, ['analytics']);
     assert.equal(document.querySelectorAll('head script').length, 3);
     assert.equal(document.querySelector('head script[src]').dataset.options, '{"provider":"google"}');
     let withdrawn = false;
@@ -59,6 +194,8 @@ test('fresh page runs only essential scripts until visitor allows a category, th
         withdrawn = true;
     });
     document.querySelector('[data-open]').click();
+    assert.equal(document.querySelector('[data-options]').hidden, false);
+    document.querySelector('[data-back]').click();
     document.querySelector('[data-reject]').click();
     assert.equal(withdrawn, true);
     assert.equal(reloads(), 1);
@@ -114,7 +251,18 @@ test('revoking consent with a failed storage write removes the old grant before 
     document.querySelector('[data-reject]').click();
     assert.equal(localStorage.getItem(storageKey), null);
     assert.equal(reloads(), 1);
+    const unsavedKey = storageKey + ':unsaved';
+    const flag = window.sessionStorage.getItem(unsavedKey);
+    assert.equal(flag, '1');
     window.close();
+
+    const next = page(null, { defer: true });
+    next.window.sessionStorage.setItem(unsavedKey, flag);
+    next.ready();
+    assert.equal(next.document.querySelector('dialog [role=alert]').hidden, false);
+    assert.equal(next.window.sessionStorage.getItem(unsavedKey), null);
+    assert.equal(next.document.querySelector('script[src]'), null);
+    next.window.close();
 });
 
 test('another installation on the same origin cannot grant consent for this base path', () => {
@@ -183,6 +331,98 @@ test('choices still apply to this document when the browser blocks storage', () 
     assert.equal(document.querySelectorAll('script[src]').length, 1);
     assert.equal(document.querySelector('[role=alert]').hidden, false);
     assert.equal(reloads(), 0);
+    window.close();
+});
+
+test('withdrawing a page-only grant unloads active scripts even with storage fully blocked', () => {
+    const { window, document, reloads } = page(null, { single: true, blocked: true });
+    Object.defineProperty(window, 'sessionStorage', {
+        get() {
+            throw new Error('Storage unavailable');
+        },
+    });
+    document.querySelector('[data-accept]').click();
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(reloads(), 0);
+    document.querySelector('[data-reject]').click();
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
+test('a failed grant replaces the previous refusal in both the banner and the category settings', () => {
+    for (const single of [true, false]) {
+        const { window, document, context, localStorage } = page({ revision: 'v1', allowed: [] }, { single });
+        context.localStorage = {
+            getItem: localStorage.getItem.bind(localStorage),
+            removeItem: localStorage.removeItem.bind(localStorage),
+            setItem() {
+                throw new Error('Storage quota reached');
+            },
+        };
+        document.querySelector('[data-open]').click();
+        if (!single) document.querySelector('[data-back]').click();
+        document.querySelector('[data-accept]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), true);
+        assert.equal(document.querySelector('dialog [role=alert]').hidden, false);
+        if (single) {
+            assert.equal(document.querySelector('[data-accept]').getAttribute('aria-pressed'), 'true');
+            assert.equal(document.querySelector('[data-reject]').getAttribute('aria-pressed'), 'false');
+        } else {
+            document.querySelector('[data-customize]').click();
+            assert.equal(document.querySelectorAll('input:checked').length, 2);
+        }
+        window.close();
+    }
+});
+
+test('a failed choice shows an inline warning and retrying the same choice persists it', () => {
+    for (const action of ['accept', 'reject']) {
+        const { window, document, context, localStorage } = page(null, { single: true, blocked: true });
+        const banner = document.querySelector('dialog');
+        const warning = banner.querySelector('[role=alert]');
+        const button = banner.querySelector('[data-' + action + ']');
+        button.click();
+        assert.equal(banner.open, true);
+        assert.equal(warning.hidden, false);
+        assert.equal(document.activeElement, warning);
+        assert.equal(localStorage.getItem(storageKey), null);
+        context.localStorage = localStorage;
+        button.click();
+        assert.equal(warning.hidden, true);
+        assert.equal(banner.open, false);
+        assert.deepEqual(
+            JSON.parse(localStorage.getItem(storageKey)).allowed,
+            action === 'accept' ? ['analytics'] : [],
+        );
+        assert.equal(document.querySelectorAll('script[src]').length, action === 'accept' ? 1 : 0);
+        window.close();
+    }
+});
+
+test('a failed withdrawal with an undeletable grant can be retried before reloading', () => {
+    const { window, document, context, localStorage, reloads } = page(
+        { revision: 'v1', allowed: ['analytics'] },
+        { single: true },
+    );
+    const blocked = () => {
+        throw new Error('Storage unavailable');
+    };
+    context.localStorage = { getItem: localStorage.getItem.bind(localStorage), setItem: blocked, removeItem: blocked };
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-reject]').click();
+    assert.equal(reloads(), 0);
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(document.querySelector('dialog [role=alert]').hidden, false);
+    assert.equal(document.querySelector('[data-reject]').getAttribute('aria-pressed'), 'true');
+    document.querySelector('[data-close]').click();
+    document.querySelector('[data-open]').click();
+    assert.equal(document.activeElement, document.querySelector('dialog [role=alert]'));
+    assert.equal(document.querySelector('[data-accept]').getAttribute('aria-pressed'), 'false');
+    context.localStorage = localStorage;
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(reloads(), 1);
     window.close();
 });
 

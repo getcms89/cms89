@@ -1,12 +1,23 @@
-Privacy choices: Préférences de confidentialité
-Your browser could not save this choice. Clear site data before returning to remove previously saved permissions.: Votre navigateur n'a pas pu enregistrer ce choix. Effacez les données du site avant de revenir pour supprimer les autorisations déjà accordées.
-Optional scripts only run with your permission. You can change your choice on this site at any time.: Les scripts facultatifs ne sont exécutés qu'avec votre accord. Vous pouvez modifier vos choix à tout moment sur ce site.
-Functional: Fonctionnalités
-Analytics: Mesure d'audience
+Privacy settings: Paramètres de confidentialité
+Optional tools: Outils facultatifs
+Close: Fermer
+Your browser could not save this choice. Try again or clear site data to remove previous permissions.: Votre navigateur n’a pas pu enregistrer ce choix. Réessayez ou effacez les données du site pour supprimer les autorisations précédentes.
+This site counts page views even if you decline.: Ce site compte les pages vues même si vous refusez.
+Choose whether to allow %purposes%.: Choisissez les outils à autoriser (%purposes%).
+and: et
+Analytics uses a random browser ID for up to 90 days.: La mesure d’audience utilise un identifiant aléatoire du navigateur pendant 90 jours maximum.
+Optional features: Fonctionnalités facultatives
+Site analytics: Mesure d’audience
 Marketing: Publicité
-Reject optional: Tout refuser
+Allow features: Autoriser les fonctionnalités
+Allow analytics: Autoriser la mesure
+Allow marketing: Autoriser la publicité
+Decline: Refuser
+Customize: Personnaliser
+Back: Retour
 Save choices: Enregistrer mes choix
 Accept all: Tout accepter
-CMS89 audience and engagement: Audience et engagement CMS89
-CMS89 page views: Pages vues CMS89
-CMS89 audience, engagement and visits across pages using a random browser ID for 90 days: Audience, engagement et parcours sur le site avec un identifiant aléatoire du navigateur pendant 90 jours (CMS89)
+With your permission, CMS89 counts page views to show which pages people visit.: Avec votre accord, CMS89 compte les vues pour connaître les pages consultées.
+With your permission, CMS89 measures page views, traffic sources and reading activity.: Avec votre accord, CMS89 mesure les pages vues, les sources de trafic et l’activité de lecture.
+With your permission, CMS89 uses a random browser ID for up to 90 days to measure visits and reading activity.: Avec votre accord, CMS89 utilise un identifiant aléatoire du navigateur pendant 90 jours maximum pour mesurer les visites et l’activité de lecture.
+Allow this site to use %tools%?: Autoriser ce site à utiliser %tools% ?

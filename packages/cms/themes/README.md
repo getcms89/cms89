@@ -199,6 +199,11 @@ The footer includes an RSS subscription link. In a custom footer, render
 {{ slots.feedLink|default('') }} once to offer the same link. The public layout
 handles feed discovery independently of the theme.
 
+To position the **Privacy settings** button, add `data-privacy-links` to a
+visible row inside your site footer. The button appears when optional tools
+are configured. If the row is hidden, the CMS uses the footer itself, or the
+end of the page if the footer is unavailable.
+
 The optional accountLink fragment is the footer's way in: **Sign in** for
 visitors who are not signed in and **Workspace** for editors, or nothing for a
 signed-in member. It is also already included in footer. A layout with its own

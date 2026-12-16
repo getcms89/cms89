@@ -19,4 +19,5 @@ return [
     Cms89\Analytics\Cms89AnalyticsBundle::class => ['all' => true],
     Cms89\CustomScripts\Cms89CustomScriptsBundle::class => ['all' => true],
     Cms89\Integrations\Cms89IntegrationsBundle::class => ['all' => true],
+    Cms89\Consent\Cms89ConsentBundle::class => ['all' => true],
 ];

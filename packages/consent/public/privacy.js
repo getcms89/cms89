@@ -1,25 +1,47 @@
 {
-    const { revision, scope, visitors } = document.currentScript.dataset;
+    const { revision, scope, policy, days, identifiers, categories } = document.currentScript.dataset;
     const storageKey = 'cms89.privacy:' + (scope || '/');
     const unsavedKey = storageKey + ':unsaved';
-    const advanced = visitors === 'true';
+    const limits = JSON.parse(identifiers || '{}');
+    const purposes = Object.keys(limits);
+    const lifetime = (list) => Math.min(Number(days) || 90, ...list.map((key) => limits[key] ?? Infinity)) * 86400000;
+    const automatic = ['optout', 'silent'].includes(policy) ? { allowed: JSON.parse(categories || '[]') } : null;
+    let suppressDefaults = false;
+    try {
+        suppressDefaults = !!window.sessionStorage.getItem(unsavedKey);
+    } catch {
+        // Optional storage. A failed read of the actual choice below always blocks automatic grants.
+    }
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
     function record() {
         try {
             const raw = localStorage.getItem(storageKey);
+            if (raw === null) return suppressDefaults ? null : automatic;
             const saved = JSON.parse(raw);
-            // An expired ID can outlive the Advanced manifest that created it.
+            if (saved?.renew) return expired;
             const matches = saved?.revision === revision && Array.isArray(saved?.allowed);
-            const grant = matches && advanced && saved.allowed.includes('analytics');
-            if ((saved?.visitor || grant) && !(saved.expires > Date.now())) {
+            const identified = matches && purposes.some((key) => saved.allowed.includes(key));
+            // Before the split, identifying grants always expired 90 days after issue.
+            const issued = saved?.issued ?? (identified ? saved.expires - 90 * 86400000 : null);
+            if (matches && issued != null) saved.expires = Math.min(saved.expires, issued + lifetime(saved.allowed));
+            if ((saved?.visitor || identified || saved?.expires !== undefined) && !(saved.expires > Date.now())) {
                 if (localStorage.getItem(storageKey) !== raw) return null;
+                suppressDefaults = true;
                 try {
-                    localStorage.removeItem(storageKey);
+                    // A missing record would opt previously declined purposes back in on automatic sites.
+                    localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
                 } catch {
                     // A read-only store still contains an expired grant. Never reuse its ID.
                 }
-                return grant ? expired : null;
+                return matches ? expired : null;
+            }
+            // Legacy, non-identifying grants had no expiry. Start their first renewal period on upgrade.
+            if (matches && saved.allowed.length && !saved.expires) {
+                saved.issued = Date.now();
+                saved.expires = saved.issued + lifetime(saved.allowed);
+                if (localStorage.getItem(storageKey) !== raw) return null;
+                localStorage.setItem(storageKey, JSON.stringify(saved));
             }
             return matches ? saved : null;
         } catch {
@@ -28,14 +50,20 @@
         return null;
     }
     function choice(next, previous) {
+        if (previous?.revision === revision && same(previous.allowed, next)) return previous;
         const saved = { revision, allowed: next };
-        if (advanced && next.includes('analytics')) {
-            saved.expires = previous?.expires ?? Date.now() + 90 * 86400000;
-            if (previous?.visitor) saved.visitor = previous.visitor;
-            else if (window.crypto?.getRandomValues) {
+        if (!next.length) return saved;
+        saved.issued = Date.now();
+        saved.expires = Math.min(previous?.expires ?? Infinity, saved.issued + lifetime(next));
+        for (const key of purposes) {
+            if (!next.includes(key)) continue;
+            let id = token(previous, key);
+            if (!id && window.crypto?.getRandomValues) {
                 const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-                saved.visitor = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+                id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
             }
+            if (purposes.length === 1) saved.visitor = id;
+            else (saved.ids ??= {})[key] = id;
         }
         return saved;
     }
@@ -63,10 +91,10 @@
         if (next?.length) document.dispatchEvent(new CustomEvent('cms89:privacy', { detail: next }));
     }
     function reconcile() {
-        const previous = stored?.allowed ?? null;
+        const previous = stored;
         stored = record();
         const current = stored?.allowed ?? null;
-        if (!same(previous, current)) {
+        if (!same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic)) {
             apply(current);
             if (!withdrawn) syncDialog?.();
         }
@@ -91,9 +119,13 @@
         }
         document.addEventListener('cms89:privacy', onGrant);
     }
-    function visitor() {
-        if (!advanced || !allows('analytics')) return null;
-        return stored?.allowed?.includes('analytics') ? stored.visitor : null;
+    function token(record, category) {
+        if (!record?.allowed?.includes(category)) return null;
+        return (purposes.length === 1 ? record.visitor : record.ids?.[category]) ?? null;
+    }
+    function visitor(category = purposes[0]) {
+        if (!purposes.includes(category) || !allows(category)) return null;
+        return token(stored, category);
     }
     window.cms89Privacy = { allows, whenAllowed, visitor };
     window.addEventListener('storage', (event) => {
@@ -161,7 +193,9 @@
             }
             function show(manual = false) {
                 openedWith = stored;
-                reflectSelection(openedWith?.expires <= Date.now() ? null : allowed);
+                // Automatic collection is not an explicit decision to store an identifier.
+                const implicit = automatic && openedWith === automatic;
+                reflectSelection((category && implicit) || openedWith?.expires <= Date.now() ? null : allowed);
                 fromFooter = manual;
                 // A non-modal banner must not take focus from the page on arrival.
                 dialog.open = true;
@@ -189,12 +223,12 @@
                 if (current !== expired) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
                     if (
-                        openedWith?.visitor !== current?.visitor ||
+                        purposes.some((key) => token(openedWith, key) !== token(current, key)) ||
                         openedWith?.expires !== current?.expires ||
                         !same(openedWith?.allowed ?? null, current?.allowed ?? null)
                     ) {
                         next = next.filter((category) => current?.allowed.includes(category));
-                    } else if (warning.hidden && same(allowed, next)) {
+                    } else if (current !== automatic && warning.hidden && same(allowed, next)) {
                         close();
                         return;
                     }
@@ -203,15 +237,23 @@
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
+                    suppressDefaults = false;
                     unconfirmed = null;
                 } catch {
-                    try {
-                        localStorage.removeItem(storageKey);
-                        unconfirmed = null;
-                    } catch {
-                        // Failed reads on subsequent retries cannot prove an earlier grant is gone.
-                        unconfirmed = current ?? stored ?? unconfirmed;
+                    const previous = current ?? stored ?? unconfirmed;
+                    // A failed addition must never delete a refusal. Under automatic policies
+                    // removing a record can itself authorize every tool on the next visit.
+                    if (previous !== automatic && previous?.allowed?.some((key) => !next.includes(key))) {
+                        unconfirmed = previous;
+                        try {
+                            if (automatic) localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
+                            else localStorage.removeItem(storageKey);
+                            unconfirmed = null;
+                        } catch {
+                            // Keep evidence of the grant across failed reads and retries.
+                        }
                     }
+                    suppressDefaults = true;
                     stored = record();
                     openedWith = stored;
                     apply(next, false);
@@ -223,7 +265,8 @@
                         try {
                             window.sessionStorage.setItem(unsavedKey, '1');
                         } catch {
-                            // Reloading to stop third-party scripts takes priority.
+                            // Never reload into automatic collection without a refusal or a fallback.
+                            if (automatic && !remaining) return;
                         }
                         location.reload();
                     }
@@ -237,7 +280,7 @@
 
             syncDialog = () => {
                 warning.hidden = true;
-                if (allowed === null) show();
+                if (policy !== 'silent' && (allowed === null || stored === automatic)) show();
                 else close();
             };
             open.hidden = false;
@@ -269,7 +312,10 @@
             // Keep the last lines of the page and the footer reachable below the fixed banner.
             if (window.ResizeObserver) {
                 new window.ResizeObserver(() => {
-                    const height = dialog.open ? Math.ceil(window.innerHeight - dialog.getBoundingClientRect().top) : 0;
+                    const box = dialog.getBoundingClientRect();
+                    const height = dialog.open
+                        ? Math.ceil(root.dataset.position === 'top' ? box.bottom : window.innerHeight - box.top)
+                        : 0;
                     document.documentElement.style.setProperty('--cms-privacy-height', height + 'px');
                 }).observe(dialog);
             }

@@ -34,15 +34,14 @@
         {% if route in ['public_page', 'cms89_home', 'blog_index', 'blog_post', 'blog_tag', 'blog_category', 'blog_series'] %}
             {% set scripts = app.user ? {choices:[]} : public_scripts(app.request.pathInfo) %}
             {% if scripts.choices %}
-                <link rel="stylesheet" href="{{ asset('bundles/cms89cms/privacy.css') }}">
-                <script src="{{ asset('bundles/cms89cms/privacy.js') }}" data-revision="{{ scripts.revision }}" data-scope="{{ app.request.basePath }}"{% if cms89_analytics is defined and cms89_analytics.enabled and cms89_analytics.mode|default('basic') == 'advanced' %} data-visitors="true"{% endif %}></script>
+                {% include scripts.consent.head with {scripts:scripts} only %}
             {% endif %}
             {% include '@cms/_public_scripts.html.twig' with {position:'head'} %}
             {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
             {% if view_id and cms89_analytics is defined and cms89_analytics.enabled %}
                 {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) %}
                 {% if cms89_analytics.mode|default('basic') == 'basic' %}
-                    {% set counts_basic_views = true %}
+                    {% set script_notices = ['This site counts page views even if you decline.'] %}
                     <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
                 {% else %}
                     <meta name="cms89-view" content="{{ endpoint }}">
@@ -100,6 +99,6 @@
 {% if 'data-feed-navigation' in rendered_theme and not theme.preview and not (force_public_layout|default(false)) %}<script type="module" src="{{ asset('bundles/cms89cms/feed-navigation.js') }}"></script>{% endif %}
 {% if theme.preview %}<script src="{{ asset('bundles/cms89cms/theme-preview.js') }}" defer></script>{% endif %}
 {% include '@cms/_public_scripts.html.twig' with {position:'footer'} %}
-{% if scripts.choices|default([]) %}{% include '@cms/_privacy_choices.html.twig' %}{% endif %}
+{% if scripts.choices|default([]) %}{% include scripts.consent.banner with {scripts:scripts, public_locale:public_locale, notices:script_notices|default([])} only %}{% endif %}
 </body>
 </html>

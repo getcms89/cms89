@@ -31,6 +31,7 @@ final class PublicScriptsTest extends WebTestCase
         $client->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         $container = self::getContainer();
         TestDatabase::reset($container->get(EntityManagerInterface::class));
+        $container->get(PluginManager::class)->enable('consent', 0);
         $owner = $container->get(ManageUsers::class)->create('owner@example.test', 'test-password-123', 'admin');
         if ($allow) {
             $_ENV['CMS89_SCRIPT_ADMINS'] = $owner->id;
@@ -170,6 +171,28 @@ final class PublicScriptsTest extends WebTestCase
         self::assertSelectorTextContains('#privacy-banner .privacy-description', 'counts page views even if you decline');
         self::assertSelectorTextContains('[data-options]', 'Google Analytics');
         self::assertSelectorTextContains('[data-options]', 'Widget');
+    }
+
+    public function testAdvertisingWorksWithoutAnalytics(): void
+    {
+        $client = $this->admin(true);
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->enable('custom-scripts', 0);
+        $client->request('GET', '/admin/plugins/custom-scripts');
+        $client->submitForm('Save script', [
+            'form[name]' => 'Ad network', 'form[category]' => 'marketing',
+            'form[code]' => 'window.optionalAd = true;', 'form[enabled]' => '1',
+        ]);
+        self::assertResponseRedirects();
+        $client->restart();
+        $client->request('GET', '/about');
+        self::assertSelectorTextSame('#privacy-title', 'Advertising');
+        self::assertSelectorTextContains('[data-privacy]', 'Ad network');
+        self::assertSelectorExists('dialog[data-category="marketing"]');
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->configure('consent', $plugins->get('consent')->version, ['marketing' => false]);
+        $client->request('GET', '/about');
+        self::assertSelectorNotExists('[data-privacy], [data-scripts]');
     }
 
     public function testAdminWithoutExplicitAccessCannotManageJavaScript(): void

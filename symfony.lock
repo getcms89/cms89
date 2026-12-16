@@ -14,6 +14,9 @@
     "cms89/cms": {
         "version": "dev-package-cms"
     },
+    "cms89/consent": {
+        "version": "dev-main"
+    },
     "cms89/contact-form": {
         "version": "1.0.0"
     },

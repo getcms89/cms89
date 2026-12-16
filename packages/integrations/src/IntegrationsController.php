@@ -29,7 +29,7 @@ final class IntegrationsController extends AbstractController
             ->add('version', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^\d+$/D')]]);
         foreach (IntegrationsPlugin::PROVIDERS as $key => $name) {
             $builder->add($key.'Enabled', CheckboxType::class, ['required' => false, 'label' => 'Enable '.$name])
-                ->add($key.'Consent', CheckboxType::class, ['required' => false, 'label' => 'Wait for analytics consent']);
+                ->add($key.'Consent', CheckboxType::class, ['required' => false, 'label' => 'Follow Consent Manager']);
         }
         foreach (IntegrationsPlugin::FIELDS as $key => [$label, $pattern, $example]) {
             $builder->add($key, TextType::class, ['label' => $label, 'required' => false, 'attr' => ['placeholder' => $example],

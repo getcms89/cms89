@@ -75,9 +75,9 @@ final class AnalyticsController extends AbstractController
             ->add('version', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^\d+$/D')]])
             ->add('mode', ChoiceType::class, ['constraints' => [new Assert\NotNull()], 'label' => 'Collection', 'choices' => [
                 'Basic · count visible pages without waiting for consent' => 'basic',
-                'Basic · wait for analytics consent' => 'consent',
-                'Audience and engagement · wait for analytics consent' => 'enhanced',
-                'Advanced · visitors and sessions with analytics consent' => 'advanced',
+                'Basic · follow Consent Manager' => 'consent',
+                'Audience and engagement · follow Consent Manager' => 'enhanced',
+                'Advanced · visitor IDs after explicit consent' => 'advanced',
             ]])
             ->add('campaigns', TextType::class, ['label' => 'Allowed campaign names', 'required' => false, 'attr' => ['placeholder' => 'newsletter, spring-launch'],
                 'help' => 'Only these utm_campaign values can be counted. Names are case-insensitive. Use up to 20 public names, separated by commas.',

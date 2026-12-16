@@ -1,0 +1,7 @@
+{% set options = scripts.consent.options %}
+<link rel="stylesheet" href="{{ asset('bundles/cms89consent/privacy.css') }}">
+<script src="{{ asset('bundles/cms89consent/privacy.js') }}"
+    data-revision="{{ scripts.revision }}" data-scope="{{ app.request.basePath }}"
+    data-policy="{{ options.policy }}" data-days="{{ options.days }}"
+    data-categories="{{ scripts.choices|keys|json_encode }}"
+    data-identifiers="{{ scripts.identifiers|json_encode }}"></script>

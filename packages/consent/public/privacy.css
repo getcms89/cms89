@@ -1,9 +1,38 @@
 /* Match the site's light or dark palette, including text otherwise styled by the theme. */
-html {
+html:has(.cms-privacy[data-position='bottom']) {
     scroll-padding-bottom: var(--cms-privacy-height, 0px);
 }
-.cms-privacy {
+.cms-privacy[data-position='bottom'] {
     padding-bottom: var(--cms-privacy-height, 0px);
+}
+html:has(.cms-privacy[data-position='top']) {
+    scroll-padding-top: var(--cms-privacy-height, 0px);
+}
+body:has(.cms-privacy[data-position='top']) {
+    padding-block-start: var(--cms-privacy-height, 0px);
+}
+.cms-privacy[data-palette='dark'] dialog {
+    color-scheme: dark;
+    --ink: #edf5f2;
+    --paper: #14232b;
+    --green: #84dab5;
+    --danger: #ff958d;
+}
+.cms-privacy[data-palette='light'] dialog {
+    color-scheme: light;
+    --ink: #183f36;
+    --paper: #fff;
+    --green: #207452;
+    --danger: #a43932;
+}
+.cms-privacy .privacy-policy {
+    display: inline-block;
+    margin-top: 0.4rem;
+    color: var(--privacy-accent);
+    text-decoration: underline;
+}
+.cms-privacy[data-position='top'] dialog {
+    inset-block: max(1rem, env(safe-area-inset-top)) auto;
 }
 button.cms-privacy-link {
     display: inline-flex;
@@ -194,6 +223,11 @@ button.cms-privacy-link:focus-visible {
     }
 }
 @media (max-width: 36rem) {
+    .cms-privacy[data-position='top'] dialog[open] {
+        inset-block: 0 auto;
+        border-radius: 0 0 1rem 1rem;
+        padding-block: max(1rem, env(safe-area-inset-top)) 1rem;
+    }
     .cms-privacy dialog[open] {
         inset-block-end: 0;
         width: 100%;

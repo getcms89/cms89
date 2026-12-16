@@ -9,7 +9,17 @@ const script = (path) => readFileSync(new URL('../../packages/' + path, import.m
 const storageKey = 'cms89.privacy:/';
 function page(
     saved = null,
-    { scope = '', defer = false, blocked = false, advanced = false, single = false, now = Date.now } = {},
+    {
+        scope = '',
+        defer = false,
+        blocked = false,
+        advanced = false,
+        single = false,
+        now = Date.now,
+        policy = 'optin',
+        days = 90,
+        identifiers,
+    } = {},
 ) {
     const window = new Window({
         url: 'https://cms.test/about',
@@ -55,7 +65,10 @@ function page(
     const loader = document.createElement('script');
     loader.dataset.revision = 'v1';
     loader.dataset.scope = scope;
-    if (advanced) loader.dataset.visitors = 'true';
+    loader.dataset.identifiers = JSON.stringify(identifiers ?? (advanced ? { analytics: 90 } : {}));
+    loader.dataset.days = String(days);
+    loader.dataset.policy = policy;
+    loader.dataset.categories = JSON.stringify(single ? ['analytics'] : ['analytics', 'functional']);
     loader.dataset.scripts = JSON.stringify([
         { category: 'essential', javascript: 'window.always=true' },
         { category: 'analytics', src: '/bundles/test/load.js', options: { provider: 'google' } },
@@ -63,13 +76,155 @@ function page(
     ]);
     document.head.append(loader);
     Object.defineProperty(document, 'currentScript', { value: loader, configurable: true });
-    runInNewContext(script('cms/public/privacy.js'), context);
+    runInNewContext(script('consent/public/privacy.js'), context);
     const placement = () => runInNewContext(script('cms/public/public-scripts.js'), context);
     placement();
     const ready = () => document.dispatchEvent(new window.Event('DOMContentLoaded'));
     if (!defer) ready();
     return { window, document, localStorage, context, ready, placement, reloads: () => reloads };
 }
+
+test('only explicit automatic policies start optional tools without a choice and never invent a visitor ID', () => {
+    for (const policy of ['optin', 'unknown', 'optout', 'silent']) {
+        const { document, window, localStorage, reloads } = page(null, { policy, advanced: true, single: true });
+        const automatic = policy === 'optout' || policy === 'silent';
+        assert.equal(document.querySelectorAll('script[src]').length, automatic ? 1 : 0);
+        assert.equal(window.cms89Privacy.visitor('analytics'), null);
+        assert.equal(localStorage.getItem(storageKey), null);
+        assert.equal(document.querySelector('dialog').open, policy !== 'silent');
+        if (policy === 'silent') document.querySelector('[data-open]').click();
+        assert.equal(document.querySelector('[data-accept]').hasAttribute('aria-pressed'), false);
+        document.querySelector('[data-reject]').click();
+        assert.equal(reloads(), automatic ? 1 : 0);
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        assert.deepEqual(saved.allowed, []);
+        window.close();
+        for (const nextPolicy of ['optout', 'silent', 'optin']) {
+            const next = page(saved, { policy: nextPolicy, advanced: true, single: true });
+            assert.equal(next.document.querySelector('script[src]'), null);
+            assert.equal(next.document.querySelector('dialog').open, false);
+            next.window.close();
+        }
+    }
+});
+
+test('an automatic policy can be accepted explicitly and does not override a refusal from another tab', () => {
+    const { document, window, localStorage, reloads } = page(null, { policy: 'optout', advanced: true });
+    document.querySelector('[data-accept]').click();
+    assert.equal(document.querySelector('dialog').open, false);
+    assert.match(window.cms89Privacy.visitor('analytics'), /^[a-f0-9]{32}$/);
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: [] }));
+    window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
+test('legacy grants migrate once, honor a shorter duration and expire without a new grant', () => {
+    let time = Date.now();
+    const day = 86400000;
+    const first = page({ revision: 'v1', allowed: ['functional'] }, { days: 30, now: () => time });
+    const saved = JSON.parse(first.localStorage.getItem(storageKey));
+    assert.equal(saved.expires, time + 30 * day);
+    assert.equal(first.window.cms89Privacy.allows('functional'), true);
+    assert.equal(first.window.cms89Privacy.allows('analytics'), false);
+    first.window.close();
+    time += 8 * day;
+    const next = page(saved, { days: 7, now: () => time });
+    assert.equal(next.window.cms89Privacy.allows('functional'), false);
+    assert.equal(next.document.querySelector('dialog').open, true);
+    next.window.close();
+});
+
+test('each requested identifier is scoped to its purpose and limited by the shortest permission', () => {
+    const time = Date.now();
+    const { document, localStorage, window } = page(null, {
+        days: 180,
+        identifiers: { analytics: 90, functional: 30 },
+        now: () => time,
+    });
+    document.querySelector('[data-accept]').click();
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    assert.equal(saved.expires, time + 30 * 86400000);
+    assert.notEqual(window.cms89Privacy.visitor('functional'), window.cms89Privacy.visitor('analytics'));
+    assert.equal(window.cms89Privacy.visitor('marketing'), null);
+    document.querySelector('[data-open]').click();
+    document.querySelector('input[value=analytics]').checked = false;
+    document.querySelector('[data-save]').click();
+    const updated = JSON.parse(localStorage.getItem(storageKey));
+    assert.equal(updated.ids.analytics, undefined);
+    assert.equal(updated.ids.functional, saved.ids.functional);
+    window.close();
+});
+
+test('automatic policies retain refusals on failed upgrades and after a partial grant expires', () => {
+    for (const policy of ['optout', 'silent']) {
+        const saved = { revision: 'v1', allowed: [] };
+        const first = page(saved, { policy });
+        first.context.localStorage = {
+            getItem: first.localStorage.getItem.bind(first.localStorage),
+            removeItem: first.localStorage.removeItem.bind(first.localStorage),
+            setItem() {
+                throw new Error('Storage quota reached');
+            },
+        };
+        first.document.querySelector('[data-open]').click();
+        first.document.querySelector('input[value=functional]').checked = true;
+        first.document.querySelector('[data-save]').click();
+        assert.deepEqual(JSON.parse(first.localStorage.getItem(storageKey)), saved);
+        assert.equal(first.window.cms89Privacy.allows('analytics'), false);
+        first.window.close();
+        const partial = { revision: 'v1', allowed: ['functional'], expires: Date.now() - 1 };
+        const expired = page(partial, { policy });
+        assert.equal(expired.window.cms89Privacy.allows('analytics'), false);
+        const next = page(JSON.parse(expired.localStorage.getItem(storageKey)), { policy });
+        assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+        assert.equal(next.document.querySelector('script[src]'), null);
+        expired.window.close();
+        next.window.close();
+    }
+});
+
+test('automatic tools do not restart on a forced reload when a refusal cannot be saved anywhere', () => {
+    for (const policy of ['optout', 'silent']) {
+        const { window, document, context, localStorage, reloads } = page(null, { policy, single: true });
+        const blocked = () => {
+            throw new Error('Read-only storage');
+        };
+        context.localStorage = {
+            getItem: localStorage.getItem.bind(localStorage),
+            setItem: blocked,
+            removeItem: blocked,
+        };
+        Object.defineProperty(window, 'sessionStorage', { get: blocked });
+        if (policy === 'silent') document.querySelector('[data-open]').click();
+        document.querySelector('[data-reject]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(reloads(), 0);
+        assert.equal(document.querySelector('[role=alert]').hidden, false);
+        context.localStorage = localStorage;
+        document.querySelector('[data-reject]').click();
+        assert.equal(reloads(), 1);
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+        window.close();
+    }
+});
+
+test('shortening the duration also caps existing 90-day Advanced IDs without extending them', () => {
+    const saved = {
+        revision: 'v1',
+        allowed: ['analytics'],
+        visitor: 'f'.repeat(32),
+        expires: Date.now() + 60 * 86400000,
+    };
+    const { window, document, localStorage } = page(saved, { advanced: true, days: 7 });
+    assert.equal(window.cms89Privacy.visitor('analytics'), null);
+    assert.equal(document.querySelector('script[src]'), null);
+    assert.equal(document.querySelector('dialog').open, true);
+    assert.equal(JSON.parse(localStorage.getItem(storageKey)).visitor, undefined);
+    window.close();
+});
 
 test('one optional category needs just one decision and can be reopened in the footer', () => {
     const { document, window, localStorage, reloads } = page(null, { single: true, advanced: true, defer: true });
@@ -429,6 +584,7 @@ test('a failed withdrawal with an undeletable grant can be retried before reload
 test('repeated storage failures cannot reload into an inaccessible saved grant', () => {
     const saved = { revision: 'v1', allowed: ['analytics'] };
     const { window, document, context, localStorage, reloads } = page(saved, { single: true });
+    const persisted = localStorage.getItem(storageKey);
     document.querySelector('[data-open]').click();
     context.localStorage = null;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -436,7 +592,7 @@ test('repeated storage failures cannot reload into an inaccessible saved grant',
         assert.equal(window.cms89Privacy.allows('analytics'), false);
         assert.equal(reloads(), 0);
     }
-    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)), saved);
+    assert.equal(localStorage.getItem(storageKey), persisted);
     context.localStorage = localStorage;
     document.querySelector('[data-reject]').click();
     assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
@@ -577,14 +733,14 @@ test('advanced browser IDs require consent, survive reloads, and expire or disap
 
     const expired = page({ ...saved, expires: Date.now() - 1 }, { advanced: true });
     assert.equal(expired.window.cms89Privacy.visitor(), null);
-    assert.equal(expired.localStorage.getItem(storageKey), null);
+    assert.deepEqual(JSON.parse(expired.localStorage.getItem(storageKey)), { renew: true });
     assert.equal(expired.document.querySelector('dialog').open, true);
     expired.document.querySelector('[data-accept]').click();
     assert.notEqual(expired.window.cms89Privacy.visitor(), saved.visitor);
     expired.window.close();
 
     const changed = page({ ...saved, revision: 'previous', expires: Date.now() - 1 });
-    assert.equal(changed.localStorage.getItem(storageKey), null);
+    assert.deepEqual(JSON.parse(changed.localStorage.getItem(storageKey)), { renew: true });
     assert.equal(changed.window.cms89Privacy.visitor(), null);
     changed.window.close();
 });

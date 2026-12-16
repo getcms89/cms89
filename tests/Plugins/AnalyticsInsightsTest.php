@@ -58,6 +58,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->page->publish();
         $container->get(PageRepository::class)->save($this->page);
         $container->get(PluginManager::class)->enable('analytics', 0);
+        $container->get(PluginManager::class)->enable('consent', 0);
     }
 
     private function login(): void
@@ -232,7 +233,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/admin/plugins/analytics/recent');
         self::assertResponseRedirects();
         $this->client->request('GET', '/about');
-        self::assertSelectorExists('script[data-visitors="true"]');
+        self::assertSelectorExists('script[data-identifiers*="analytics"]');
         self::assertSelectorTextContains('[data-privacy]', 'random browser ID');
         self::assertSelectorTextContains('#privacy-banner', 'up to 90 days');
         self::assertSelectorExists('#privacy-banner[data-category="analytics"]:not([open])');

@@ -1,0 +1,49 @@
+{% extends '@cms/admin/plugin_workspace.html.twig' %}
+{% block title %}Consent Manager · CMS89{% endblock %}
+{% block body %}
+<div class="plugin-workspace">
+    <div class="page-heading"><h1>Consent Manager</h1></div>
+    {% if not plugin.enabled %}<p class="notice">Optional tools are blocked. <a href="{{ plugin_list_url(plugin.id) }}">Enable Consent Manager in Plugins</a> when ready.</p>{% endif %}
+    <p>Choose when optional tools can run. Visitors can change their choices from Privacy settings in the footer.</p>
+    {{ form_start(form) }}
+    {{ form_errors(form) }}
+    <div class="plugin-workspace-grid">
+        <section class="panel">
+            <h2>Visitor choices</h2>
+            {{ form_row(form.policy) }}
+            <ul class="microcopy">
+                <li><strong>Opt-in</strong> waits for permission.</li>
+                <li><strong>Opt-out</strong> starts optional tools immediately and shows a notice.</li>
+                <li><strong>No banner</strong> starts optional tools immediately with a footer control only.</li>
+            </ul>
+            {{ form_row(form.days) }}
+            <p class="microcopy">Tools can set shorter limits. Saved refusals still apply when the policy changes.</p>
+        </section>
+        <section class="panel settings-panel">
+            <h2>Categories</h2>
+            <p>Only categories with active tools appear in the banner. Uncheck a category to block its scripts for everyone.</p>
+            <p class="microcopy">Essential scripts and independent page counts stay on when configured.</p>
+            {{ form_row(form.functional) }}
+            {{ form_row(form.analytics) }}
+            {{ form_row(form.marketing) }}
+        </section>
+        <section class="panel">
+            <h2>Banner</h2>
+            {{ form_row(form.position) }}
+            {{ form_row(form.theme) }}
+            {{ form_row(form.message) }}
+            {{ form_row(form.privacyUrl) }}
+        </section>
+        <section class="panel">
+            <h2>Regional rules</h2>
+            <p>Override the default policy for specific countries. Enter two-letter country codes separated by commas, such as FR, BE.</p>
+            {{ form_row(form.optinCountries) }}
+            {{ form_row(form.optoutCountries) }}
+            {{ form_row(form.silentCountries) }}
+            <p class="microcopy">Rules use the web server’s GEOIP_COUNTRY_CODE. When rules exist, unknown locations use opt-in.</p>
+        </section>
+    </div>
+    <div class="settings-actions"><button class="button">Save consent settings</button></div>
+    {{ form_end(form) }}
+</div>
+{% endblock %}

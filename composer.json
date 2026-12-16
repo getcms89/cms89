@@ -13,6 +13,7 @@
         "cms89/captcha": "*@dev",
         "cms89/classifieds": "*@dev",
         "cms89/cms": "*@dev",
+        "cms89/consent": "*@dev",
         "cms89/contact-form": "*@dev",
         "cms89/custom-scripts": "*@dev",
         "cms89/directory": "*@dev",

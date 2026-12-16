@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f2f929956d46cfd1c18491a9bcd341a2",
+    "content-hash": "1e183da21b51e23cb2449917b2b059ec",
     "packages": [
         {
             "name": "cms89/ai-moderation",
@@ -63,10 +63,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/analytics",
-                "reference": "560941ed0fb026507542f446436e76aef5c108ea"
+                "reference": "8e6cf069bb28a0a887798e31cac1c4e1253e07f9"
             },
             "require": {
-                "cms89/plugin-api": "^4.3",
+                "cms89/plugin-api": "^4.4",
                 "doctrine/doctrine-bundle": "^3.3",
                 "doctrine/doctrine-migrations-bundle": "^4.0",
                 "doctrine/orm": "^3.7",
@@ -198,7 +198,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "f10b847b443f1a0031870b15a6a93764677cf08f"
+                "reference": "24403a58dcfc350799a9ded6f84ab1b83b7bd5fb"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^3.3",
@@ -243,7 +243,7 @@
                 "symfony/validator": "^8.2"
             },
             "provide": {
-                "cms89/plugin-api": "4.3.0"
+                "cms89/plugin-api": "4.4.0"
             },
             "type": "symfony-bundle",
             "autoload": {
@@ -267,6 +267,45 @@
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
                 "source": "https://github.com/getcms89/cms89/tree/main/packages/cms"
+            },
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
+            "name": "cms89/consent",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/consent",
+                "reference": "c9a86b0fa523baf9084f324e4f4e01b34b4bb1ec"
+            },
+            "require": {
+                "cms89/plugin-api": "^4.4",
+                "php": ">=8.4",
+                "symfony/asset": "^8.1",
+                "symfony/form": "^8.2",
+                "symfony/framework-bundle": "^8.2",
+                "symfony/intl": "^8.2",
+                "symfony/security-csrf": "^8.2",
+                "symfony/twig-bundle": "^8.2",
+                "symfony/validator": "^8.2"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "Cms89\\Consent\\": "src/"
+                }
+            },
+            "license": [
+                "GPL-3.0-or-later"
+            ],
+            "description": "Manage visitor consent, regional policies and optional tools for CMS89.",
+            "homepage": "https://github.com/getcms89/cms89",
+            "support": {
+                "issues": "https://github.com/getcms89/cms89/issues",
+                "source": "https://github.com/getcms89/cms89/tree/main/packages/consent"
             },
             "transport-options": {
                 "symlink": true,
@@ -5647,6 +5686,95 @@
                 }
             ],
             "time": "2026-11-28T12:09:59+00:00"
+        },
+        {
+            "name": "symfony/intl",
+            "version": "v8.2.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/intl.git",
+                "reference": "5e80f100e89892c34a0234efd6020ade6b89cad2"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/intl/zipball/5e80f100e89892c34a0234efd6020ade6b89cad2",
+                "reference": "5e80f100e89892c34a0234efd6020ade6b89cad2",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.4.1"
+            },
+            "conflict": {
+                "symfony/string": "<7.4"
+            },
+            "require-dev": {
+                "symfony/filesystem": "^7.4|^8.0",
+                "symfony/var-exporter": "^7.4|^8.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\Component\\Intl\\": ""
+                },
+                "exclude-from-classmap": [
+                    "/Tests/",
+                    "/Resources/data/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Bernhard Schussek",
+                    "email": "bschussek@gmail.com"
+                },
+                {
+                    "name": "Eriksen Costa",
+                    "email": "eriksen.costa@infranology.com.br"
+                },
+                {
+                    "name": "Igor Wiedler",
+                    "email": "igor@wiedler.ch"
+                },
+                {
+                    "name": "Symfony Community",
+                    "homepage": "https://symfony.com/contributors"
+                }
+            ],
+            "description": "Provides access to the localization data of the ICU library",
+            "homepage": "https://symfony.com",
+            "keywords": [
+                "i18n",
+                "icu",
+                "internationalization",
+                "intl",
+                "l10n",
+                "localization"
+            ],
+            "support": {
+                "source": "https://github.com/symfony/intl/tree/v8.2.2"
+            },
+            "funding": [
+                {
+                    "url": "https://symfony.com/sponsor",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/fabpot",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nicolas-grekas",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-12-14T11:32:11+00:00"
         },
         {
             "name": "symfony/lock",
@@ -12941,6 +13069,7 @@
         "cms89/captcha": 20,
         "cms89/classifieds": 20,
         "cms89/cms": 20,
+        "cms89/consent": 20,
         "cms89/contact-form": 20,
         "cms89/custom-scripts": 20,
         "cms89/directory": 20,

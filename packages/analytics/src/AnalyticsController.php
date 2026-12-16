@@ -6,6 +6,7 @@ namespace Cms89\Analytics;
 
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
+use Cms89\Cms\Plugins\Contracts\PluginListContext;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
@@ -51,7 +52,7 @@ final class AnalyticsController extends AbstractController
 
     #[Route('/admin/plugins/analytics/settings', name: 'admin_analytics_settings', methods: ['GET', 'POST'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function settings(Request $request, PluginManager $plugins): Response
+    public function settings(Request $request, PluginManager $plugins, PluginListContext $list): Response
     {
         $plugin = $plugins->get('analytics');
         $form = $this->createFormBuilder($plugin->settings + ['version' => (string) $plugin->version], ['csrf_token_id' => 'analytics-settings'])
@@ -72,19 +73,19 @@ final class AnalyticsController extends AbstractController
                 $plugins->configure('analytics', (int) $data['version'], $data);
                 $this->addFlash('success', 'Analytics settings saved.');
 
-                return $this->redirectToRoute('admin_analytics');
+                return $this->redirectToRoute('admin_analytics', $list->parameters(), Response::HTTP_SEE_OTHER);
             } catch (PluginConflict $e) {
                 $form->addError(new FormError($e->getMessage()));
             }
         }
 
-        return $this->render('@Cms89Analytics/settings.html.twig', ['form' => $form], new Response(status: $form->isSubmitted() ? 422 : 200, headers: ['Cache-Control' => 'no-store']));
+        return $this->render('@Cms89Analytics/settings.html.twig', ['form' => $form, 'plugin_context' => $list->parameters()], new Response(status: $form->isSubmitted() ? 422 : 200, headers: ['Cache-Control' => 'no-store']));
     }
 
     #[Route('/admin/plugins/analytics/{days}', name: 'admin_analytics', requirements: ['days' => '1|7|30|90'], methods: ['GET', 'POST'])]
     #[Route('/admin/plugins/analytics/{kind}/{id}/{days}', name: 'admin_analytics_detail', requirements: ['kind' => 'post|page', 'id' => '[a-f0-9]{32}', 'days' => '1|7|30|90'], methods: ['GET', 'POST'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function dashboard(Request $request, PluginManager $plugins, ViewCounts $counts, AiSettings $ai, Insights $insights,
+    public function dashboard(Request $request, PluginManager $plugins, ViewCounts $counts, AiSettings $ai, Insights $insights, PluginListContext $list,
         int $days = 30, ?string $kind = null, ?string $id = null, #[MapQueryParameter] ?string $from = null, #[MapQueryParameter] ?string $to = null): Response
     {
         $plugin = $plugins->get('analytics');
@@ -129,6 +130,7 @@ final class AnalyticsController extends AbstractController
 
         return $this->render('@Cms89Analytics/dashboard.html.twig', [
             'report' => $report, 'enabled' => $plugin->enabled, 'mode' => $plugin->settings['mode'],
+            'plugin_context' => $list->parameters(),
             'params' => $params, 'range' => $range, 'yesterday' => $today->modify('-1 day')->format('Y-m-d'), 'route' => $request->attributes->get('_route'),
             'form' => $form, 'facts' => $facts, 'suggestions' => $suggestions, 'issue' => $issue,
         ], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));

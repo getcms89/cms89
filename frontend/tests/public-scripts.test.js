@@ -183,3 +183,85 @@ test('choices still apply to this document when the browser blocks storage', () 
     assert.equal(reloads(), 0);
     window.close();
 });
+
+test('other tabs apply rejection and successive grants without reloading or repeating scripts', () => {
+    const { window, document, localStorage, reloads } = page();
+    const update = (allowed) => {
+        localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed }));
+        window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+    };
+    let withdrawals = 0;
+    document.addEventListener('cms89:withdraw', () => withdrawals++);
+    update([]);
+    assert.equal(document.querySelector('dialog').open, false);
+    assert.equal(document.querySelectorAll('script[src]').length, 0);
+    update(['analytics']);
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.head.textContent.includes('window.optional'), false);
+    update(['analytics', 'functional']);
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.head.textContent.split('window.optional').length, 2);
+    document.querySelector('[data-open]').click();
+    assert.equal(document.querySelectorAll('input:checked').length, 2);
+    assert.equal(reloads(), 0);
+    assert.equal(withdrawals, 0);
+    update(['functional']);
+    assert.equal(reloads(), 1);
+    assert.equal(withdrawals, 1);
+    window.close();
+});
+
+test('adding a category locally starts only the newly allowed scripts', () => {
+    const { window, document, reloads } = page({ revision: 'v1', allowed: ['analytics'] });
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-accept]').click();
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.head.textContent.split('window.optional').length, 2);
+    assert.equal(reloads(), 0);
+    window.close();
+});
+
+test('revoking a category with no matching script on this page preserves the document', () => {
+    const { window, document, localStorage, reloads } = page({ revision: 'v1', allowed: ['marketing'] });
+    document.querySelector('[data-open]').click();
+    document.querySelector('[data-reject]').click();
+    assert.equal(reloads(), 0);
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(window.cms89Privacy.allows('marketing'), false);
+    window.close();
+});
+
+test('a grant during parsing starts queued scripts once and leaves the privacy dialog closed', () => {
+    const { window, document, localStorage, ready, reloads } = page(null, { defer: true });
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: ['analytics'] }));
+    assert.equal(window.cms89Privacy.allows('analytics'), true);
+    window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+    ready();
+    assert.equal(document.querySelector('dialog').open, false);
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(reloads(), 0);
+    window.close();
+});
+
+test('a queued remote grant cannot overrule a local refusal or start a tracker', () => {
+    const { window, document, localStorage, reloads } = page();
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: ['analytics', 'functional'] }));
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(document.querySelector('script[src]'), null);
+    assert.equal(document.head.textContent.includes('window.optional'), false);
+    assert.equal(reloads(), 0);
+    window.close();
+});
+
+test('a queued remote withdrawal cannot be undone by stale local choices', () => {
+    const { window, document, localStorage, reloads } = page({ revision: 'v1', allowed: ['analytics'] });
+    document.querySelector('[data-open]').click();
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: [] }));
+    document.querySelector('[data-accept]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(document.head.textContent.includes('window.optional'), false);
+    assert.equal(reloads(), 1);
+    window.close();
+});

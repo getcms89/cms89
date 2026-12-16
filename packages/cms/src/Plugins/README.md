@@ -449,6 +449,9 @@ application base path and a digest of optional script definitions. Editing those
 definitions prompts again. A delayed optional asset should check
 `window.cms89Privacy?.allows(document.currentScript.dataset.category)` before
 starting and listen for `cms89:withdraw` on the document to stop collection.
-Visitors can use Privacy choices to change permissions. A page reload
-unloads active scripts. This does not erase provider data or previously set
-cookies. Purge any external HTML cache when changing scripts or permissions.
+Visitors can use Privacy choices to change permissions. New grants apply
+across open tabs without reloading. When a tab detects a conflicting save
+from another tab, it keeps only the permissions both choices allow.
+Revoking a permission reloads only pages that started scripts in that
+category. This does not erase provider data or previously set cookies.
+Purge any external HTML cache when changing scripts or permissions.

@@ -13,6 +13,7 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class ViewCounts
@@ -125,6 +126,31 @@ final readonly class ViewCounts
 
     /** @return array<string, mixed> */
     public function report(int $days, ?\DateTimeImmutable $until = null, ?string $kind = null, ?string $id = null): array
+    {
+        // A caller already in a transaction owns its isolation level. Otherwise keep
+        // all reads, including metrics and milestones, on one short-lived snapshot.
+        if ($this->db->isTransactionActive()) {
+            return $this->readReport($days, $until, $kind, $id);
+        }
+
+        $platform = $this->db->getDatabasePlatform();
+        // SET TRANSACTION applies to the next transaction on MySQL and the current
+        // transaction on PostgreSQL. SQLite takes a snapshot on its first read.
+        if ($platform instanceof AbstractMySQLPlatform) {
+            $this->db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
+
+        return $this->db->transactional(function () use ($platform, $days, $until, $kind, $id): array {
+            if ($platform instanceof PostgreSQLPlatform) {
+                $this->db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            }
+
+            return $this->readReport($days, $until, $kind, $id);
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function readReport(int $days, ?\DateTimeImmutable $until, ?string $kind, ?string $id): array
     {
         $today = $this->today();
         $until ??= $today;

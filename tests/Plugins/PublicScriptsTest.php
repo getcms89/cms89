@@ -79,6 +79,31 @@ final class PublicScriptsTest extends WebTestCase
         self::assertSelectorNotExists('[data-privacy]');
     }
 
+    public function testScriptAndIntegrationSettingsKeepTheFilteredPluginList(): void
+    {
+        $client = $this->admin(true);
+        $query = http_build_query(['plugins' => ['q' => 'integrations', 'status' => 'disabled']]);
+        $client->request('GET', '/admin/plugins/integrations?'.$query);
+        $client->submitForm('Save integrations');
+        self::assertResponseRedirects('/admin/plugins/integrations?'.$query, 303);
+        $client->followRedirect();
+        self::assertSelectorExists('a[href="/admin/plugins?q=integrations&status=disabled#plugin-integrations"]');
+
+        $query = http_build_query(['plugins' => ['q' => 'script', 'status' => 'disabled']]);
+        $client->request('GET', '/admin/plugins/custom-scripts?'.$query);
+        $client->submitForm('Save script', ['form[name]' => 'Example', 'form[code]' => 'window.first = true;']);
+        $crawler = $client->followRedirect();
+        self::assertStringEndsWith('?'.$query, $client->getRequest()->getUri());
+        self::assertSelectorExists('a[href="/admin/plugins/custom-scripts?'.$query.'"]');
+        $client->click($crawler->selectLink('Example')->link());
+        self::assertStringEndsWith('?'.$query, $client->getRequest()->getUri());
+        $client->submitForm('Save script', ['form[code]' => 'window.second = true;']);
+        $crawler = $client->followRedirect();
+        $client->click($crawler->filter('a[href*="revision="]')->link());
+        self::assertStringContainsString($query, $client->getRequest()->getUri());
+        self::assertSelectorExists('a[href="/admin/plugins?q=script&status=disabled#plugin-custom-scripts"]');
+    }
+
     public function testPrivacyControlsFollowThePublicSiteLanguage(): void
     {
         $client = $this->admin();

@@ -10,17 +10,23 @@ use App\Tests\Support\TestNetwork;
 use Cms89\Analytics\Domain\Insight;
 use Cms89\Analytics\Domain\InsightResult;
 use Cms89\Analytics\InsightProvider;
+use Cms89\Analytics\Insights;
 use Cms89\Analytics\ViewCounts;
 use Cms89\Cms\Blog\Contracts\PostEditor;
+use Cms89\Cms\Blog\Contracts\PostReferences;
+use Cms89\Cms\Content\Contracts\PublishedPageTitles;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('database')]
 final class AnalyticsInsightsTest extends WebTestCase
@@ -176,6 +182,73 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertSame(20, $counts->report(30, null, 'post', $post->id)['detail']['impact']['before']);
     }
 
+    public function testReportLinksDateFilterAndSettingsKeepPluginListContext(): void
+    {
+        $this->login();
+        $query = http_build_query(['plugins' => ['q' => 'analytics', 'status' => 'enabled']]);
+        $root = '/admin/plugins/analytics';
+        $counts = self::getContainer()->get(ViewCounts::class);
+        $counts->record('page', $this->page->getId());
+        $crawler = $this->client->request('GET', $root.'?'.$query);
+        $crawler = $this->client->click($crawler->selectLink('7 days')->link());
+        self::assertStringEndsWith('/7?'.$query, $this->client->getRequest()->getUri());
+        $crawler = $this->client->click($crawler->selectLink('Visible topic')->link());
+        self::assertStringEndsWith('/7?'.$query, $this->client->getRequest()->getUri());
+        $crawler = $this->client->submit($crawler->selectButton('Apply')->form());
+        self::assertStringContainsString($query, $this->client->getRequest()->getUri());
+        $crawler = $this->client->click($crawler->selectLink('All content')->link());
+        self::assertStringContainsString($query, $this->client->getRequest()->getUri());
+        $this->client->click($crawler->selectLink('Collection settings')->link());
+        self::assertSelectorExists('a[href="'.$root.'?'.$query.'"]');
+        $this->client->submitForm('Save analytics settings');
+        self::assertResponseRedirects($root.'?'.$query, 303);
+    }
+
+    public function testReportAndAiFactsSeeTheSameVisitsWhenAnotherViewArrives(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $sqlite = $db->getDatabasePlatform() instanceof SQLitePlatform;
+        $other = DriverManager::getConnection($db->getParams());
+        $site = $container->get(SiteConfiguration::class);
+        $posts = $container->get(PostReferences::class);
+        $pages = $container->get(PublishedPageTitles::class);
+        $clock = new MockClock('2026-10-12 12:00 UTC');
+        $id = $this->page->getId();
+        $writer = new ViewCounts($other, $site, $posts, $pages, $clock);
+        $visit = static fn () => $writer->record('page', $id, ['source' => ['Google', 1]]);
+        // Permit a concurrent commit while SQLite holds the report's read snapshot.
+        if ($sqlite) {
+            $db->executeStatement('PRAGMA journal_mode = WAL');
+        }
+        try {
+            for ($i = 0; $i < 5; ++$i) {
+                $visit();
+            }
+            $titles = $this->createStub(PublishedPageTitles::class);
+            $titles->method('publishedTitles')->willReturnCallback(static function (array $ids) use ($visit, $pages): array {
+                // Commit after the initial totals but before the detailed metrics query.
+                $visit();
+
+                return $pages->publishedTitles($ids);
+            });
+            $reader = new ViewCounts($db, $site, $posts, $titles, $clock);
+            $report = $reader->report(7, null, 'page', $id);
+            self::assertFalse($db->isTransactionActive());
+            self::assertSame(5, $report['current']['all']);
+            self::assertSame(5, $report['detail']['total']);
+            self::assertSame(5, $report['metrics']['source']['Google']);
+            $facts = array_column($container->get(Insights::class)->facts($report), 'value', 'label');
+            self::assertSame($facts['Total'], $facts['Google']);
+            self::assertSame(6, $writer->report(7)['current']['all']);
+        } finally {
+            $other->close();
+            if ($sqlite) {
+                $db->executeStatement('PRAGMA journal_mode = MEMORY');
+            }
+        }
+    }
+
     public function testAiRequiresExplicitConsentAndReusesOnlyMatchingReports(): void
     {
         $this->configureAi();
@@ -208,7 +281,10 @@ final class AnalyticsInsightsTest extends WebTestCase
             self::assertResponseIsSuccessful();
             self::assertSelectorTextContains('.analytics-idea', 'Try a practical follow-up.');
             self::assertSelectorTextContains('.analytics-idea a', 'Visible topic · 15 views');
+            self::assertSelectorNotExists('form[data-insights] input[name="form[agree]"]:checked');
         }
+        $this->client->submitForm('Generate insights', ['form[question]' => $input['form[question]'].' again']);
+        self::assertResponseStatusCodeSame(422);
         self::assertCount(1, $calls);
         self::assertStringNotContainsString($this->page->getId(), $calls[0]);
         self::assertStringNotContainsString('page body', $calls[0]);
@@ -217,6 +293,7 @@ final class AnalyticsInsightsTest extends WebTestCase
             $this->client->submitForm('Generate insights', ['form[question]' => $reason] + $input);
             self::assertSelectorTextContains('#insights', 'Insights are unavailable');
             self::assertSelectorNotExists('.analytics-idea');
+            self::assertSelectorNotExists('form[data-insights] input[name="form[agree]"]:checked');
         }
     }
 

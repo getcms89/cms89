@@ -2,7 +2,7 @@
 {% block title %}Custom Scripts · CMS89{% endblock %}
 {% block body %}
 <article class="plugin-workspace">
-    <div class="page-heading"><h1>Custom Scripts</h1><a class="button button-secondary" href="{{ path('admin_custom_scripts') }}">New script</a></div>
+    <div class="page-heading"><h1>Custom Scripts</h1><a class="button button-secondary" href="{{ path('admin_custom_scripts',plugin_context) }}">New script</a></div>
     {% if not plugin.enabled %}<p class="notice">Scripts are off. <a href="{{ plugin_list_url(plugin.id) }}">Enable Custom Scripts in Plugins</a> when ready.</p>{% endif %}
     <p class="notice">Only add code you trust. It can read or change public pages and send visitor data elsewhere. Never include API keys or secrets.</p>
     <div class="plugin-workspace-grid">
@@ -21,7 +21,7 @@
             <h2>Saved scripts</h2>
             <ul class="plugin-records">
             {% for key,item in plugin.settings.items %}
-                <li><a href="{{ path('admin_custom_scripts',{id:key}) }}">{{ item.name }}</a>
+                <li><a href="{{ path('admin_custom_scripts',plugin_context|merge({id:key})) }}">{{ item.name }}</a>
                     <small>{{ item.path ?: 'All pages' }} · {{ item.category }}</small>
                     <span class="status-badge">{{ item.enabled and provider.canEdit(item.author) ? 'Enabled' : 'Off' }}</span>
                 </li>
@@ -30,7 +30,7 @@
             {% if history %}
                 <h2>Previous versions</h2>
                 {% for key,item in history %}
-                    <p><a href="{{ path('admin_custom_scripts',{id:id,revision:key}) }}">{{ item.time }} UTC</a> · {{ item.author }}</p>
+                    <p><a href="{{ path('admin_custom_scripts',plugin_context|merge({id:id,revision:key})) }}">{{ item.time }} UTC</a> · {{ item.author }}</p>
                 {% endfor %}
             {% endif %}
         </section>

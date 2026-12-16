@@ -12,21 +12,22 @@
 <div class="analytics plugin-workspace">
     <div class="page-heading">
         <div>
-            {% if item %}<a class="text-link" href="{{ path('admin_analytics',range) }}">← All content</a>{% endif %}
+            {% if item %}<a class="text-link" href="{{ path('admin_analytics',range|merge(plugin_context)) }}">← All content</a>{% endif %}
             <h1>{{ item ? item.title : 'Analytics' }}</h1>
             {% if item %}<p>{{ item.kind|capitalize }} · {{ item.total|number_format }} views in retained history</p>{% endif %}
         </div>
-        <a class="button button-secondary button-small" href="{{ path('admin_analytics_settings') }}">Collection settings</a>
+        <a class="button button-secondary button-small" href="{{ path('admin_analytics_settings',plugin_context) }}">Collection settings</a>
     </div>
     {% if not enabled %}<p class="notice">Counting is off. <a href="{{ plugin_list_url('analytics') }}">Enable Analytics in Plugins</a> to start collecting views.</p>{% endif %}
     <div class="analytics-filters">
         <nav class="row-actions" aria-label="Reporting period">
         {% for days in [1,7,30,90] %}
-            <a class="button button-small{{ range.days|default(0) != days ? ' button-secondary' }}" href="{{ path(route,params|merge({days:days})) }}" {{ range.days|default(0) == days ? 'aria-current="page"' }}>{{ days == 1 ? 'Today' : days ~ ' days' }}</a>
+            <a class="button button-small{{ range.days|default(0) != days ? ' button-secondary' }}" href="{{ path(route,params|merge(plugin_context)|merge({days:days})) }}" {{ range.days|default(0) == days ? 'aria-current="page"' }}>{{ days == 1 ? 'Today' : days ~ ' days' }}</a>
         {% endfor %}
-        <a class="button button-small{{ range.from|default('') != yesterday or range.to|default('') != yesterday ? ' button-secondary' }}" href="{{ path(route,params|merge({from:yesterday,to:yesterday})) }}">Yesterday</a>
+        <a class="button button-small{{ range.from|default('') != yesterday or range.to|default('') != yesterday ? ' button-secondary' }}" href="{{ path(route,params|merge(plugin_context)|merge({from:yesterday,to:yesterday})) }}">Yesterday</a>
         </nav>
         <form action="{{ path(route,params) }}" method="get">
+            {% for key,value in plugin_context.plugins|default({}) %}<input type="hidden" name="plugins[{{ key }}]" value="{{ value }}">{% endfor %}
             <label>From <input type="date" name="from" required max="{{ report.todayKey }}" value="{{ report.since }}"></label>
             <label>To <input type="date" name="to" required max="{{ report.todayKey }}" value="{{ report.end }}"></label>
             <button class="button button-secondary button-small">Apply</button>
@@ -100,7 +101,7 @@
                 <tbody>
                 {% for row in report.top %}
                     <tr id="rank-{{ loop.index0 }}" data-hits="{{ row.hits }}" data-change="{{ row.change }}">
-                        <td>{% if row.published and not item %}<a class="text-link" href="{{ path('admin_analytics_detail',range|merge({kind:row.kind,id:row.content_id})) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}<small>{{ row.kind|capitalize }}</small></td>
+                        <td>{% if row.published and not item %}<a class="text-link" href="{{ path('admin_analytics_detail',range|merge(plugin_context)|merge({kind:row.kind,id:row.content_id})) }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}<small>{{ row.kind|capitalize }}</small></td>
                         <td>{{ row.earlier|number_format }}</td><td><strong>{{ row.hits|number_format }}</strong></td>
                         {% if report.partial %}<td title="Incomplete comparison period">—</td>{% else %}<td class="{{ row.change > 0 ? 'gain' : (row.change < 0 ? 'loss') }}">{{ row.change > 0 ? '+' }}{{ row.change|number_format }}</td>{% endif %}
                     </tr>
@@ -125,7 +126,7 @@
         {% if form %}
             <p>Ask for an editorial recommendation based on this report. Leave the question blank for an overview. Avoid private information. Identical results are cached for an hour.</p>
             {{ form_start(form,{attr:{'data-insights':''}}) }}
-            {{ form_errors(form) }}{{ form_row(form.question) }}{{ form_row(form.agree) }}
+            {{ form_errors(form) }}{{ form_row(form.question) }}{{ form_row(form.agree, {checked:false, attr:{autocomplete:'off'}}) }}
             <button class="button">Generate insights</button>
             {{ form_end(form) }}
         {% elseif facts is empty %}<p>At least five views in this period are needed for suggestions.</p>
@@ -158,6 +159,6 @@
             {% endif %}
         {% endfor %}
     </div>
-    {% if enabled and mode != 'enhanced' %}<p>For traffic sources, devices and reading activity, enable consent-based audience and engagement reporting in <a class="text-link" href="{{ path('admin_analytics_settings') }}">collection settings</a>.</p>{% endif %}
+    {% if enabled and mode != 'enhanced' %}<p>For traffic sources, devices and reading activity, enable consent-based audience and engagement reporting in <a class="text-link" href="{{ path('admin_analytics_settings',plugin_context) }}">collection settings</a>.</p>{% endif %}
 </div>
 {% endblock %}

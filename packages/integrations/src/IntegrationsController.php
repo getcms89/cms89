@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Integrations;
 
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
+use Cms89\Cms\Plugins\Contracts\PluginListContext;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
@@ -21,7 +22,7 @@ final class IntegrationsController extends AbstractController
 {
     #[Route('/admin/plugins/integrations', name: 'admin_integrations', methods: ['GET', 'POST'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function settings(Request $request, PluginManager $plugins, IntegrationsPlugin $provider): Response
+    public function settings(Request $request, PluginManager $plugins, IntegrationsPlugin $provider, PluginListContext $list): Response
     {
         $plugin = $plugins->get('integrations');
         $builder = $this->createFormBuilder($plugin->settings + ['version' => (string) $plugin->version], ['csrf_token_id' => 'integrations'])
@@ -50,7 +51,7 @@ final class IntegrationsController extends AbstractController
                     $plugins->configure('integrations', (int) $data['version'], $settings);
                     $this->addFlash('success', 'Integration settings saved.');
 
-                    return $this->redirectToRoute('admin_integrations');
+                    return $this->redirectToRoute('admin_integrations', $list->parameters(), Response::HTTP_SEE_OTHER);
                 } catch (PluginConflict $e) {
                     $form->addError(new FormError($e->getMessage()));
                 }

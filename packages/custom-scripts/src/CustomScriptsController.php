@@ -6,6 +6,7 @@ namespace Cms89\CustomScripts;
 
 use Cms89\Cms\Identity\Contracts\ActiveAccounts;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
+use Cms89\Cms\Plugins\Contracts\PluginListContext;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\CustomScripts\Application\ScriptRevisions;
 use Cms89\CustomScripts\Domain\ScriptRevision;
@@ -29,7 +30,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class CustomScriptsController extends AbstractController
 {
     #[Route('/admin/plugins/custom-scripts/{id}', name: 'admin_custom_scripts', requirements: ['id' => '[a-f0-9]{32}'], methods: ['GET', 'POST'])]
-    public function edit(Request $request, PluginManager $plugins, CustomScriptsPlugin $provider, ActiveAccounts $accounts, ScriptRevisions $revisions, ?string $id = null,
+    public function edit(Request $request, PluginManager $plugins, CustomScriptsPlugin $provider, ActiveAccounts $accounts, ScriptRevisions $revisions, PluginListContext $list, ?string $id = null,
         #[MapQueryParameter] ?string $revision = null): Response
     {
         $author = $accounts->idByEmail($this->getUser()?->getUserIdentifier() ?? '') ?? '';
@@ -97,7 +98,7 @@ final class CustomScriptsController extends AbstractController
                     });
                     $this->addFlash('success', 'Custom scripts saved.');
 
-                    return $this->redirectToRoute('admin_custom_scripts', ['id' => $target]);
+                    return $this->redirectToRoute('admin_custom_scripts', ['id' => $target] + $list->parameters(), Response::HTTP_SEE_OTHER);
                 } catch (PluginConflict $e) {
                     $form->addError(new FormError($e->getMessage()));
                 }
@@ -105,6 +106,7 @@ final class CustomScriptsController extends AbstractController
         }
 
         return $this->render('@Cms89CustomScripts/settings.html.twig', [
+            'plugin_context' => $list->parameters(),
             'form' => $form, 'plugin' => $plugin, 'history' => $history, 'revision' => $revision, 'id' => $id, 'provider' => $provider,
         ], new Response(status: $form->isSubmitted() ? 422 : 200, headers: ['Cache-Control' => 'no-store']));
     }

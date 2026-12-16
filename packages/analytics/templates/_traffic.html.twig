@@ -1,0 +1,19 @@
+{% set labels = {views:'Views',visitors:'Unique visitors',sessions:'Sessions'} %}
+{% set canSwitch = series|length > 1 %}
+<section class="panel" id="traffic">
+    <div class="analytics-section-heading">
+        <h2 data-chart-heading>Daily views</h2>
+        {% if canSwitch %}
+            <div class="analytics-tabs" role="tablist" aria-label="Daily metric" hidden data-series-label>
+                {% for key in series|keys %}
+                    <button type="button" role="tab" data-series="{{ key }}" id="tab-{{ key }}" aria-controls="daily-{{ key }}" aria-selected="{{ loop.first ? 'true' : 'false' }}" tabindex="{{ loop.first ? 0 : -1 }}">{{ labels[key] }}</button>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+    {% for key,metric in series %}
+        <div id="daily-{{ key }}"{% if canSwitch %} role="tabpanel" aria-labelledby="tab-{{ key }}" tabindex="0"{% endif %}{% if not loop.first %} hidden{% endif %}>
+            {% include '@Cms89Analytics/_daily.html.twig' with {label:labels[key]} %}
+        </div>
+    {% endfor %}
+</section>

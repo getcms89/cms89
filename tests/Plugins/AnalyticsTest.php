@@ -54,15 +54,18 @@ final class AnalyticsTest extends WebTestCase
         TestDatabase::reset($em);
         $container->get(ManageUsers::class)->create('admin@example.test', 'test-password-123', 'admin');
         $container->get(PluginManager::class)->enable('analytics', 0);
+        $today = $container->get(ViewCounts::class)->today();
         $em->getConnection()->insert('plugin_analytics_daily', [
-            'day' => gmdate('Y-m-d'), 'content_id' => str_repeat('a', 32), 'kind' => 'page', 'views' => 0,
+            'day' => $today->format('Y-m-d'), 'content_id' => str_repeat('a', 32), 'kind' => 'page', 'views' => 0,
         ]);
         $client->request('GET', '/login');
         $client->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
         $client->request('GET', '/admin/plugins/analytics/7');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('.analytics-chart');
+        self::assertSelectorTextSame('#totals dd', '0');
         self::assertSelectorTextContains('.analytics', 'No views recorded');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
     }
 
     public function testPublicViewsAndPrivateReports(): void
@@ -106,17 +109,21 @@ final class AnalyticsTest extends WebTestCase
         self::assertSelectorNotExists('script[data-view]');
         $client->request('POST', $postUrl, server: $headers);
         $db = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
-        $db->insert('plugin_analytics_daily', ['day' => (new \DateTimeImmutable('-8 days'))->format('Y-m-d'), 'content_id' => $post->id, 'kind' => 'post', 'views' => 4]);
+        $today = self::getContainer()->get(ViewCounts::class)->today();
+        $db->insert('plugin_analytics_daily', ['day' => $today->modify('-8 days')->format('Y-m-d'), 'content_id' => $post->id, 'kind' => 'post', 'views' => 4]);
         $client->request('GET', '/admin/plugins/analytics/7');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('.analytics-totals dd', '3');
-        self::assertSelectorTextContains('.analytics-totals', '4 in the previous 7 days');
+        self::assertSelectorTextContains('.analytics-totals', 'Includes repeat views');
+        self::assertSelectorNotExists('#traffic [role="tab"]');
+        self::assertSelectorTextContains('#traffic', 'previous period is incomplete');
         self::assertSelectorCount(7, '.analytics-chart > div');
         self::assertSelectorTextContains('.analytics-ranking tbody tr:first-child', 'Analytics story');
         self::assertSelectorCount(7, '.analytics details tbody tr');
         $client->request('GET', '/admin/plugins/analytics');
         self::assertResponseIsSuccessful();
-        self::assertSelectorCount(30, '.analytics-chart > div');
+        self::assertSelectorCount(9, '.analytics-chart > div');
+        self::assertSelectorCount(9, '#traffic tbody tr');
         $client->request('GET', '/admin/posts');
         self::assertSelectorTextContains('.content-library', '6 in 30 days · 6 total');
         $client->request('GET', '/admin/pages');

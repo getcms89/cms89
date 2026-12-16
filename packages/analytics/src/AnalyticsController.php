@@ -105,7 +105,7 @@ final class AnalyticsController extends AbstractController
     #[Route('/admin/plugins/analytics/{days}', name: 'admin_analytics', requirements: ['days' => '1|7|30|90'], methods: ['GET', 'POST'])]
     #[Route('/admin/plugins/analytics/{kind}/{id}/{days}', name: 'admin_analytics_detail', requirements: ['kind' => 'post|page', 'id' => '[a-f0-9]{32}', 'days' => '1|7|30|90'], methods: ['GET', 'POST'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function dashboard(Request $request, PluginManager $plugins, ViewCounts $counts, AiSettings $ai, Insights $insights, PluginListContext $list,
+    public function dashboard(Request $request, PluginManager $plugins, ViewCounts $counts, DailyTraffic $traffic, AiSettings $ai, Insights $insights, PluginListContext $list,
         int $days = 30, ?string $kind = null, ?string $id = null, #[MapQueryParameter] ?string $from = null, #[MapQueryParameter] ?string $to = null): Response
     {
         $plugin = $plugins->get('analytics');
@@ -149,7 +149,8 @@ final class AnalyticsController extends AbstractController
         $status = $request->isMethod('POST') && (!$form?->isSubmitted() || !$form->isValid()) ? 422 : 200;
 
         return $this->render('@Cms89Analytics/dashboard.html.twig', [
-            'report' => $report, 'enabled' => $plugin->enabled, 'mode' => $plugin->settings['mode'],
+            'report' => $report, 'series' => $traffic->series($report),
+            'enabled' => $plugin->enabled, 'mode' => $plugin->settings['mode'],
             'plugin_context' => $list->parameters(),
             'params' => $params, 'range' => $range, 'yesterday' => $today->modify('-1 day')->format('Y-m-d'), 'route' => $request->attributes->get('_route'),
             'form' => $form, 'facts' => $facts, 'suggestions' => $suggestions, 'issue' => $issue,

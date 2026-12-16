@@ -3,7 +3,7 @@
 ## Analytics
 
 Enable [Analytics](../packages/analytics) in **Extensions → Plugins**. Administrators
-can open **Audience → Analytics**, use the seven-day summary on **Overview**, or
+can open **Extensions → Plugins → Analytics**, use the seven-day summary on **Overview**, or
 select **Views** beside a page or post. The report compares the selected dates
 with the preceding period. Select a title to see its reading activity, traffic
 sources, update history and the pages visitors viewed next.

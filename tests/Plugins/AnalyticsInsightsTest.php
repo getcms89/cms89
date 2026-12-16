@@ -260,16 +260,27 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/admin');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.desk-analytics', 'Unique visitors');
-        self::assertSelectorCount(1, '#analytics-navigation a');
+        self::assertSelectorNotExists('#analytics-navigation');
+        self::assertSelectorExists('.desk-analytics a[href="/admin/plugins/analytics/7"]');
         $this->client->request('GET', '/admin/plugins/analytics');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#visitors', 'Unique visitors');
+        self::assertSelectorTextContains('#totals', 'Unique visitors');
+        self::assertSelectorTextSame('.analytics-totals div:nth-child(2) dd', '1');
+        self::assertSelectorTextSame('.analytics-totals div:nth-child(3) dd', '1');
         self::assertSelectorTextContains('#paths', 'Visible topic');
         self::assertSelectorTextContains('#engagement', '3 min');
         self::assertSelectorTextSame('[data-recent]', '1');
-        self::assertSelectorTextContains('.analytics-live', 'identified visitors in the last 5 minutes');
-        self::assertSelectorExists('[data-series]');
-        self::assertSelectorExists('#analytics-navigation [aria-current="page"]');
+        self::assertSelectorTextContains('.analytics-live', 'last 5 min');
+        self::assertSelectorCount(3, '#traffic [role="tab"]');
+        self::assertSelectorExists('[data-series="views"][aria-selected="true"]');
+        self::assertSelectorExists('#daily-views[aria-labelledby="tab-views"]:not([hidden])');
+        self::assertSelectorExists('#daily-visitors[aria-labelledby="tab-visitors"][hidden]');
+        self::assertSelectorExists('#daily-sessions[aria-labelledby="tab-sessions"][hidden]');
+        self::assertSelectorNotExists('#traffic select');
+        self::assertSelectorNotExists('.analytics-chart');
+        self::assertSelectorNotExists('#traffic details');
+        self::assertSelectorTextSame('#traffic .analytics-single tbody tr:last-child td:last-child', '—');
+        self::assertSelectorExists('#extension-navigation .sidebar-subitems [aria-current="page"][href="/admin/plugins/analytics"]');
         foreach (['', '/page/'.$this->page->getId()] as $suffix) {
             $this->client->request('GET', '/admin/plugins/analytics'.$suffix.'/recent');
             self::assertResponseIsSuccessful();
@@ -282,6 +293,8 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/admin');
         self::assertSelectorNotExists('#analytics-navigation');
         self::assertSelectorNotExists('.desk-analytics');
+        $this->client->request('GET', '/admin/plugins');
+        self::assertSelectorTextSame('.sidebar-subitems a[href="/admin/plugins/analytics"] .sidebar-off', 'Off');
     }
 
     public function testSessionsAggregateRepeatedPathsAndExpireAtInactivityOrMidnight(): void
@@ -389,6 +402,7 @@ final class AnalyticsInsightsTest extends WebTestCase
             self::assertSame(5, $report['visits']['current']['new']);
             $facts = $container->get(Insights::class)->facts($report);
             self::assertStringContainsString('5 distinct browsers', array_column($facts, 'value', 'type')['visitors']);
+            self::assertSame('totals', array_column($facts, 'target', 'type')['visitors']);
             foreach ($db->fetchAllAssociative('SELECT browser_id, session_id FROM plugin_analytics_visits') as $row) {
                 foreach ($row as $identifier) {
                     self::assertStringNotContainsString($identifier, json_encode($facts, JSON_THROW_ON_ERROR));
@@ -554,6 +568,117 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertSelectorTextSame('#paths a[href*="'.$zero->getId().'"]', '0');
     }
 
+    public function testPeriodBeforeViewHistoryShowsUnavailableTotalsAndTheFirstTrackedDate(): void
+    {
+        $container = self::getContainer();
+        $counts = $container->get(ViewCounts::class);
+        $counts->record('page', $this->page->getId());
+        $today = $counts->today();
+        $yesterday = $today->modify('-1 day')->format('Y-m-d');
+        $url = '/admin/plugins/analytics?from='.$yesterday.'&to='.$yesterday;
+        $this->login();
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#traffic');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
+        self::assertSelectorTextNotContains('.analytics', 'No views recorded');
+        self::assertSelectorTextSame('#totals dd', '—');
+        self::assertSelectorTextSame('#totals div:nth-child(2) dd', '—');
+        self::assertSelectorTextSame('#totals div:nth-child(3) dd', '—');
+
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('#totals dd', '—');
+        self::assertSelectorTextNotContains('#totals', '0 post views');
+        self::assertSelectorTextContains('.analytics .notice', 'Available history starts on '.$today->format('M j, Y'));
+    }
+
+    public function testAdvancedReportSeparatesViewAndVisitorHistoryAndKeepsCategoryComparisons(): void
+    {
+        $container = self::getContainer();
+        $plugins = $container->get(PluginManager::class);
+        $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $today = $container->get(ViewCounts::class)->today();
+        $page = $this->page->getId();
+        $post = bin2hex(random_bytes(16));
+        foreach ([-13 => [80, 20], -3 => [20, 79]] as $offset => [$posts, $pages]) {
+            $day = $today->modify($offset.' days')->format('Y-m-d');
+            $db->insert('plugin_analytics_daily', ['day' => $day, 'content_id' => $post, 'kind' => 'post', 'views' => $posts]);
+            $db->insert('plugin_analytics_daily', ['day' => $day, 'content_id' => $page, 'kind' => 'page', 'views' => $pages]);
+        }
+        $container->get(VisitRecorder::class)->record('page', $page, [], bin2hex(random_bytes(16)));
+        $this->login();
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('#traffic h2', 'Daily views');
+        self::assertSelectorTextContains('.analytics-today', 'Today is still in progress');
+        self::assertSelectorTextSame('#totals dd', '100');
+        self::assertSelectorTextSame('.analytics-categories > div:first-child .loss', '-75%');
+        self::assertSelectorTextContains('.analytics-categories > div:first-child', '80 previously');
+        self::assertSelectorTextSame('.analytics-categories > div:last-child .gain', '+300%');
+        self::assertSelectorTextContains('.analytics-categories > div:last-child', '20 previously');
+        self::assertSelectorCount(7, '#daily-views .analytics-chart > div');
+        self::assertSelectorExists('#daily-views .analytics-prior-key');
+        foreach (['visitors', 'sessions'] as $metric) {
+            $panel = '#daily-'.$metric;
+            self::assertSelectorNotExists($panel.' .analytics-chart');
+            self::assertSelectorNotExists($panel.' .analytics-prior-key');
+            self::assertSelectorTextContains($panel.' .analytics-coverage', 'Available history starts on '.$today->format('M j, Y'));
+            self::assertSelectorTextSame($panel.' .analytics-single [data-date="'.$today->format('Y-m-d').'"]', '1');
+            self::assertSelectorTextSame($panel.' .analytics-single tbody tr:last-child td:last-child', '—');
+        }
+        $day = $today->modify('-2 days');
+        $db->insert('plugin_analytics_daily', ['day' => $day->format('Y-m-d'), 'content_id' => $page, 'kind' => 'page', 'views' => 1]);
+        $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $page,
+            'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $day->format('Y-m-d'), 'repeat_visit' => 0,
+            'last_seen' => $day->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertSelectorCount(3, '#daily-visitors .analytics-chart > div');
+        self::assertSelectorNotExists('#daily-visitors .analytics-prior-key');
+        self::assertSelectorTextSame('#daily-visitors [data-date="'.$today->modify('-1 day')->format('Y-m-d').'"]', '0');
+        self::assertSelectorTextSame('#daily-visitors [data-date="'.$today->modify('-7 days')->format('Y-m-d').'"]', '—');
+    }
+
+    public function testPreviousOnlyVisitorSeriesLabelsItsOwnDatesAndPeak(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $today = $container->get(ViewCounts::class)->today();
+        $id = $this->page->getId();
+        $first = $today->modify('-13 days');
+        for ($offset = 0; $offset < 14; ++$offset) {
+            $day = $first->modify('+'.$offset.' days');
+            $db->insert('plugin_analytics_daily', ['day' => $day->format('Y-m-d'), 'content_id' => $id, 'kind' => 'page', 'views' => 1]);
+            if (0 === $offset) {
+                $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $id,
+                    'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $day->format('Y-m-d'), 'repeat_visit' => 0,
+                    'last_seen' => $day->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+            }
+        }
+        // One earlier day alone uses a comparison table and preserves the date pairing.
+        $this->login();
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('#daily-visitors .analytics-single [data-date="'.$first->format('Y-m-d').'"]', '1');
+        self::assertSelectorTextSame('#daily-visitors .analytics-single [data-date="'.$first->modify('+7 days')->format('Y-m-d').'"]', '—');
+
+        // Missing dates between two prior measurements should keep their slots.
+        $last = $today->modify('-7 days');
+        $db->insert('plugin_analytics_visits', ['session_id' => bin2hex(random_bytes(16)), 'kind' => 'page', 'content_id' => $id,
+            'origin' => 'entry', 'browser_id' => bin2hex(random_bytes(32)), 'day' => $last->format('Y-m-d'), 'repeat_visit' => 0,
+            'last_seen' => $last->getTimestamp(), 'is_last' => 1, 'hits' => 1]);
+        $this->client->request('GET', '/admin/plugins/analytics/7');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#daily-visitors .analytics-coverage', 'Only the previous period has data');
+        self::assertSelectorCount(7, '#daily-visitors .analytics-chart > div');
+        self::assertSelectorTextSame('#daily-visitors [data-peak]', 'Previous peak · 1');
+        self::assertSelectorTextSame('#daily-visitors .analytics-axis span:first-child', $first->format('M j'));
+        self::assertSelectorTextSame('#daily-visitors .analytics-axis span:last-child', $last->format('M j'));
+    }
+
     public function testMissingVisitorCoverageIsNotAZeroOrADecline(): void
     {
         $container = self::getContainer();
@@ -583,6 +708,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $db->update('plugin_analytics_daily', ['views' => 6], ['day' => $yesterday]);
         $this->client->request('GET', '/admin/plugins/analytics/1');
         self::assertSelectorTextContains('#visitors', 'incomplete');
+        self::assertSelectorTextSame('#daily-visitors [data-date="'.$day.'"]', '0');
         self::assertSelectorNotExists('#visitors .loss');
         $db->update('plugin_analytics_daily', ['views' => 5], ['day' => $yesterday]);
 
@@ -590,14 +716,13 @@ final class AnalyticsInsightsTest extends WebTestCase
         self::assertNull($counts->report(1)['visits']['current'] ?? null);
         $counts->record('page', $id);
         foreach (['', '/page/'.$id] as $path) {
-            $crawler = $this->client->request('GET', '/admin/plugins/analytics'.$path.'/1');
+            $this->client->request('GET', '/admin/plugins/analytics'.$path.'/1');
             self::assertResponseIsSuccessful();
             self::assertSelectorTextContains('#visitors', 'unavailable');
             self::assertSelectorNotExists('#visitors .loss');
             self::assertSelectorTextSame('.analytics-totals dd', '1');
-            $daily = json_decode($crawler->filter('[data-days]')->attr('data-days'), true, flags: JSON_THROW_ON_ERROR);
-            self::assertSame(5, $daily[$yesterday]['visitors']);
-            self::assertNull($daily[$day]['visitors'] ?? null);
+            self::assertSelectorTextSame('#daily-visitors [data-date="'.$yesterday.'"]', '5');
+            self::assertSelectorTextSame('#daily-visitors [data-date="'.$day.'"]', '—');
         }
         $plugins->configure('analytics', $plugins->get('analytics')->version, ['mode' => 'advanced']);
         $visits = $counts->report(1)['visits'];
@@ -693,10 +818,15 @@ final class AnalyticsInsightsTest extends WebTestCase
         $counts->record('page', $this->page->getId());
         $return = '/admin/plugins?q=analytics&status=enabled#plugin-analytics';
         $this->client->request('GET', '/admin/plugins?q=analytics&status=enabled');
-        self::assertSelectorExists('#analytics-navigation a[href="'.$root.'?'.$query.'"]');
+        self::assertSelectorExists('#extension-navigation .sidebar-subitems a[href="'.$root.'?'.$query.'"]');
         $crawler = $this->client->request('GET', $root.'?'.$query);
         self::assertSelectorExists('.breadcrumbs a[href="'.$return.'"]');
-        $crawler = $this->client->click($crawler->selectLink('7 days')->link());
+        self::assertSelectorTextSame('.plugin-filters [aria-current]', '30 days');
+        $yesterday = $this->client->click($crawler->selectLink('Yesterday')->link());
+        self::assertSelectorTextSame('.plugin-filters [aria-current]', 'Yesterday');
+        self::assertSelectorNotExists('.analytics-today');
+        self::assertSelectorCount(1, '.plugin-filters [aria-current]');
+        $crawler = $this->client->click($yesterday->selectLink('7 days')->link());
         self::assertStringEndsWith('/7?'.$query, $this->client->getRequest()->getUri());
         $crawler = $this->client->click($crawler->selectLink('Visible topic')->link());
         self::assertStringEndsWith('/7?'.$query, $this->client->getRequest()->getUri());
@@ -707,7 +837,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->click($crawler->selectLink('Collection settings')->link());
         self::assertSelectorExists('.breadcrumbs a[href="'.$return.'"]');
         self::assertSelectorExists('.breadcrumbs a[href="'.$root.'?'.$query.'"]');
-        self::assertSelectorExists('#analytics-navigation a[href="'.$root.'?'.$query.'"]');
+        self::assertSelectorExists('#extension-navigation .sidebar-subitems a[href="'.$root.'?'.$query.'"]');
         $this->client->submitForm('Save analytics settings');
         self::assertResponseRedirects($root.'?'.$query, 303);
     }

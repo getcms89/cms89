@@ -82,7 +82,8 @@
         const previous = stored?.allowed ?? null;
         stored = latest;
         const current = stored?.allowed ?? null;
-        if (!same(previous, current)) {
+        // A temporary read failure can suspend an unchanged grant before scripts load.
+        if ((allowed === null && current !== null) || !same(previous, current)) {
             apply(current);
             if (!withdrawn) syncDialog?.();
         }

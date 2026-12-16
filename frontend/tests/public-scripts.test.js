@@ -9,7 +9,15 @@ const script = (path) => readFileSync(new URL('../../packages/' + path, import.m
 const storageKey = 'cms89.privacy:/';
 function page(
     saved = null,
-    { scope = '', defer = false, blocked = false, advanced = false, single = false, now = Date.now } = {},
+    {
+        scope = '',
+        defer = false,
+        blocked = false,
+        advanced = false,
+        single = false,
+        now = Date.now,
+        beforePlacement,
+    } = {},
 ) {
     const window = new Window({
         url: 'https://cms.test/about',
@@ -65,6 +73,7 @@ function page(
     Object.defineProperty(document, 'currentScript', { value: loader, configurable: true });
     runInNewContext(script('cms/public/privacy.js'), context);
     const placement = () => runInNewContext(script('cms/public/public-scripts.js'), context);
+    beforePlacement?.(context);
     placement();
     const ready = () => document.dispatchEvent(new window.Event('DOMContentLoaded'));
     if (!defer) ready();
@@ -430,6 +439,25 @@ test('retrying a failed save still respects a new refusal in another tab', () =>
     document.querySelector('[data-accept]').click();
     assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
     assert.equal(window.cms89Privacy.allows('analytics'), false);
+    window.close();
+});
+
+test('a verified grant resumes after a transient outage during script placement', () => {
+    const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 };
+    const { window, document, context, localStorage, ready } = page(saved, {
+        advanced: true,
+        defer: true,
+        beforePlacement(context) {
+            context.localStorage = null;
+        },
+    });
+    assert.equal(window.cms89Privacy.visitor(), null);
+    assert.equal(document.querySelector('script[src]'), null);
+    context.localStorage = localStorage;
+    ready();
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    assert.equal(document.querySelector('dialog').open, false);
+    assert.equal(window.cms89Privacy.visitor(), saved.visitor);
     window.close();
 });
 

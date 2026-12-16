@@ -14,9 +14,15 @@
     }
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
-    function record() {
+    const unavailable = Symbol('storage unavailable');
+    function record(fallback = null) {
+        let raw;
         try {
-            const raw = localStorage.getItem(storageKey);
+            raw = localStorage.getItem(storageKey);
+        } catch {
+            return fallback;
+        }
+        try {
             if (raw === null) return suppressDefaults ? null : automatic;
             const saved = JSON.parse(raw);
             if (saved?.renew) return expired;
@@ -73,6 +79,7 @@
         );
     }
     let stored = record();
+    let retrying = false;
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
@@ -92,7 +99,7 @@
     }
     function reconcile() {
         const previous = stored;
-        stored = record();
+        stored = record(retrying ? stored : null);
         const current = stored?.allowed ?? null;
         if (!same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic)) {
             apply(current);
@@ -171,7 +178,6 @@
             }
 
             let openedWith;
-            let unconfirmed;
             let fromFooter = false;
             function customizeChoices(editing) {
                 dialog.scrollTop = 0;
@@ -219,8 +225,8 @@
             }
             function save(next) {
                 if (withdrawn && warning.hidden) return;
-                const current = record();
-                if (current !== expired) {
+                const current = record(unavailable);
+                if (current !== expired && current !== unavailable) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
                     if (
                         purposes.some((key) => token(openedWith, key) !== token(current, key)) ||
@@ -234,39 +240,40 @@
                     }
                 }
                 try {
+                    if (current === unavailable) throw new Error('Cannot verify the current choice');
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
                     suppressDefaults = false;
-                    unconfirmed = null;
+                    retrying = false;
                 } catch {
-                    const previous = current ?? stored ?? unconfirmed;
-                    // A failed addition must never delete a refusal. Under automatic policies
-                    // removing a record can itself authorize every tool on the next visit.
-                    if (previous !== automatic && previous?.allowed?.some((key) => !next.includes(key))) {
-                        unconfirmed = previous;
-                        try {
-                            if (automatic) localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
-                            else localStorage.removeItem(storageKey);
-                            unconfirmed = null;
-                        } catch {
-                            // Keep evidence of the grant across failed reads and retries.
+                    retrying = true;
+                    // A failed read is not a deletion. Keep the last confirmed snapshot for retries.
+                    if (current !== unavailable) {
+                        stored = current;
+                        if (current?.allowed?.some((key) => !next.includes(key))) {
+                            try {
+                                // Deletion can enable automatic tools in a different region.
+                                localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
+                                stored = expired;
+                            } catch {
+                                // The previous grant may still be present.
+                            }
                         }
                     }
                     suppressDefaults = true;
-                    stored = record();
+                    stored = record(stored);
                     openedWith = stored;
                     apply(next, false);
                     reflectSelection(next);
                     showWarning();
                     // Unload page-only scripts, but never reload into a grant we failed to revoke.
-                    const remaining = stored ?? unconfirmed;
-                    if (withdrawn && !remaining?.allowed?.some((category) => !next.includes(category))) {
+                    if (withdrawn && !stored?.allowed?.some((category) => !next.includes(category))) {
                         try {
                             window.sessionStorage.setItem(unsavedKey, '1');
                         } catch {
                             // Never reload into automatic collection without a refusal or a fallback.
-                            if (automatic && !remaining) return;
+                            if (automatic && !stored) return;
                         }
                         location.reload();
                     }
@@ -279,6 +286,7 @@
             }
 
             syncDialog = () => {
+                retrying = false;
                 warning.hidden = true;
                 if (policy !== 'silent' && (allowed === null || stored === automatic)) show();
                 else close();

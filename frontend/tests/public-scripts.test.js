@@ -888,6 +888,21 @@ test('a queued return to the same refusal revokes temporary permissions', () => 
     }
 });
 
+test('an unreadable remote change unloads a page-only grant over a saved refusal', () => {
+    const saved = { revision: 'v1', allowed: [] };
+    const { window, document, context, localStorage, reloads } = page(saved, { single: true });
+    document.querySelector('[data-open]').click();
+    context.localStorage = null;
+    document.querySelector('[data-accept]').click();
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+    assert.equal(reloads(), 1);
+    context.localStorage = localStorage;
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
 test('a verified grant resumes after a transient outage during script placement', () => {
     const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 };
     const { window, document, context, localStorage, ready } = page(saved, {

@@ -40,7 +40,7 @@ day of tracking. It cannot establish causation.
 
 - Basic mode counts one view when a document becomes visible. Reloads count again.
   This is the original default. Basic counting can also wait for analytics consent.
-- Audience and engagement requires analytics consent in the shared privacy dialog.
+- Audience and engagement requires analytics consent in the shared privacy banner.
   It adds daily counts by source category, explicitly allowed public utm_campaign
   names (case-insensitive), device, operating system, browser, preferred language, local hour and country
   when provided by the web server in GEOIP_COUNTRY_CODE. No IP lookup or external service is needed.

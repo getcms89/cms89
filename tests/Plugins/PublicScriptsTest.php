@@ -6,6 +6,8 @@ namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
+use Cms89\Cms\Blog\Application\ManageTaxonomy;
+use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -115,11 +117,79 @@ final class PublicScriptsTest extends WebTestCase
         $client->restart();
         $client->request('GET', '/about');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextSame('[data-open]', 'Préférences de confidentialité');
-        self::assertSelectorTextContains('[data-privacy] label', 'Audience et engagement CMS89');
-        self::assertSelectorTextSame('[data-reject]', 'Tout refuser');
-        self::assertSelectorTextSame('[data-save]', 'Enregistrer mes choix');
+        self::assertSelectorTextSame('[data-open]', 'Paramètres de confidentialité');
+        self::assertSelectorTextContains('[data-privacy]', 'CMS89 mesure les pages vues');
+        self::assertSelectorTextSame('[data-reject]', 'Refuser');
+        self::assertSelectorTextSame('[data-accept]', 'Autoriser la mesure');
+        self::assertSelectorNotExists('[data-save]');
+    }
+
+    public function testSavingIndividualChoicesIsOnlyOfferedForMultipleCategories(): void
+    {
+        $client = $this->admin(true);
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugin = $plugins->enable('analytics', 0);
+        $plugins->configure('analytics', $plugin->version, ['mode' => 'advanced']);
+        $plugins->enable('custom-scripts', 0);
+        $client->request('GET', '/admin/plugins/custom-scripts');
+        $client->submitForm('Save script', ['form[name]' => 'Widget', 'form[code]' => 'window.widget = true;', 'form[enabled]' => '1']);
+        self::assertResponseRedirects();
+        $site = self::getContainer()->get(SiteConfiguration::class);
+        $site->saveIdentity($site->get()->version, ['language' => 'fr'] + $site->get()->identity);
+        $client->restart();
+        $client->request('GET', '/about');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#privacy-banner:not([data-category])');
+        self::assertSelectorTextSame('[data-customize]', 'Personnaliser');
+        self::assertSelectorCount(2, '[data-options][hidden] input[type="checkbox"]:not([checked])');
+        self::assertSelectorTextContains('[data-options]', 'Widget');
+        self::assertSelectorTextContains('[data-options]', '90 jours');
+        self::assertSelectorTextSame('#privacy-title', 'Outils facultatifs');
+        self::assertSelectorTextSame('[data-reject]', 'Refuser');
+        self::assertSelectorExists('#privacy-banner [role="alert"][hidden]');
+        self::assertSelectorTextNotContains('#privacy-banner', 'même si vous refusez');
+        self::assertSelectorTextSame('[data-save][hidden]', 'Enregistrer mes choix');
         self::assertSelectorTextSame('[data-accept]', 'Tout accepter');
+    }
+
+    public function testDecliningOptionalToolsDoesNotPromiseToDisableBasicPageCounts(): void
+    {
+        $client = $this->admin(true);
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->enable('analytics', 0);
+        $integration = $plugins->enable('integrations', 0);
+        $plugins->configure('integrations', $integration->version, ['googleEnabled' => true, 'google' => 'G-ABC12345']);
+        $plugins->enable('custom-scripts', 0);
+        $client->request('GET', '/admin/plugins/custom-scripts');
+        $client->submitForm('Save script', ['form[name]' => 'Widget', 'form[code]' => 'window.widget = true;', 'form[enabled]' => '1']);
+        self::assertResponseRedirects();
+        $client->restart();
+        $client->request('GET', '/about');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('script[data-view]');
+        self::assertSelectorTextSame('#privacy-title', 'Optional tools');
+        self::assertSelectorTextSame('[data-reject]', 'Decline');
+        self::assertSelectorTextContains('#privacy-banner .privacy-description', 'counts page views even if you decline');
+        self::assertSelectorTextContains('[data-options]', 'Google Analytics');
+        self::assertSelectorTextContains('[data-options]', 'Widget');
+
+        $blog = new Page('Blog', 'blog', 'Posts.', routeKey: 'blog.index');
+        $blog->publish();
+        self::getContainer()->get(PageRepository::class)->save($blog);
+        $tag = self::getContainer()->get(ManageTaxonomy::class)->save(null, 'tag', 'Notes', 'notes');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $post = $posts->save(bin2hex(random_bytes(16)), 0, 'Story', 'story', [
+            'version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'A story.']]]],
+        ], taxonomyIds: [$tag->id]);
+        $posts->publish($post->id, $post->version);
+        $archive = $client->request('GET', '/blog/tag/notes');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('script[data-view]');
+        self::assertSelectorTextContains('#privacy-banner', 'counts page views even if you decline');
+        $article = $client->request('GET', '/blog/story');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('script[data-view]');
+        self::assertSame($archive->filter('[data-privacy]')->attr('data-privacy'), $article->filter('[data-privacy]')->attr('data-privacy'));
     }
 
     public function testAdminWithoutExplicitAccessCannotManageJavaScript(): void

@@ -39,9 +39,11 @@
             {% endif %}
             {% include '@cms/_public_scripts.html.twig' with {position:'head'} %}
             {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
-            {% if view_id and cms89_analytics is defined and cms89_analytics.enabled %}
+            {% set analytics_enabled = cms89_analytics is defined and cms89_analytics.enabled %}
+            {% set counts_basic_views = analytics_enabled and cms89_analytics.mode|default('basic') == 'basic' %}
+            {% if view_id and analytics_enabled %}
                 {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) %}
-                {% if cms89_analytics.mode|default('basic') == 'basic' %}
+                {% if counts_basic_views %}
                     <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
                 {% else %}
                     <meta name="cms89-view" content="{{ endpoint }}">

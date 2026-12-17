@@ -54,7 +54,8 @@ npm test
 npm run build
 ```
 
-The GitHub Actions workflow runs both check sets and verifies that a clean build matches the shipped frontend files.
+The frontend CI job also runs the [consent lifecycle checks](docs/consent-testing.md)
+in Chromium and verifies that a clean build matches the shipped frontend files.
 
 ## Guides
 

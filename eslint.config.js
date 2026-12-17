@@ -40,7 +40,13 @@ export default [
         },
     },
     {
-        files: ['**/*.test.js', 'frontend/tests/helpers/**', 'frontend/editor/core/*.mjs', '*.config.js'],
+        files: [
+            '**/*.test.js',
+            'frontend/tests/*.browser.mjs',
+            'frontend/tests/helpers/**',
+            'frontend/editor/core/*.mjs',
+            '*.config.js',
+        ],
         languageOptions: { globals: { ...globals.node, ...globals.browser } },
     },
 ];

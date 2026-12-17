@@ -170,7 +170,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/about');
         self::assertSelectorNotExists('script[data-view]');
         self::assertSelectorExists('meta[name=cms89-view]');
-        self::assertSelectorTextContains('[data-privacy]', 'CMS89 audience and engagement');
+        self::assertSelectorTextContains('[data-privacy]', 'CMS89 measures page views, traffic sources and reading activity');
         $endpoint = '/_analytics/page/'.$this->page->getId();
         $headers = ['HTTP_X_CMS89_VIEW' => '1', 'HTTP_USER_AGENT' => 'Mozilla Android Mobile Firefox/126.0', 'GEOIP_COUNTRY_CODE' => 'FR'];
         $this->client->request('POST', $endpoint, server: $headers + ['HTTP_X_CMS89_SOURCE' => 'Reddit', 'HTTP_X_CMS89_CAMPAIGN' => 'NewsLetter']);
@@ -234,6 +234,11 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/about');
         self::assertSelectorExists('script[data-visitors="true"]');
         self::assertSelectorTextContains('[data-privacy]', 'random browser ID');
+        self::assertSelectorTextContains('#privacy-banner', 'up to 90 days');
+        self::assertSelectorExists('#privacy-banner[data-category="analytics"]:not([open])');
+        self::assertSelectorTextSame('[data-reject]', 'Decline');
+        self::assertSelectorTextSame('[data-accept]', 'Allow analytics');
+        self::assertSelectorNotExists('#privacy-banner input, [data-save], [data-customize]');
         self::assertSelectorNotExists('script[data-view]');
         $before = $container->get(ViewCounts::class)->report(7)['current']['all'];
         foreach ([['HTTP_X_CMS89_ADVANCED' => '0'], ['HTTP_SEC_FETCH_SITE' => 'cross-site'], ['HTTP_USER_AGENT' => 'crawler']] as $invalid) {

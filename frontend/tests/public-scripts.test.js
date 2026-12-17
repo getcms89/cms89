@@ -776,6 +776,30 @@ test('a temporary grant yields to a refusal from a newer script list even before
     }
 });
 
+test('a later refusal under a new script list completes a pending withdrawal exactly once', () => {
+    const { window, document, context, localStorage, reloads } = page(
+        { revision: 'v1', allowed: ['analytics'] },
+        { single: true },
+    );
+    let withdrawals = 0;
+    document.addEventListener('cms89:withdraw', () => withdrawals++);
+    document.querySelector('[data-open]').click();
+    context.localStorage = null;
+    document.querySelector('[data-reject]').click();
+    assert.equal(withdrawals, 1);
+    assert.equal(reloads(), 0);
+    context.localStorage = localStorage;
+    const refusal = JSON.stringify({ revision: 'v2', allowed: [] });
+    localStorage.setItem(storageKey, refusal);
+    window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+    document.querySelector('[data-reject]').click();
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    assert.equal(localStorage.getItem(storageKey), refusal);
+    assert.equal(withdrawals, 1);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
 test('a fresh page can replace a choice for an old script list', () => {
     const { window, document, localStorage, reloads } = page(
         { revision: 'old', allowed: ['analytics'] },

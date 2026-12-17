@@ -103,14 +103,18 @@
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
+    let obsolete = false;
     let syncDialog;
     function superseded(latest) {
+        if (obsolete) return true;
         if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
+        obsolete = true;
         if (!withdrawn) {
             withdrawn = true;
             document.dispatchEvent(new Event('cms89:withdraw'));
-            location.reload();
         }
+        // A failed withdrawal may already have stopped listeners but deferred the reload.
+        location.reload();
         return true;
     }
     function apply(next, reload = true) {

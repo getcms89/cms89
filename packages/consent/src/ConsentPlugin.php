@@ -90,13 +90,18 @@ final readonly class ConsentPlugin implements ConsentProvider
 
     public function legacyDisclosure(PublicScript $script): ?ScriptDisclosure
     {
-        // API 4.3 Advanced installations can upgrade the CMS before upgrading Analytics.
-        if ('bundles/cms89analytics/view.js' === $script->asset && 'analytics' === $script->category && 'advanced' === ($script->options['mode'] ?? null)) {
-            return new ScriptDisclosure('Analytics uses a random browser ID for up to 90 days with your permission.', 'site_privacy',
-                'Analytics uses a random browser ID for up to 90 days with your permission.', 90);
+        // API 4.3 Analytics has no disclosure or translation catalogue of its own.
+        if ('bundles/cms89analytics/view.js' !== $script->asset || 'analytics' !== $script->category) {
+            return null;
         }
 
-        return null;
+        return match ($script->options['mode'] ?? null) {
+            'consent' => new ScriptDisclosure('CMS89 counts page views to show which pages people visit.', 'site_privacy'),
+            'enhanced' => new ScriptDisclosure('CMS89 measures page views, traffic sources and reading activity.', 'site_privacy'),
+            'advanced' => new ScriptDisclosure('CMS89 measures page views and reading activity. With your permission, a random browser ID links visits for up to 90 days.', 'site_privacy',
+                'Analytics uses a random browser ID for up to 90 days with your permission.', 90),
+            default => null,
+        };
     }
 
     public function presentation(array $settings): array
@@ -116,6 +121,7 @@ final readonly class ConsentPlugin implements ConsentProvider
         return [
             'head' => '@Cms89Consent/head.html.twig',
             'banner' => '@Cms89Consent/banner.html.twig',
+            'automatic' => in_array($settings['policy'], ['optout', 'silent'], true),
             'categories' => array_values(array_filter(array_keys(self::CATEGORIES), static fn (string $category): bool => $settings[$category])),
             'options' => $settings,
         ];

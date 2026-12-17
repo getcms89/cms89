@@ -93,7 +93,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         return $manager;
     }
 
-    public function allows(string $category): bool
+    public function allows(string $category, bool $automatic = false): bool
     {
         if ('essential' === $category) {
             return true;
@@ -103,7 +103,9 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             return false;
         }
 
-        return in_array($category, $manager->presentation($this->settings($manager->definition()->id))['categories'], true);
+        $policy = $manager->presentation($this->settings($manager->definition()->id));
+
+        return (!$automatic || $policy['automatic']) && in_array($category, $policy['categories'], true);
     }
 
     public function settings(string $id): array

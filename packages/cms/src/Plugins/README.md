@@ -465,8 +465,11 @@ Purge any external HTML cache when changing scripts or permissions.
 API 4.4 separates the consent provider from script providers. Only one consent
 provider can be enabled at a time. If conflicting states are restored from a
 backup, optional tools stay blocked until an administrator disables the extra
-provider. A ConsentProvider
-supplies the allowed categories and its Twig fragments. PublicScript accepts an
+provider. A ConsentProvider supplies the allowed categories, its Twig fragments
+and an `automatic` flag for the current request. Set this flag when tools can
+start without an explicit decision. Analytics marks the collection URL on these
+pages so a later switch to opt-in stops both views and engagement from old tabs
+until the page is refreshed. PublicScript accepts an
 optional ScriptDisclosure for translated descriptions and a short summary. Use
 the existing `marketing` category for advertising scripts. A provider requesting a
 browser identifier supplies a positive maximum lifetime in days. After explicit

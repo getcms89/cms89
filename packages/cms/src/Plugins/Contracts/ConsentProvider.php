@@ -9,7 +9,7 @@ interface ConsentProvider extends PluginProvider
     /**
      * @param array<string,mixed> $settings
      *
-     * @return array{head:string,banner:string,categories:list<string>,options:array<string,mixed>}
+     * @return array{head:string,banner:string,categories:list<string>,automatic:bool,options:array<string,mixed>}
      */
     public function presentation(array $settings): array;
 

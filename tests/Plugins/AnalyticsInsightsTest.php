@@ -158,6 +158,7 @@ final class AnalyticsInsightsTest extends WebTestCase
     {
         $this->login();
         $this->client->request('GET', '/admin/plugins/analytics/settings');
+        self::assertSelectorTextContains('.plugin-workspace', 'including “Basic · follow Consent Manager”, require Consent Manager');
         self::assertResponseIsSuccessful();
         $this->client->submitForm('Save analytics settings', ['form[mode]' => 'enhanced', 'form[campaigns]' => 'Newsletter, NEWSLETTER', 'form[retention]' => '90']);
         self::assertResponseRedirects();

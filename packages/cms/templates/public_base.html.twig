@@ -44,7 +44,9 @@
                 {% set script_notices = ['This site counts page views even if you decline.'] %}
             {% endif %}
             {% if view_id and analytics_enabled %}
-                {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) %}
+                {# Both generations of the loader reuse this URL for views and engagement. #}
+                {% set automatic = not counts_basic_views and scripts.consent.automatic|default(false) %}
+                {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id, automatic: automatic ? 1 : null}) %}
                 {% if counts_basic_views %}
                     <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
                 {% else %}

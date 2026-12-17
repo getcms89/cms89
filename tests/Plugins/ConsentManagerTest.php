@@ -103,6 +103,29 @@ final class ConsentManagerTest extends WebTestCase
         }
     }
 
+    public function testOlderAnalyticsDisclosuresAreTranslatedWithoutChangingTheManifest(): void
+    {
+        $this->plugins->enable('consent', 0);
+        $this->plugins->enable('integrations', 0);
+        $container = self::getContainer();
+        foreach ([
+            'consent' => 'CMS89 compte les vues pour connaître les pages consultées.',
+            'enhanced' => 'CMS89 mesure les pages vues, les sources de trafic et l’activité de lecture.',
+            'advanced' => 'CMS89 mesure les pages vues et l’activité de lecture. Avec votre accord, un identifiant aléatoire du navigateur relie vos visites pendant 90 jours maximum.',
+        ] as $mode => $translation) {
+            $legacy = new PublicScript('Old English name', 'analytics', asset: 'bundles/cms89analytics/view.js', options: ['mode' => $mode]);
+            $provider = $this->createStub(PublicScriptProvider::class);
+            $provider->method('definition')->willReturn($container->get(IntegrationsPlugin::class)->definition());
+            $provider->method('scripts')->willReturn([$legacy]);
+            $registry = new PublicScripts($this->plugins, [$provider], $container->get(Packages::class), $container->get(ScriptPermissions::class));
+            $scripts = $registry->scripts('/about');
+            self::assertSame(hash('sha256', json_encode([$legacy], JSON_THROW_ON_ERROR)), $scripts['revision']);
+            $html = $container->get('twig')->render($scripts['consent']['banner'], ['scripts' => $scripts, 'public_locale' => 'fr', 'notices' => []]);
+            self::assertStringContainsString($translation, $html);
+            self::assertStringNotContainsString('Old English name', $html);
+        }
+    }
+
     public function testOnlyAdminsCanChangePolicy(): void
     {
         $this->login('editor');
@@ -160,6 +183,8 @@ final class ConsentManagerTest extends WebTestCase
         $analytics = $this->plugins->enable('analytics', 0);
         $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => 'advanced']);
         $endpoint = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
+        $consent = $this->plugins->configure('consent', $consent->version, ['policy' => 'silent']);
+        $automatic = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
         // Simulate the API 4.3 route and a controller that knows nothing about consent.
         self::getContainer()->get('event_dispatcher')->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
             $attributes = $event->getRequest()->attributes;
@@ -168,11 +193,14 @@ final class ConsentManagerTest extends WebTestCase
                 $attributes->set('_controller', static fn () => new Response(null, 204, ['X-Legacy-Counted' => '1']));
             }
         }, 5);
-        $request = function (bool $expected) use ($endpoint): void {
-            $this->client->request('POST', $endpoint, ['_cms89_checks_consent' => true], server: ['HTTP_X_CMS89_VIEW' => '1']);
+        $request = function (bool $expected, ?string $url = null) use ($endpoint): void {
+            $this->client->request('POST', $url ?? $endpoint, ['_cms89_checks_consent' => true], server: ['HTTP_X_CMS89_VIEW' => '1']);
             self::assertResponseStatusCodeSame(204);
             self::assertSame($expected, $this->client->getResponse()->headers->has('X-Legacy-Counted'));
         };
+        $request(true, $automatic);
+        $consent = $this->plugins->configure('consent', $consent->version, ['policy' => 'optin']);
+        $request(false, $automatic);
         $request(true);
         $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => false]);
         $request(false);
@@ -182,6 +210,50 @@ final class ConsentManagerTest extends WebTestCase
         $request(false);
         $this->plugins->configure('analytics', $analytics->version, ['mode' => 'basic']);
         $request(true);
+    }
+
+    public function testSwitchingToOptInStopsAutomaticViewsAndEngagementFromOpenTabs(): void
+    {
+        $consent = $this->plugins->enable('consent', 0);
+        $analytics = $this->plugins->enable('analytics', 0);
+        $counts = self::getContainer()->get(ViewCounts::class);
+        $country = ['GEOIP_COUNTRY_CODE' => 'FR'];
+        $headers = $country + ['HTTP_X_CMS89_VIEW' => '1', 'HTTP_USER_AGENT' => 'Mozilla/5.0'];
+        $total = 0;
+        foreach (['silent' => ['policy' => 'optin'], 'optout' => ['policy' => 'optout', 'optinCountries' => 'FR']] as $initial => $policy) {
+            foreach (['consent', 'enhanced', 'advanced'] as $mode) {
+                $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => $mode]);
+                $consent = $this->plugins->configure('consent', $consent->version, ['policy' => $initial]);
+                $page = $this->client->request('GET', '/about', server: $country);
+                $endpoint = $page->filter('meta[name=cms89-view]')->attr('content');
+                $view = $headers + match ($mode) {
+                    'consent' => ['HTTP_X_CMS89_CONSENT' => '1'],
+                    'enhanced' => ['HTTP_X_CMS89_SOURCE' => 'Direct or unknown'],
+                    'advanced' => ['HTTP_X_CMS89_SOURCE' => 'Direct or unknown', 'HTTP_X_CMS89_ADVANCED' => '1'],
+                };
+                $this->client->request('POST', $endpoint, server: $view);
+                $day = $this->client->getResponse()->headers->get('X-CMS89-Day');
+                self::assertSame(++$total, $counts->report(7)['current']['all']);
+
+                $consent = $this->plugins->configure('consent', $consent->version, $policy);
+                $this->client->request('POST', $endpoint, server: $view);
+                self::assertResponseStatusCodeSame(204);
+                self::assertFalse($this->client->getResponse()->headers->has('X-CMS89-Day'));
+                if ('consent' !== $mode) {
+                    self::assertNotNull($day);
+                    $this->client->request('POST', $endpoint, server: $view + ['HTTP_X_CMS89_ENGAGEMENT' => '4,64,1,1', 'HTTP_X_CMS89_DAY' => $day]);
+                    self::assertResponseStatusCodeSame(204);
+                    self::assertEmpty($counts->report(7)['metrics']['depth'] ?? []);
+                }
+                self::assertSame($total, $counts->report(7)['current']['all']);
+
+                // A fresh opt-in page can still count a granted view without a browser ID.
+                $fresh = $this->client->request('GET', '/about', server: $country);
+                self::assertSelectorExists('script[data-policy="optin"]');
+                $this->client->request('POST', $fresh->filter('meta[name=cms89-view]')->attr('content'), server: $view);
+                self::assertSame(++$total, $counts->report(7)['current']['all']);
+            }
+        }
     }
 
     public function testPolicyChangesStopExistingTabsAndLiveReportsButKeepHistory(): void

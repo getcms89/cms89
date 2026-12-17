@@ -8,6 +8,6 @@ interface ScriptPermissions
 {
     public function consentProvider(): ?ConsentProvider;
 
-    /** Site policy only. The visitor's decision is still required by the browser policy. */
-    public function allows(string $category): bool;
+    /** Recheck the site policy for the current request, including pages that could start tools automatically. */
+    public function allows(string $category, bool $automatic = false): bool;
 }

@@ -20,13 +20,15 @@ final readonly class LegacyAnalyticsConsent
 
     public function __invoke(RequestEvent $event): void
     {
-        $attributes = $event->getRequest()->attributes;
+        $request = $event->getRequest();
+        $attributes = $request->attributes;
         if ('analytics_view' !== $attributes->get('_route') || true === $attributes->get('_cms89_checks_consent')) {
             return;
         }
 
         if (!$this->plugins->isEnabled('analytics')
-            || ('basic' !== $this->plugins->settings('analytics')['mode'] && !$this->permissions->allows('analytics'))) {
+            || ('basic' !== $this->plugins->settings('analytics')['mode']
+                && !$this->permissions->allows('analytics', $request->query->has('automatic')))) {
             $event->setResponse(new Response(null, 204, ['Cache-Control' => 'no-store']));
         }
     }

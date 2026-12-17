@@ -35,7 +35,8 @@ final class AnalyticsController extends AbstractController
         if ('1' === $request->headers->get('X-CMS89-View')
             && 'same-origin' === $request->headers->get('Sec-Fetch-Site', 'same-origin')
             && !preg_match('/bot|crawl|spider|slurp|headless|preview|lighthouse|curl|wget/i', $request->headers->get('User-Agent', ''))
-            && !$this->isGranted('ROLE_EDITOR') && null !== ($settings = $this->collection->settings())) {
+            && !$this->isGranted('ROLE_EDITOR')
+            && null !== ($settings = $this->collection->settings($request->query->has('automatic')))) {
             $advanced = 'advanced' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Advanced');
             $audience = $advanced || 'enhanced' === $settings['mode'];
             $event = $request->headers->get('X-CMS89-Engagement');

@@ -778,10 +778,33 @@ test('a later matching save in another tab completes an unsaved grant after navi
     next.window.close();
 });
 
+test('a pending decision cannot leave a legacy grant running without an expiration', () => {
+    let time = Date.now();
+    const saved = { revision: 'v1', allowed: ['analytics'] };
+    const first = page(saved, { single: true, blocked: true });
+    first.document.querySelector('[data-accept]').click();
+    const unsaved = first.window.sessionStorage.getItem(storageKey + ':unsaved');
+    first.window.close();
+    const next = page(saved, { single: true, unsaved, days: 7, now: () => time });
+    assert.equal(next.document.querySelectorAll('script[src]').length, 1);
+    assert.equal(JSON.parse(next.localStorage.getItem(storageKey)).expires, time + 7 * 86400000);
+    time += 7 * 86400000;
+    next.timer().run();
+    assert.equal(next.reloads(), 1);
+    assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+    next.window.close();
+
+    const conflicting = { revision: 'v1', allowed: ['analytics', 'functional'] };
+    const other = page(conflicting, { unsaved, days: 7 });
+    assert.equal(other.document.querySelector('script[src]'), null);
+    assert.deepEqual(JSON.parse(other.localStorage.getItem(storageKey)), conflicting);
+    other.window.close();
+});
+
 test('a partial choice in session storage restricts but never expands saved permissions', () => {
     const unsaved = JSON.stringify({ revision: 'v1', allowed: ['functional'] });
     for (const allowed of [['analytics'], ['analytics', 'functional']]) {
-        const next = page({ revision: 'v1', allowed }, { unsaved });
+        const next = page({ revision: 'v1', allowed, expires: Date.now() + 60000 }, { unsaved });
         assert.equal(next.window.cms89Privacy.allows('analytics'), false);
         assert.equal(next.window.cms89Privacy.allows('functional'), allowed.includes('functional'));
         assert.equal(next.document.querySelector('script[src]'), null);

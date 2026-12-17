@@ -43,8 +43,9 @@
             }
             // Legacy, non-identifying grants had no expiry. Start their first renewal period on upgrade.
             if (matches && saved.allowed.length && !saved.expires) {
-                // While retrying a failed choice, only use the old grant for conflict detection.
-                if (pending !== null) return saved;
+                // A conflicting legacy grant is useful for detecting concurrent changes,
+                // but renewing it would extend permissions the visitor just refused.
+                if (pending !== null && !same(saved.allowed, pending)) return saved;
                 saved.issued = Date.now();
                 saved.expires = saved.issued + lifetime(saved.allowed);
                 if (localStorage.getItem(storageKey) !== raw) return null;
@@ -133,8 +134,10 @@
     }
     setStored(record());
     // A tab-local choice may restrict saved permissions, never grant new ones on reload.
-    let allowed =
-        pending === null ? (stored?.allowed ?? null) : pending.filter((key) => stored?.allowed?.includes(key));
+    let allowed = stored?.allowed ?? null;
+    if (pending !== null) {
+        allowed = stored?.expires ? pending.filter((key) => stored.allowed.includes(key)) : [];
+    }
     const active = new Set();
     let withdrawn = false;
     let reloading = false;

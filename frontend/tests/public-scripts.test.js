@@ -705,6 +705,57 @@ test('retrying a failed save still respects a new refusal in another tab', () =>
     window.close();
 });
 
+test('a temporary grant yields to a refusal from a newer script list even before the event arrives', () => {
+    for (const queued of [true, false]) {
+        const { window, document, context, localStorage, reloads } = page(null, { single: true, advanced: true });
+        context.localStorage = null;
+        document.querySelector('[data-accept]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), true);
+        context.localStorage = localStorage;
+        const refusal = JSON.stringify({ revision: 'v2', allowed: [] });
+        localStorage.setItem(storageKey, refusal);
+        if (!queued) window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        document.querySelector('[data-accept]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(reloads(), 1);
+        assert.equal(localStorage.getItem(storageKey), refusal);
+        window.close();
+    }
+});
+
+test('a fresh page can replace a choice for an old script list', () => {
+    const { window, document, localStorage, reloads } = page(
+        { revision: 'old', allowed: ['analytics'] },
+        { single: true },
+    );
+    assert.equal(window.cms89Privacy.allows('analytics'), false);
+    document.querySelector('[data-accept]').click();
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    assert.equal(saved.revision, 'v1');
+    assert.deepEqual(saved.allowed, ['analytics']);
+    assert.equal(reloads(), 0);
+    window.close();
+});
+
+test('a queued return to the same refusal revokes temporary permissions', () => {
+    for (const restore of [false, true]) {
+        const refusal = { revision: 'v1', allowed: [] };
+        const { window, document, context, localStorage, reloads } = page(refusal, { single: true });
+        document.querySelector('[data-open]').click();
+        context.localStorage = null;
+        document.querySelector('[data-accept]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), true);
+        context.localStorage = localStorage;
+        localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: ['analytics'] }));
+        localStorage.setItem(storageKey, JSON.stringify(refusal));
+        if (restore) window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }));
+        else window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(reloads(), 1);
+        window.close();
+    }
+});
+
 test('a verified grant resumes after a transient outage during script placement', () => {
     const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 };
     const { window, document, context, localStorage, ready } = page(saved, {

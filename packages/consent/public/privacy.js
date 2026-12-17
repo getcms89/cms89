@@ -51,6 +51,9 @@
                 if (localStorage.getItem(storageKey) !== raw) return null;
                 localStorage.setItem(storageKey, JSON.stringify(saved));
             }
+            // A choice from another script list grants nothing here. Keep its identity
+            // so an already open tab cannot overwrite a more recent decision.
+            if (!matches && saved?.revision) return { foreign: raw, allowed: null };
             return matches ? saved : null;
         } catch {
             // Visitors can still make a choice for the current page.
@@ -93,6 +96,15 @@
     const active = new Set();
     let withdrawn = false;
     let syncDialog;
+    function superseded(latest) {
+        if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
+        if (!withdrawn) {
+            withdrawn = true;
+            document.dispatchEvent(new Event('cms89:withdraw'));
+            location.reload();
+        }
+        return true;
+    }
     function apply(next, reload = true) {
         if (withdrawn || same(allowed, next)) return;
         allowed = next;
@@ -108,6 +120,7 @@
     }
     function reconcile(remote = false) {
         const latest = record(unavailable);
+        if (superseded(latest)) return false;
         if (latest === unavailable) {
             // Keep the last snapshot for conflict detection only. An unreadable grant
             // cannot authorize a visitor ID or override a change from another tab.
@@ -117,6 +130,13 @@
         const previous = stored;
         stored = latest;
         const current = stored?.allowed ?? null;
+        // Multiple queued changes can end at the original saved refusal, while
+        // this page is still running tools under a temporary permission.
+        if (remote && same(previous?.allowed ?? null, current) && allowed?.some((key) => !current?.includes(key))) {
+            apply(allowed.filter((key) => current?.includes(key)));
+            if (!withdrawn) syncDialog?.();
+            return !withdrawn;
+        }
         // A temporary read failure can suspend an unchanged grant before scripts load.
         if (
             (allowed === null && current !== null) ||
@@ -253,10 +273,11 @@
             function save(next) {
                 if (withdrawn && warning.hidden) return;
                 const current = record(unavailable);
+                if (superseded(current)) return;
                 if (current !== expired && current !== unavailable) {
                     // A renewal in another tab can keep the same categories. Honor both choices.
                     if (!sameChoice(openedWith, current)) {
-                        next = next.filter((category) => current?.allowed.includes(category));
+                        next = next.filter((category) => current?.allowed?.includes(category));
                     } else if (current !== automatic && warning.hidden && same(allowed, next)) {
                         close();
                         return;
@@ -288,6 +309,7 @@
                     if (stored === automatic) stored = null;
                     // A queued refusal may become readable between the failed save and this retry.
                     const recovered = record(unavailable);
+                    if (superseded(recovered)) return;
                     if (recovered !== unavailable) {
                         if (!sameChoice(stored, recovered)) {
                             next = next.filter((category) => recovered?.allowed?.includes(category));

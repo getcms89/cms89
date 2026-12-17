@@ -6,6 +6,8 @@ namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
+use Cms89\Cms\Blog\Application\ManageTaxonomy;
+use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -171,6 +173,24 @@ final class PublicScriptsTest extends WebTestCase
         self::assertSelectorTextContains('#privacy-banner .privacy-description', 'counts page views even if you decline');
         self::assertSelectorTextContains('[data-options]', 'Google Analytics');
         self::assertSelectorTextContains('[data-options]', 'Widget');
+
+        $blog = new Page('Blog', 'blog', 'Posts.', routeKey: 'blog.index');
+        $blog->publish();
+        self::getContainer()->get(PageRepository::class)->save($blog);
+        $tag = self::getContainer()->get(ManageTaxonomy::class)->save(null, 'tag', 'Notes', 'notes');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $post = $posts->save(bin2hex(random_bytes(16)), 0, 'Story', 'story', [
+            'version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'A story.']]]],
+        ], taxonomyIds: [$tag->id]);
+        $posts->publish($post->id, $post->version);
+        $archive = $client->request('GET', '/blog/tag/notes');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('script[data-view]');
+        self::assertSelectorTextContains('#privacy-banner', 'counts page views even if you decline');
+        $article = $client->request('GET', '/blog/story');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('script[data-view]');
+        self::assertSame($archive->filter('[data-privacy]')->attr('data-privacy'), $article->filter('[data-privacy]')->attr('data-privacy'));
     }
 
     public function testAdvertisingWorksWithoutAnalytics(): void

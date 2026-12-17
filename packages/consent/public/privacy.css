@@ -11,7 +11,7 @@ html:has(.cms-privacy[data-position='top']) {
 body:has(.cms-privacy[data-position='top']) {
     padding-block-start: var(--cms-privacy-height, 0px);
 }
-body:has(.cms-privacy[data-position='top'] dialog[open]) .skip-link:focus {
+body:has(.cms-privacy dialog[open]) .skip-link:focus {
     z-index: 1001;
 }
 .cms-privacy[data-palette='dark'] dialog {

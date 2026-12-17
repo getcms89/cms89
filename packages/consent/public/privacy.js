@@ -49,6 +49,8 @@
             }
             // Legacy, non-identifying grants had no expiry. Start their first renewal period on upgrade.
             if (matches && saved.allowed.length && !saved.expires) {
+                // While retrying a failed choice, only use the old grant for conflict detection.
+                if (pending !== null) return saved;
                 saved.issued = Date.now();
                 saved.expires = saved.issued + lifetime(saved.allowed);
                 if (localStorage.getItem(storageKey) !== raw) return null;
@@ -64,7 +66,8 @@
         return null;
     }
     function choice(next, previous) {
-        if (previous?.revision === revision && same(previous.allowed, next)) return previous;
+        if (previous?.revision === revision && (!next.length || previous.expires) && same(previous.allowed, next))
+            return previous;
         const saved = { revision, allowed: next };
         if (!next.length) return saved;
         // A retained identifier keeps its original age, even when other purposes change.
@@ -99,22 +102,26 @@
             same(a?.allowed ?? null, b?.allowed ?? null)
         );
     }
+    let pending = null;
     let stored = record();
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
-    let obsolete = false;
+    let reloading = false;
     let syncDialog;
-    function superseded(latest) {
-        if (obsolete) return true;
-        if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
-        obsolete = true;
+    function reloadOnce() {
+        if (reloading) return;
+        reloading = true;
         if (!withdrawn) {
             withdrawn = true;
             document.dispatchEvent(new Event('cms89:withdraw'));
         }
-        // A failed withdrawal may already have stopped listeners but deferred the reload.
         location.reload();
+    }
+    function superseded(latest) {
+        if (reloading) return true;
+        if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
+        reloadOnce();
         return true;
     }
     function apply(next, reload = true) {
@@ -124,7 +131,7 @@
             if (!next?.includes(category)) {
                 withdrawn = true;
                 document.dispatchEvent(new Event('cms89:withdraw'));
-                if (reload) location.reload();
+                if (reload) reloadOnce();
                 return;
             }
         }
@@ -136,17 +143,24 @@
         if (latest === unavailable) {
             // Keep the last snapshot for conflict detection only. An unreadable grant
             // cannot authorize a visitor ID or override a change from another tab.
-            if (remote || stored?.allowed?.length) apply(null);
+            if (remote || stored?.allowed?.length) apply(null, pending === null);
             return !withdrawn;
         }
         const previous = stored;
         stored = latest;
         const current = stored?.allowed ?? null;
-        // Multiple queued changes can end at the original saved refusal, while
-        // this page is still running tools under a temporary permission.
-        if (remote && same(previous?.allowed ?? null, current) && allowed?.some((key) => !current?.includes(key))) {
-            apply(allowed.filter((key) => current?.includes(key)));
-            if (!withdrawn) syncDialog?.();
+        if (pending !== null) {
+            // A recovered grant cannot undo an unsaved refusal. A remote refusal
+            // can still restrict page-only grants and finish a deferred withdrawal.
+            if (remote || !same(previous?.allowed ?? null, current)) {
+                apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
+                if (withdrawn && (stored || !automatic) && !current?.some((key) => !pending.includes(key)))
+                    reloadOnce();
+                else if (!withdrawn && same(current, pending)) {
+                    pending = null;
+                    syncDialog?.();
+                }
+            }
             return !withdrawn;
         }
         // A temporary read failure can suspend an unchanged grant before scripts load.
@@ -320,12 +334,13 @@
                     suppressDefaults = true;
                     // A missing choice is still the same snapshot after suppressing automatic defaults.
                     if (stored === automatic) stored = null;
+                    pending = next;
                     // A queued refusal may become readable between the failed save and this retry.
                     const recovered = record(unavailable);
                     if (superseded(recovered)) return;
                     if (recovered !== unavailable) {
                         if (!sameChoice(stored, recovered)) {
-                            next = next.filter((category) => recovered?.allowed?.includes(category));
+                            pending = next = next.filter((category) => recovered?.allowed?.includes(category));
                         }
                         stored = recovered;
                     }
@@ -341,13 +356,14 @@
                             // Never reload into automatic collection without a refusal or a fallback.
                             if (automatic && !stored) return;
                         }
-                        location.reload();
+                        reloadOnce();
                     }
                     return;
                 }
+                pending = null;
                 warning.hidden = true;
                 close();
-                if (withdrawn) location.reload();
+                if (withdrawn) reloadOnce();
                 else apply(next);
             }
 

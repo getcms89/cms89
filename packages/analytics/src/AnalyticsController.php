@@ -28,7 +28,7 @@ final class AnalyticsController extends AbstractController
     {
     }
 
-    #[Route('/_analytics/{kind}/{id}', name: 'analytics_view', requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
+    #[Route('/_analytics/{kind}/{id}', name: 'analytics_view', defaults: ['_cms89_checks_consent' => true], requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
     public function view(Request $request, string $kind, string $id, ViewCounts $counts, VisitRecorder $visits): Response
     {
         $response = new Response(null, 204, ['Cache-Control' => 'no-store']);

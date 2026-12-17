@@ -462,7 +462,10 @@ Revoking a permission reloads only pages that started scripts in that
 category. This does not erase provider data or previously set cookies.
 Purge any external HTML cache when changing scripts or permissions.
 
-API 4.4 separates the consent provider from script providers. A ConsentProvider
+API 4.4 separates the consent provider from script providers. Only one consent
+provider can be enabled at a time. If conflicting states are restored from a
+backup, optional tools stay blocked until an administrator disables the extra
+provider. A ConsentProvider
 supplies the allowed categories and its Twig fragments. PublicScript accepts an
 optional ScriptDisclosure for translated descriptions and a short summary. Use
 the existing `marketing` category for advertising scripts. A provider requesting a

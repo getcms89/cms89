@@ -24,8 +24,14 @@ final readonly class MigrateConsentCommand
 
     public function __invoke(SymfonyStyle $io): int
     {
-        if (0 !== $this->plugins->get('consent')->version) {
+        $consent = $this->plugins->get('consent');
+        if (0 !== $consent->version) {
             $io->note('Consent Manager was already configured. Leaving its settings and activation unchanged.');
+
+            return Command::SUCCESS;
+        }
+        if (!$consent->compatible) {
+            $io->note('Consent Manager remains off. '.$consent->reason);
 
             return Command::SUCCESS;
         }

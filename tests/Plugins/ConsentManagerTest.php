@@ -25,6 +25,9 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
 
 #[Group('database')]
 final class ConsentManagerTest extends WebTestCase
@@ -149,6 +152,36 @@ final class ConsentManagerTest extends WebTestCase
             self::assertResponseStatusCodeSame(422);
             self::assertSame(0, $this->plugins->get('consent')->version);
         }
+    }
+
+    public function testAnOlderAnalyticsEndpointCannotBypassTheCurrentPolicy(): void
+    {
+        $consent = $this->plugins->enable('consent', 0);
+        $analytics = $this->plugins->enable('analytics', 0);
+        $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => 'advanced']);
+        $endpoint = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
+        // Simulate the API 4.3 route and a controller that knows nothing about consent.
+        self::getContainer()->get('event_dispatcher')->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
+            $attributes = $event->getRequest()->attributes;
+            if ('analytics_view' === $attributes->get('_route')) {
+                $attributes->remove('_cms89_checks_consent');
+                $attributes->set('_controller', static fn () => new Response(null, 204, ['X-Legacy-Counted' => '1']));
+            }
+        }, 5);
+        $request = function (bool $expected) use ($endpoint): void {
+            $this->client->request('POST', $endpoint, ['_cms89_checks_consent' => true], server: ['HTTP_X_CMS89_VIEW' => '1']);
+            self::assertResponseStatusCodeSame(204);
+            self::assertSame($expected, $this->client->getResponse()->headers->has('X-Legacy-Counted'));
+        };
+        $request(true);
+        $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => false]);
+        $request(false);
+        $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => true]);
+        $request(true);
+        $this->plugins->disable('consent', $consent->version);
+        $request(false);
+        $this->plugins->configure('analytics', $analytics->version, ['mode' => 'basic']);
+        $request(true);
     }
 
     public function testPolicyChangesStopExistingTabsAndLiveReportsButKeepHistory(): void

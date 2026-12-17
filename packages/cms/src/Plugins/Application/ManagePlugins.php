@@ -82,6 +82,10 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         $manager = null;
         foreach ($this->providers as $id => $provider) {
             if ($provider instanceof ConsentProvider && $this->isEnabled($id)) {
+                // Conflicting persisted states must never let registration order decide permissions.
+                if (null !== $manager) {
+                    return null;
+                }
                 $manager = $provider;
             }
         }
@@ -209,6 +213,13 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         }
 
         $provider = $this->providers[$id];
+        if ($provider instanceof ConsentProvider) {
+            foreach ($this->providers as $otherId => $other) {
+                if ($otherId !== $id && $other instanceof ConsentProvider && $this->states->find($otherId)?->isEnabled()) {
+                    return 'Disable '.$this->definitions[$otherId]->name.' before enabling another consent provider.';
+                }
+            }
+        }
         if ($provider instanceof PluginActivationCheck) {
             return $provider->enableProblem($provider->normalizeSettings($this->states->find($id)?->getSettings() ?? []));
         }

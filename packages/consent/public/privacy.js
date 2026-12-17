@@ -32,7 +32,10 @@
             const identified = matches && purposes.some((key) => saved.allowed.includes(key));
             // Before the split, identifying grants always expired 90 days after issue.
             const issued = saved?.issued ?? (identified ? saved.expires - 90 * 86400000 : null);
-            if (matches && issued != null) saved.expires = Math.min(saved.expires, issued + lifetime(saved.allowed));
+            if (matches && issued != null) {
+                saved.issued = issued;
+                saved.expires = Math.min(saved.expires, issued + lifetime(saved.allowed));
+            }
             if ((saved?.visitor || identified || saved?.expires !== undefined) && !(saved.expires > Date.now())) {
                 if (localStorage.getItem(storageKey) !== raw) return null;
                 suppressDefaults = true;
@@ -64,11 +67,16 @@
         if (previous?.revision === revision && same(previous.allowed, next)) return previous;
         const saved = { revision, allowed: next };
         if (!next.length) return saved;
-        saved.issued = Date.now();
-        saved.expires = Math.min(previous?.expires ?? Infinity, saved.issued + lifetime(next));
+        // A retained identifier keeps its original age, even when other purposes change.
+        const now = Date.now();
+        const duration = lifetime(next);
+        const retaining =
+            previous?.issued + duration > now && purposes.some((key) => next.includes(key) && token(previous, key));
+        saved.issued = retaining ? previous.issued : now;
+        saved.expires = Math.min(previous?.expires ?? Infinity, saved.issued + duration);
         for (const key of purposes) {
             if (!next.includes(key)) continue;
-            let id = token(previous, key);
+            let id = retaining ? token(previous, key) : null;
             if (!id && window.crypto?.getRandomValues) {
                 const bytes = window.crypto.getRandomValues(new Uint8Array(16));
                 id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -286,7 +294,8 @@
                 try {
                     if (current === unavailable) throw new Error('Cannot verify the current choice');
                     const saved = choice(next, current);
-                    localStorage.setItem(storageKey, JSON.stringify(saved));
+                    // A concurrent renewal may already have saved the surviving choices.
+                    if (saved !== current) localStorage.setItem(storageKey, JSON.stringify(saved));
                     stored = saved;
                     suppressDefaults = false;
                 } catch {

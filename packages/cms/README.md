@@ -131,7 +131,10 @@ php bin/console doctrine:migrations:migrate --no-interaction
 
 ### Upgrading from the built-in privacy banner
 
-Plugin API 4.4 moves the privacy banner into `cms89/consent`. Install that package
+Plugin API 4.4 moves the privacy banner into `cms89/consent`. Upgrade Analytics
+in the same release when installed so reports reflect the current policy.
+The CMS also enforces the category setting on requests to the older Analytics
+endpoint during a rolling upgrade. Install the consent package
 alongside the CMS and run `php bin/console cms89:consent:migrate` before serving
 the new version. This enables opt-in for existing optional scripts and keeps
 unchanged browser choices. If Consent Manager is missing or disabled, the CMS

@@ -286,6 +286,59 @@ test('automatic tools do not restart on a forced reload when a refusal cannot be
     }
 });
 
+test('editing another category cannot reset the age of an existing visitor ID', () => {
+    const day = 86400000;
+    const start = Date.now();
+    for (const legacy of [false, true]) {
+        const original = {
+            revision: 'v1',
+            allowed: ['analytics'],
+            visitor: 'a'.repeat(32),
+            issued: legacy ? undefined : start,
+            expires: start + 90 * day,
+        };
+        const edit = page(original, { advanced: true, now: () => start + 40 * day });
+        edit.document.querySelector('[data-open]').click();
+        edit.document.querySelector('input[value=functional]').checked = true;
+        edit.document.querySelector('[data-save]').click();
+        const saved = JSON.parse(edit.localStorage.getItem(storageKey));
+        assert.equal(saved.issued, start);
+        assert.equal(saved.visitor, original.visitor);
+        edit.window.close();
+        for (const options of [{ days: 30, advanced: true }, { identifiers: { analytics: 30 } }]) {
+            const next = page(saved, { ...options, now: () => start + 50 * day });
+            assert.equal(next.window.cms89Privacy.visitor(), null);
+            assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+            next.window.close();
+        }
+    }
+});
+
+test('adding a purpose with a shorter lifetime rotates IDs already older than its limit', () => {
+    const day = 86400000;
+    const start = Date.now();
+    const original = {
+        revision: 'v1',
+        allowed: ['analytics'],
+        ids: { analytics: 'a'.repeat(32) },
+        issued: start,
+        expires: start + 90 * day,
+    };
+    const { document, localStorage, window } = page(original, {
+        identifiers: { analytics: 90, functional: 30 },
+        now: () => start + 40 * day,
+    });
+    document.querySelector('[data-open]').click();
+    document.querySelector('input[value=functional]').checked = true;
+    document.querySelector('[data-save]').click();
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    assert.notEqual(saved.ids.analytics, original.ids.analytics);
+    assert.equal(saved.expires, start + 70 * day);
+    assert.equal(window.cms89Privacy.visitor(), saved.ids.analytics);
+    assert.match(window.cms89Privacy.visitor('functional'), /^[a-f0-9]{32}$/);
+    window.close();
+});
+
 test('shortening the duration also caps existing 90-day Advanced IDs without extending them', () => {
     const saved = {
         revision: 'v1',

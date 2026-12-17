@@ -56,22 +56,26 @@
     function sameChoice(a, b) {
         return a?.visitor === b?.visitor && a?.expires === b?.expires && same(a?.allowed ?? null, b?.allowed ?? null);
     }
+    let pending = null;
     let stored = record();
     let allowed = stored?.allowed ?? null;
     const active = new Set();
     let withdrawn = false;
-    let obsolete = false;
+    let reloading = false;
     let syncDialog;
-    function superseded(latest) {
-        if (obsolete) return true;
-        if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
-        obsolete = true;
+    function reloadOnce() {
+        if (reloading) return;
+        reloading = true;
         if (!withdrawn) {
             withdrawn = true;
             document.dispatchEvent(new Event('cms89:withdraw'));
         }
-        // A failed withdrawal may already have stopped listeners but deferred the reload.
         location.reload();
+    }
+    function superseded(latest) {
+        if (reloading) return true;
+        if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
+        reloadOnce();
         return true;
     }
     function apply(next, reload = true) {
@@ -81,7 +85,7 @@
             if (!next?.includes(category)) {
                 withdrawn = true;
                 document.dispatchEvent(new Event('cms89:withdraw'));
-                if (reload) location.reload();
+                if (reload) reloadOnce();
                 return;
             }
         }
@@ -93,17 +97,23 @@
         if (latest === unavailable) {
             // Keep the last snapshot for conflict detection only. An unreadable grant
             // cannot authorize a visitor ID or override a change from another tab.
-            if (remote || stored?.allowed?.length) apply(null);
+            if (remote || stored?.allowed?.length) apply(null, pending === null);
             return !withdrawn;
         }
         const previous = stored?.allowed ?? null;
         stored = latest;
         const current = stored?.allowed ?? null;
-        // Multiple queued changes can end at the original saved refusal, while
-        // this page is still running tools under a temporary permission.
-        if (remote && same(previous, current) && allowed?.some((key) => !current?.includes(key))) {
-            apply(allowed.filter((key) => current?.includes(key)));
-            if (!withdrawn) syncDialog?.();
+        if (pending !== null) {
+            // A recovered grant cannot undo an unsaved refusal. A remote refusal
+            // can still restrict page-only grants and finish a deferred withdrawal.
+            if (remote || !same(previous, current)) {
+                apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
+                if (withdrawn && !current?.some((key) => !pending.includes(key))) reloadOnce();
+                else if (!withdrawn && same(current, pending)) {
+                    pending = null;
+                    syncDialog?.();
+                }
+            }
             return !withdrawn;
         }
         // A temporary read failure can suspend an unchanged grant before scripts load.
@@ -263,6 +273,7 @@
                         }
                         stored = recovered;
                     }
+                    pending = next;
                     openedWith = stored;
                     apply(next, false);
                     reflectSelection(next);
@@ -274,13 +285,14 @@
                         } catch {
                             // Reloading to stop third-party scripts takes priority.
                         }
-                        location.reload();
+                        reloadOnce();
                     }
                     return;
                 }
+                pending = null;
                 warning.hidden = true;
                 close();
-                if (withdrawn) location.reload();
+                if (withdrawn) reloadOnce();
                 else apply(next);
             }
 

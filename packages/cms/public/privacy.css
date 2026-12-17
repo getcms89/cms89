@@ -5,6 +5,9 @@ html {
 .cms-privacy {
     padding-bottom: var(--cms-privacy-height, 0px);
 }
+body:has(.cms-privacy dialog[open]) .skip-link:focus {
+    z-index: 1001;
+}
 button.cms-privacy-link {
     display: inline-flex;
     align-items: center;

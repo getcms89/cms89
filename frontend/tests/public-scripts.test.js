@@ -460,29 +460,59 @@ test('a temporary grant yields to a refusal from a newer script list even before
     }
 });
 
-test('a later refusal under a new script list completes a pending withdrawal exactly once', () => {
-    const { window, document, context, localStorage, reloads } = page(
-        { revision: 'v1', allowed: ['analytics'] },
-        { single: true },
-    );
-    let withdrawals = 0;
-    document.addEventListener('cms89:withdraw', () => withdrawals++);
-    document.querySelector('[data-open]').click();
-    context.localStorage = null;
-    document.querySelector('[data-reject]').click();
-    assert.equal(withdrawals, 1);
-    assert.equal(reloads(), 0);
-    context.localStorage = localStorage;
-    const refusal = JSON.stringify({ revision: 'v2', allowed: [] });
-    localStorage.setItem(storageKey, refusal);
-    window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
-    document.querySelector('[data-reject]').click();
-    assert.equal(window.cms89Privacy.allows('analytics'), false);
-    assert.equal(localStorage.getItem(storageKey), refusal);
-    assert.equal(withdrawals, 1);
-    assert.equal(reloads(), 1);
-    window.close();
+test('recovering storage cannot undo an unsaved refusal or partial choice', () => {
+    for (const single of [true, false]) {
+        const saved = { revision: 'v1', allowed: ['analytics', 'functional'] };
+        const { window, document, context, localStorage, reloads } = page(saved, { single, blocked: true });
+        if (single) document.querySelector('[data-reject]').click();
+        else {
+            document.querySelector('[data-customize]').click();
+            document.querySelector('input[value=functional]').checked = true;
+            document.querySelector('[data-save]').click();
+        }
+        context.localStorage = localStorage;
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }));
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(window.cms89Privacy.allows('functional'), !single);
+        assert.equal(document.querySelector('script[src]'), null);
+        assert.equal(document.querySelector('[role=alert]').hidden, false);
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)), saved);
+        document.querySelector(single ? '[data-reject]' : '[data-save]').click();
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, single ? [] : ['functional']);
+        assert.equal(document.querySelector('[role=alert]').hidden, true);
+        assert.equal(reloads(), 0);
+        window.close();
+    }
 });
+
+for (const revision of ['v1', 'v2']) {
+    test('a later refusal under ' + revision + ' completes a pending withdrawal exactly once', () => {
+        const { window, document, context, localStorage, reloads } = page(
+            { revision: 'v1', allowed: ['analytics'] },
+            { single: true },
+        );
+        let withdrawals = 0;
+        document.addEventListener('cms89:withdraw', () => withdrawals++);
+        document.querySelector('[data-open]').click();
+        context.localStorage = null;
+        document.querySelector('[data-reject]').click();
+        assert.equal(withdrawals, 1);
+        assert.equal(reloads(), 0);
+        context.localStorage = localStorage;
+        const refusal = JSON.stringify({ revision, allowed: [] });
+        localStorage.setItem(storageKey, refusal);
+        window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        assert.equal(reloads(), 1);
+        window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+        document.querySelector('[data-reject]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(localStorage.getItem(storageKey), refusal);
+        assert.equal(withdrawals, 1);
+        assert.equal(reloads(), 1);
+        window.close();
+    });
+}
 
 test('a fresh page can replace a choice for an old script list', () => {
     const { window, document, localStorage, reloads } = page(

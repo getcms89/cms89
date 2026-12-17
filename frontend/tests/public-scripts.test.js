@@ -7,6 +7,18 @@ import { Window } from 'happy-dom';
 const script = (path) => readFileSync(new URL('../../packages/' + path, import.meta.url), 'utf8');
 
 const storageKey = 'cms89.privacy:/';
+function blockSessionWrites(window) {
+    const storage = window.sessionStorage;
+    Object.defineProperty(window, 'sessionStorage', {
+        value: {
+            getItem: storage.getItem.bind(storage),
+            removeItem: storage.removeItem.bind(storage),
+            setItem() {
+                throw new Error('Session quota reached');
+            },
+        },
+    });
+}
 function page(
     saved = null,
     {
@@ -90,6 +102,108 @@ function page(
     if (!defer) ready();
     return { window, document, localStorage, context, ready, placement, reloads: () => reloads, timer: () => timer };
 }
+
+// The same assertions run across the storage and navigation boundaries where
+// an existing script (unlike a delayed loader) needs to be actively unloaded.
+for (const policy of ['optin']) {
+    for (const outage of ['reads', 'writes']) {
+        for (const partial of [false, true]) {
+            test(`${policy}: ${partial ? 'partial' : 'full'} withdrawal with blocked ${outage}`, () => {
+                const saved = {
+                    revision: 'v1',
+                    allowed: ['analytics', 'functional'],
+                    visitor: 'a'.repeat(32),
+                    expires: Date.now() + 60000,
+                };
+                const options = { policy, advanced: true };
+                const key = storageKey + ':unsaved';
+                for (const fallback of [true, false]) {
+                    const first = page(saved, options);
+                    const { window, document, localStorage, context } = first;
+                    assert.equal(document.querySelectorAll('script[src]').length, 1);
+                    if (!fallback) blockSessionWrites(window);
+                    let stops = 0;
+                    document.addEventListener('cms89:withdraw', () => stops++);
+                    document.querySelector('[data-open]').click();
+                    context.localStorage =
+                        outage === 'reads'
+                            ? null
+                            : {
+                                  getItem: localStorage.getItem.bind(localStorage),
+                                  setItem() {
+                                      throw new Error('Read only');
+                                  },
+                                  removeItem() {
+                                      throw new Error('Read only');
+                                  },
+                              };
+                    document.querySelector('input[value=analytics]').checked = false;
+                    document.querySelector('input[value=functional]').checked = partial;
+                    document.querySelector('[data-save]').click();
+                    assert.equal(window.cms89Privacy.visitor(), null);
+                    assert.equal(stops, 1);
+                    assert.equal(first.reloads(), fallback ? 1 : 0);
+                    const unsaved = window.sessionStorage.getItem(key);
+                    if (!fallback) {
+                        assert.equal(unsaved, null);
+                        context.localStorage = localStorage;
+                        document.querySelector('[data-save]').click();
+                        assert.equal(first.reloads(), 1);
+                        assert.deepEqual(
+                            JSON.parse(localStorage.getItem(storageKey)).allowed,
+                            partial ? ['functional'] : [],
+                        );
+                        window.close();
+                        continue;
+                    }
+                    assert.deepEqual(JSON.parse(unsaved), { revision: 'v1', allowed: partial ? ['functional'] : [] });
+                    window.close();
+
+                    const fresh = page(saved, { ...options, unsaved });
+                    assert.equal(fresh.document.querySelector('script[src]'), null);
+                    assert.equal(fresh.window.cms89Privacy.visitor(), null);
+                    assert.equal(fresh.window.cms89Privacy.allows('functional'), partial);
+                    assert.equal(fresh.document.querySelector('[role=alert]').hidden, false);
+                    fresh.window.close();
+
+                    for (const event of ['pageshow', 'visibilitychange', 'delayed loader']) {
+                        const cached = page(saved, options);
+                        cached.window.sessionStorage.setItem(key, unsaved);
+                        if (event === 'pageshow') {
+                            cached.window.dispatchEvent(
+                                Object.assign(new cached.window.Event(event), { persisted: true }),
+                            );
+                        } else if (event === 'visibilitychange') {
+                            Object.defineProperty(cached.document, 'visibilityState', { value: 'visible' });
+                            cached.document.dispatchEvent(new cached.window.Event(event));
+                        } else {
+                            cached.window.cms89Privacy.whenAllowed('analytics', () => assert.fail('Stale permission'));
+                        }
+                        assert.equal(cached.reloads(), 1, event);
+                        assert.equal(cached.window.cms89Privacy.visitor(), null);
+                        assert.equal(cached.reloads(), 1);
+                        cached.window.close();
+                    }
+                }
+            });
+        }
+    }
+}
+
+test('returning to an inactive document picks up the new restriction and permits a retry', () => {
+    const { window, document, localStorage, reloads } = page();
+    const key = storageKey + ':unsaved';
+    window.sessionStorage.setItem(key, JSON.stringify({ revision: 'v1', allowed: [] }));
+    localStorage.setItem(storageKey, JSON.stringify({ revision: 'v1', allowed: ['analytics'] }));
+    window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }));
+    assert.equal(document.querySelector('script[src]'), null);
+    assert.equal(document.querySelector('[role=alert]').hidden, false);
+    assert.equal(reloads(), 0);
+    document.querySelector('[data-reject]').click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+    assert.equal(window.sessionStorage.getItem(key), null);
+    window.close();
+});
 
 test('one optional category needs just one decision and can be reopened in the footer', () => {
     const { document, window, localStorage, reloads } = page(null, { single: true, advanced: true, defer: true });
@@ -559,6 +673,7 @@ for (const revision of ['v1', 'v2']) {
         );
         let withdrawals = 0;
         document.addEventListener('cms89:withdraw', () => withdrawals++);
+        blockSessionWrites(window);
         document.querySelector('[data-open]').click();
         context.localStorage = null;
         document.querySelector('[data-reject]').click();
@@ -696,6 +811,7 @@ test('a failed withdrawal with an undeletable grant can be retried before reload
         throw new Error('Storage unavailable');
     };
     context.localStorage = { getItem: localStorage.getItem.bind(localStorage), setItem: blocked, removeItem: blocked };
+    blockSessionWrites(window);
     document.querySelector('[data-open]').click();
     document.querySelector('[data-reject]').click();
     assert.equal(reloads(), 0);
@@ -716,6 +832,7 @@ test('a failed withdrawal with an undeletable grant can be retried before reload
 test('repeated storage failures cannot reload into an inaccessible saved grant', () => {
     const saved = { revision: 'v1', allowed: ['analytics'] };
     const { window, document, context, localStorage, reloads } = page(saved, { single: true });
+    blockSessionWrites(window);
     document.querySelector('[data-open]').click();
     context.localStorage = null;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -910,14 +1027,14 @@ test('advanced browser IDs require consent, survive reloads, and expire or disap
 
     const expired = page({ ...saved, expires: Date.now() - 1 }, { advanced: true });
     assert.equal(expired.window.cms89Privacy.visitor(), null);
-    assert.equal(expired.localStorage.getItem(storageKey), null);
+    assert.deepEqual(JSON.parse(expired.localStorage.getItem(storageKey)), { renew: true });
     assert.equal(expired.document.querySelector('dialog').open, true);
     expired.document.querySelector('[data-accept]').click();
     assert.notEqual(expired.window.cms89Privacy.visitor(), saved.visitor);
     expired.window.close();
 
     const changed = page({ ...saved, revision: 'previous', expires: Date.now() - 1 });
-    assert.equal(changed.localStorage.getItem(storageKey), null);
+    assert.deepEqual(JSON.parse(changed.localStorage.getItem(storageKey)), { renew: true });
     assert.equal(changed.window.cms89Privacy.visitor(), null);
     changed.window.close();
 });

@@ -217,6 +217,17 @@ final class PluginManagerTest extends KernelTestCase
         yield 'invalid value' => [[false]];
     }
 
+    public function testConsentSettingsRespectTheActiveProvider(): void
+    {
+        $manager = $this->manager($this->consentProvider('other', ['analytics']), $this->consentProvider('consent', []));
+        $manager->enable('other', 0);
+        self::assertTrue($manager->allows('analytics'));
+        $notice = self::getContainer()->get('twig')->render('@Cms89Consent/_status.html.twig', ['plugin' => $manager->get('consent')]);
+        self::assertStringContainsString('Disable other before enabling another consent provider.', $notice);
+        self::assertStringNotContainsString('Optional tools are blocked', $notice);
+        self::assertStringNotContainsString('Enable Consent Manager in Plugins', $notice);
+    }
+
     public function testOnlyOneConsentProviderCanBeActiveAndMigrationRespectsIt(): void
     {
         $other = $this->consentProvider('other', []);

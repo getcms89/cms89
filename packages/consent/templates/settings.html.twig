@@ -3,7 +3,7 @@
 {% block body %}
 <div class="plugin-workspace">
     <div class="page-heading"><h1>Consent Manager</h1></div>
-    {% if not plugin.enabled %}<p class="notice">Optional tools are blocked. <a href="{{ plugin_list_url(plugin.id) }}">Enable Consent Manager in Plugins</a> when ready.</p>{% endif %}
+    {% include '@Cms89Consent/_status.html.twig' with {plugin: plugin} only %}
     <p>Choose when optional tools can run. Visitors can change their choices from Privacy settings in the footer.</p>
     {{ form_start(form) }}
     {{ form_errors(form) }}

@@ -317,6 +317,37 @@ test('a session refusal blocks automatic defaults and saved permissions until a 
     }
 });
 
+test('expiry in another tab cannot restart declined tools after a policy upgrade', () => {
+    for (const policy of ['optout', 'silent']) {
+        for (const legacy of [true, false]) {
+            let time = Date.now();
+            const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+            const { window, document, localStorage, reloads } = page(saved, {
+                policy,
+                advanced: true,
+                now: () => time,
+            });
+            assert.equal(window.cms89Privacy.visitor(), saved.visitor);
+            assert.equal(window.cms89Privacy.allows('functional'), false);
+
+            time = saved.expires;
+            if (legacy) localStorage.removeItem(storageKey);
+            else localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
+            window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
+            assert.equal(reloads(), 1);
+            assert.equal(document.head.textContent.includes('window.optional'), false);
+            const marker = JSON.parse(localStorage.getItem(storageKey));
+            assert.deepEqual(marker, { renew: true });
+            window.close();
+
+            const next = page(marker, { policy, advanced: true });
+            assert.equal(next.document.querySelector('script[src]'), null);
+            assert.equal(next.document.head.textContent.includes('window.optional'), false);
+            next.window.close();
+        }
+    }
+});
+
 test('a loaded non-identifying integration stops at its deadline and a renewal moves the deadline', () => {
     let time = Date.now();
     const saved = { revision: 'v1', allowed: ['analytics'], issued: time, expires: time + 1000 };

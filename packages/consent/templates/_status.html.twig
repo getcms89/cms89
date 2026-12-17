@@ -1,0 +1,9 @@
+{% if not plugin.enabled %}
+    <p class="notice">
+        {% if plugin.reason %}
+            Consent Manager is disabled. {{ plugin.reason }}
+        {% else %}
+            Optional tools are blocked. <a href="{{ plugin_list_url(plugin.id) }}">Enable Consent Manager in Plugins</a> when ready.
+        {% endif %}
+    </p>
+{% endif %}

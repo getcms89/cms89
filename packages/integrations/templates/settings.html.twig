@@ -5,7 +5,9 @@
     <div class="page-heading"><h1>Integrations</h1></div>
     {% if not plugin.enabled %}<p class="notice">Scripts are off. <a href="{{ plugin_list_url(plugin.id) }}">Enable Integrations in Plugins</a> when ready.</p>{% endif %}
     <p>Send page views directly to the selected services. Each provider has its own dashboard. CMS89 Analytics works independently.</p>
-    <p class="microcopy">Only use trusted services. Unchecking consent loads that provider immediately on every public page and post, even when visitors reject optional scripts.</p>
+    <p class="microcopy">Optional providers follow the site’s Analytics consent policy. Unchecking “Follow site consent policy” loads that provider immediately, even when visitors decline.
+        {% include '@cms/admin/_consent_provider.html.twig' ignore missing %}
+    </p>
     {{ form_start(form) }}
     {{ form_errors(form) }}
     <div class="plugin-workspace-grid">

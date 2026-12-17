@@ -1,6 +1,6 @@
 # CMS89 Analytics
 
-Use CMS89 plugin API 4.3 or later in the 4.x series. Install the bundle with Flex,
+Use CMS89 plugin API 4.4 or later in the 4.x series. Install the bundle with Flex,
 run Doctrine migrations and install Symfony bundle assets. Enable Analytics in
 **Extensions → Plugins**. Purge any external HTML cache after configuration changes.
 
@@ -40,7 +40,10 @@ day of tracking. It cannot establish causation.
 
 - Basic mode counts one view when a document becomes visible. Reloads count again.
   This is the original default. Basic counting can also wait for analytics consent.
-- Audience and engagement requires analytics consent in the shared privacy banner.
+- All modes except independent Basic counting require `cms89/consent` enabled
+  with its Analytics category available. They follow the site's consent policy.
+  The default is opt-in. Automatic policies can count views without an ID.
+- Audience and engagement measures visits in aggregate.
   It adds daily counts by source category, explicitly allowed public utm_campaign
   names (case-insensitive), device, operating system, browser, preferred language, local hour and country
   when provided by the web server in GEOIP_COUNTRY_CODE. No IP lookup or external service is needed.
@@ -68,8 +71,8 @@ and external integrations operate independently.
 Advanced adds session and visitor reports to audience and engagement. Changing
 the mode changes the consent prompt. Only after granting analytics permission
 does a browser save a random first-party identifier in its local consent record.
-Withdrawal replaces the record without the ID. The grant expires after 90 days
-and CMS89 discards the expired record on its next access. Removing site data or
+Withdrawal replaces the record without the ID. The grant expires after at most
+90 days and CMS89 discards the expired ID on its next access. Removing site data or
 using a different browser creates a new visitor. Without persistent storage or
 secure randomness, only the consented aggregate metrics can be counted.
 

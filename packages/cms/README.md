@@ -119,6 +119,7 @@ php bin/console doctrine:migrations:migrate --no-interaction
 | --- | --- |
 | `cms89/ai-moderation` | Background AI comment moderation |
 | `cms89/analytics` | Private content reports, consent-based visitors and sessions, engagement and on-demand AI insights |
+| `cms89/consent` | Consent Manager for optional scripts, visitor preferences and regional policies |
 | `cms89/captcha` | Cloudflare Turnstile for public forms |
 | `cms89/classifieds` | A moderated, expiring community classifieds board |
 | `cms89/contact-form` | A contact form with a private administrator inbox |
@@ -127,6 +128,19 @@ php bin/console doctrine:migrations:migrate --no-interaction
 | `cms89/directory` | A searchable, mapped and owner-managed directory |
 | `cms89/editorial-review` | Editorial feedback on saved pages and posts |
 | `cms89/events` | An event calendar with moderated submissions |
+
+### Upgrading from the built-in privacy banner
+
+Plugin API 4.4 moves the privacy banner into `cms89/consent`. Upgrade Analytics
+in the same release when installed so reports reflect the current policy.
+The CMS also enforces the category setting on requests to the older Analytics
+endpoint during a rolling upgrade. Install the consent package
+alongside the CMS and run `php bin/console cms89:consent:migrate` before serving
+the new version. This enables opt-in for existing optional scripts and keeps
+unchanged browser choices. If Consent Manager is missing or disabled, the CMS
+omits optional scripts. Independent Basic page counts and essential scripts still run.
+Install bundle assets and purge cached public pages. See the
+[Consent Manager guide](https://github.com/getcms89/cms89/tree/main/packages/consent).
 
 To write your own, see the [plugin guide](src/Plugins/README.md).
 

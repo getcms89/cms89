@@ -21,6 +21,12 @@ retry or a confirmed refusal in another tab. The browser cannot reliably unload
 third-party listeners while keeping the same document. A tab restriction cannot
 update other tabs or survive closing the tab.
 
+Opt-out and no-banner policies can start optional tools when no record exists.
+If an older tab deletes a grant at expiry, an open Consent Manager tab that
+observed that grant restores the renewal marker. A fresh tab cannot recover a
+record that was already deleted before it loaded. The updated pre-plugin
+loader also writes the marker so it survives the upgrade.
+
 ## Repeatable checks
 
 After `npm ci`, run the fast matrix and the full browser checks.

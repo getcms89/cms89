@@ -139,7 +139,7 @@
             const campaign = new URLSearchParams(location.search).get('utm_campaign')?.toLowerCase();
             const headers = {};
             headers['X-CMS89-Source'] = source(headers);
-            const visitor = advanced && window.cms89Privacy.visitor?.();
+            const visitor = advanced && window.cms89Privacy.visitor?.('analytics');
             if (/^[a-f0-9]{32}$/.test(visitor)) headers['X-CMS89-Visitor'] = visitor;
             if (campaign && campaigns.split(/\s*,\s*/).includes(campaign)) headers['X-CMS89-Campaign'] = campaign;
             engagement(send(headers));

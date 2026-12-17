@@ -6,19 +6,26 @@ namespace App\Tests\Plugins\Application;
 
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Plugins\Application\ManagePlugins;
+use Cms89\Cms\Plugins\Contracts\ConsentProvider;
 use Cms89\Cms\Plugins\Contracts\PluginActivationCheck;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
+use Cms89\Cms\Plugins\Contracts\PublicScript;
+use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Cms89\Cms\Plugins\Domain\PluginState;
 use Cms89\Cms\Plugins\Infrastructure\Composer\ComposerInstalledPackages;
 use Cms89\Cms\Plugins\Infrastructure\Persistence\DoctrinePluginStateRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Consent\UI\MigrateConsentCommand;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Lock\LockFactory;
 
 final class PluginManagerTest extends KernelTestCase
@@ -208,6 +215,72 @@ final class PluginManagerTest extends KernelTestCase
         yield 'duplicate' => [['bundles/sample/style.css', 'bundles/sample/style.css']];
         yield 'associative map' => [['style' => 'bundles/sample/style.css']];
         yield 'invalid value' => [[false]];
+    }
+
+    public function testConsentSettingsRespectTheActiveProvider(): void
+    {
+        $manager = $this->manager($this->consentProvider('other', ['analytics']), $this->consentProvider('consent', []));
+        $manager->enable('other', 0);
+        self::assertTrue($manager->allows('analytics'));
+        $notice = self::getContainer()->get('twig')->render('@Cms89Consent/_status.html.twig', ['plugin' => $manager->get('consent')]);
+        self::assertStringContainsString('Disable other before enabling another consent provider.', $notice);
+        self::assertStringNotContainsString('Optional tools are blocked', $notice);
+        self::assertStringNotContainsString('Enable Consent Manager in Plugins', $notice);
+    }
+
+    public function testOnlyOneConsentProviderCanBeActiveAndMigrationRespectsIt(): void
+    {
+        $other = $this->consentProvider('other', []);
+        $bundled = $this->consentProvider('consent', ['analytics']);
+        $scripts = $this->createStub(PublicScriptProvider::class);
+        $scripts->method('definition')->willReturn($this->provider('scripts')->definition());
+        $scripts->method('scripts')->willReturn([new PublicScript('Example', 'analytics', javascript: 'example()')]);
+        $manager = $this->manager($other, $bundled, $scripts);
+        $manager->enable('scripts', 0);
+        $first = $manager->enable('other', 0);
+        self::assertFalse($manager->get('consent')->compatible);
+        $migrate = new MigrateConsentCommand($manager, [$scripts]);
+        self::assertSame(0, $migrate(new SymfonyStyle(new ArrayInput([]), new BufferedOutput())));
+        self::assertSame(0, $manager->get('consent')->version);
+        try {
+            $manager->enable('consent', 0);
+            self::fail('Enabling a second consent provider must be rejected.');
+        } catch (UserFacingError $error) {
+            self::assertStringContainsString('other', $error->getMessage());
+        }
+        self::assertSame($other, $manager->consentProvider());
+        self::assertFalse($manager->allows('analytics'));
+        $manager->disable('other', $first->version);
+        $manager->enable('consent', 0);
+        self::assertTrue($manager->allows('analytics'));
+    }
+
+    public function testConflictingRestoredProvidersBlockOptionalToolsRegardlessOfRegistrationOrder(): void
+    {
+        $first = $this->consentProvider('first', ['analytics']);
+        $second = $this->consentProvider('second', []);
+        foreach ([$first, $second] as $provider) {
+            $state = new PluginState($provider->definition()->id);
+            $state->setEnabled(true);
+            $this->em->persist($state);
+        }
+        $this->em->flush();
+        foreach ([[$first, $second], [$second, $first]] as $providers) {
+            $manager = $this->manager(...$providers);
+            self::assertNull($manager->consentProvider());
+            self::assertFalse($manager->allows('analytics'));
+            self::assertTrue($manager->allows('essential'));
+        }
+    }
+
+    /** @param list<string> $categories */
+    private function consentProvider(string $id, array $categories): ConsentProvider
+    {
+        $provider = $this->createStub(ConsentProvider::class);
+        $provider->method('definition')->willReturn($this->provider($id)->definition());
+        $provider->method('presentation')->willReturn(['categories' => $categories, 'head' => '', 'banner' => '', 'options' => []]);
+
+        return $provider;
     }
 
     public function testDuplicateInstalledPluginIdsAreRejected(): void

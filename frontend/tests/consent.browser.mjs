@@ -13,7 +13,7 @@ const scripts = [
     },
 ];
 const assets = {
-    '/privacy.js': 'cms/public/privacy.js',
+    '/privacy.js': 'consent/public/privacy.js',
     '/placement.js': 'cms/public/public-scripts.js',
     '/tracker.js': 'integrations/public/tracker.js',
 };
@@ -27,7 +27,7 @@ const tracker = `
         });
     }`;
 const html = `<!doctype html><html><head>
-    <script src="/privacy.js" data-revision="v1" data-visitors="true"></script></head>
+    <script src="/privacy.js" data-revision="v1" data-policy="optin" data-categories='["analytics"]' data-identifiers='{"analytics":90}'></script></head>
     <body><a href="#article">Read article</a><footer></footer>
     <div class="cms-privacy" data-privacy="v1">
         <button data-open hidden>Privacy settings</button>

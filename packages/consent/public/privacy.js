@@ -1,35 +1,65 @@
 {
-    const { revision, scope, visitors } = document.currentScript.dataset;
+    const { revision, scope, policy, days, identifiers, categories } = document.currentScript.dataset;
     const storageKey = 'cms89.privacy:' + (scope || '/');
     const unsavedKey = storageKey + ':unsaved';
-    const advanced = visitors === 'true';
+    const limits = JSON.parse(identifiers || '{}');
+    const purposes = Object.keys(limits);
+    const lifetime = (list) => Math.min(Number(days) || 90, ...list.map((key) => limits[key] ?? Infinity)) * 86400000;
+    const automatic = ['optout', 'silent'].includes(policy) ? { allowed: JSON.parse(categories || '[]') } : null;
     // Expiration can be renewed explicitly. A concurrent refusal must still win.
     const expired = { allowed: null };
     const declined = { allowed: [] };
     const unavailable = Symbol('storage unavailable');
-    function record(fallback = null) {
-        let raw;
+    function readStored() {
         try {
-            raw = localStorage.getItem(storageKey);
+            return localStorage.getItem(storageKey);
         } catch {
-            return fallback;
+            return unavailable;
         }
+    }
+    function renew(raw) {
+        // A changed or unreadable snapshot is not permission to renew from an old form.
+        if (readStored() !== raw) return unavailable;
         try {
+            localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
+        } catch {
+            // Keep the renewal requirement in memory if the store is read-only.
+        }
+        return expired;
+    }
+    function record() {
+        const raw = readStored();
+        if (raw === unavailable) return unavailable;
+        try {
+            if (raw === null) {
+                // Older loaders deleted expiring grants. Do not start automatic
+                // categories the visitor declined just because that tab expired first.
+                if (stored === expired || stored?.expires <= Date.now()) return renew(raw);
+                return pending === null ? automatic : null;
+            }
             const saved = JSON.parse(raw);
-            if (saved?.renew) return expired;
             if (saved?.declined) return declined;
-            // An expired ID can outlive the Advanced manifest that created it.
+            if (saved?.renew) return expired;
             const matches = saved?.revision === revision && Array.isArray(saved?.allowed);
-            const grant = matches && advanced && saved.allowed.includes('analytics');
-            if ((saved?.visitor || grant || saved?.expires !== undefined) && !(saved.expires > Date.now())) {
-                if (localStorage.getItem(storageKey) !== raw) return null;
-                try {
-                    // Never let an upgraded tab interpret expiry as a first visit.
-                    localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
-                } catch {
-                    // A read-only store still contains an expired grant. Never reuse its ID.
-                }
-                return grant ? expired : null;
+            const identified = matches && purposes.some((key) => saved.allowed.includes(key));
+            // Before the split, identifying grants always expired 90 days after issue.
+            const issued = saved?.issued ?? (identified ? saved.expires - 90 * 86400000 : null);
+            if (matches && issued != null) {
+                saved.issued = issued;
+                saved.expires = Math.min(saved.expires, issued + lifetime(saved.allowed));
+            }
+            if ((saved?.visitor || identified || saved?.expires !== undefined) && !(saved.expires > Date.now())) {
+                return renew(raw);
+            }
+            // Legacy, non-identifying grants had no expiry. Start their first renewal period on upgrade.
+            if (matches && saved.allowed.length && !saved.expires) {
+                // A conflicting legacy grant is useful for detecting concurrent changes,
+                // but renewing it would extend permissions the visitor just refused.
+                if (pending !== null && !same(saved.allowed, pending)) return saved;
+                saved.issued = Date.now();
+                saved.expires = saved.issued + lifetime(saved.allowed);
+                if (readStored() !== raw) return unavailable;
+                localStorage.setItem(storageKey, JSON.stringify(saved));
             }
             // A choice from another script list grants nothing here. Keep its identity
             // so an already open tab cannot overwrite a more recent decision.
@@ -42,14 +72,27 @@
         return null;
     }
     function choice(next, previous) {
+        if (previous?.revision === revision && (!next.length || previous.expires) && same(previous.allowed, next))
+            return previous;
         const saved = { revision, allowed: next };
-        if (advanced && next.includes('analytics')) {
-            saved.expires = previous?.expires ?? Date.now() + 90 * 86400000;
-            if (previous?.visitor) saved.visitor = previous.visitor;
-            else if (window.crypto?.getRandomValues) {
+        if (!next.length) return saved;
+        // A retained identifier keeps its original age, even when other purposes change.
+        const now = Date.now();
+        const duration = lifetime(next);
+        const retaining =
+            previous?.issued + duration > now && purposes.some((key) => next.includes(key) && token(previous, key));
+        saved.issued = retaining ? previous.issued : now;
+        saved.expires = Math.min(previous?.expires ?? Infinity, saved.issued + duration);
+        for (const key of purposes) {
+            if (!next.includes(key)) continue;
+            let id = retaining ? token(previous, key) : null;
+            if (!id && window.crypto?.getRandomValues) {
                 const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-                saved.visitor = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+                id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
             }
+            // Only Analytics has a legacy unscoped ID. Other purposes always keep their name.
+            if (purposes.length === 1 && key === 'analytics') saved.visitor = id;
+            else (saved.ids ??= {})[key] = id;
         }
         return saved;
     }
@@ -59,9 +102,13 @@
         );
     }
     function sameChoice(a, b) {
-        return a?.visitor === b?.visitor && a?.expires === b?.expires && same(a?.allowed ?? null, b?.allowed ?? null);
+        return (
+            purposes.every((key) => token(a, key) === token(b, key)) &&
+            a?.expires === b?.expires &&
+            same(a?.allowed ?? null, b?.allowed ?? null)
+        );
     }
-    // The persistent record is the only source of permission on a new document.
+    // A new document starts with the site's policy or a saved decision.
     // The tab record can only narrow it. Keep the last observed tab value separate
     // because a failed sessionStorage write must not erase the in-memory decision.
     function readTab(fallback) {
@@ -100,10 +147,12 @@
     }
     function initialPermissions() {
         const saved = stored?.allowed ?? null;
-        return pending === null ? saved : pending.filter((key) => saved?.includes(key));
+        if (pending === null) return saved;
+        // A conflicting legacy record has no verified lifetime.
+        return stored?.expires ? pending.filter((key) => saved.includes(key)) : [];
     }
     // Unknown storage can conceal an older grant. Only a verified absence is safe.
-    setStored(record(unavailable));
+    setStored(record());
     let allowed = initialPermissions();
     const active = new Set();
     let withdrawn = false;
@@ -117,7 +166,7 @@
         const permits = (key) => pending.includes(key);
         if (readTab(null)?.every(permits)) return true;
         if (stored === unavailable) return false;
-        return !stored || stored.allowed?.every(permits);
+        return stored ? stored.allowed?.every(permits) : !automatic;
     }
     function stop(force = false) {
         if (!withdrawn) {
@@ -153,7 +202,7 @@
         const session = readTab(tab);
         const tabChanged = !same(session, tab);
         if (tabChanged) pending = tab = session;
-        const latest = record(unavailable);
+        const latest = record();
         if (superseded(latest)) return false;
         if (latest === unavailable) {
             // Keep the last confirmed record for conflict detection and expiry only.
@@ -165,7 +214,8 @@
         const previous = stored;
         setStored(latest);
         const current = stored?.allowed ?? null;
-        const changed = !same(previous?.allowed ?? null, current);
+        const changed =
+            !same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic);
         if (pending === null || tabChanged) {
             if (tabChanged || changed || (allowed === null && current !== null)) {
                 apply(initialPermissions());
@@ -186,19 +236,19 @@
     }
 
     function decide(next, openedWith) {
-        const current = record(unavailable);
+        const current = record();
         if (superseded(current)) return;
         if (current !== expired && current !== unavailable) {
             if (!sameChoice(openedWith, current)) {
                 next = next.filter((category) => current?.allowed?.includes(category));
-            } else if (pending === null && same(allowed, next)) {
+            } else if (current !== automatic && pending === null && same(allowed, next)) {
                 return;
             }
         }
         try {
             if (current === unavailable) throw new Error('Cannot verify the current choice');
             const saved = choice(next, current);
-            localStorage.setItem(storageKey, JSON.stringify(saved));
+            if (saved !== current) localStorage.setItem(storageKey, JSON.stringify(saved));
             setStored(saved);
             rememberPending(null);
         } catch {
@@ -206,16 +256,18 @@
                 setStored(current);
                 if (current?.allowed?.some((key) => !next.includes(key))) {
                     try {
-                        localStorage.removeItem(storageKey);
-                        setStored(null);
+                        // Never turn a refusal into a first visit on automatic sites.
+                        localStorage.setItem(storageKey, JSON.stringify({ declined: true }));
+                        setStored(declined);
                     } catch {
                         // The previous grant may still be present.
                     }
                 }
             }
+            if (stored === automatic) setStored(null);
             pending = next;
             // Another tab's refusal may become readable again before this retry.
-            const recovered = record(unavailable);
+            const recovered = record();
             if (superseded(recovered)) return;
             if (recovered !== unavailable) {
                 if (!sameChoice(stored, recovered)) {
@@ -246,9 +298,14 @@
         }
         document.addEventListener('cms89:privacy', onGrant);
     }
-    function visitor() {
-        if (!advanced || !allows('analytics')) return null;
-        return stored?.allowed?.includes('analytics') ? stored.visitor : null;
+    function token(record, category) {
+        if (!record?.allowed?.includes(category)) return null;
+        return record.ids?.[category] ?? (category === 'analytics' ? record.visitor : null) ?? null;
+    }
+    // Older Analytics loaders call visitor() without a purpose.
+    function visitor(category = 'analytics') {
+        if (!purposes.includes(category) || !allows(category)) return null;
+        return token(stored, category);
     }
     window.cms89Privacy = { allows, whenAllowed, visitor };
     window.addEventListener('storage', (event) => {
@@ -318,7 +375,14 @@
             }
             function show(manual = false) {
                 openedWith = stored;
-                reflectSelection(openedWith?.expires <= Date.now() ? null : allowed);
+                // Automatic collection is not an explicit decision to store an identifier.
+                let selected = allowed;
+                if (automatic && openedWith === automatic) {
+                    selected = category ? null : allowed?.filter((key) => !purposes.includes(key));
+                } else if (openedWith?.expires <= Date.now()) {
+                    selected = null;
+                }
+                reflectSelection(selected);
                 fromFooter = manual;
                 // A non-modal banner must not take focus from the page on arrival.
                 dialog.open = true;
@@ -362,7 +426,7 @@
                     return;
                 }
                 warning.hidden = true;
-                if (allowed === null) show();
+                if (policy !== 'silent' && (allowed === null || stored === automatic)) show();
                 else close();
             };
             open.hidden = false;
@@ -394,7 +458,10 @@
             // Keep the last lines of the page and the footer reachable below the fixed banner.
             if (window.ResizeObserver) {
                 new window.ResizeObserver(() => {
-                    const height = dialog.open ? Math.ceil(window.innerHeight - dialog.getBoundingClientRect().top) : 0;
+                    const box = dialog.getBoundingClientRect();
+                    const height = dialog.open
+                        ? Math.ceil(root.dataset.position === 'top' ? box.bottom : window.innerHeight - box.top)
+                        : 0;
                     document.documentElement.style.setProperty('--cms-privacy-height', height + 'px');
                 }).observe(dialog);
             }

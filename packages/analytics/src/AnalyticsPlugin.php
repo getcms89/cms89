@@ -9,6 +9,7 @@ use Cms89\Cms\Ai\Contracts\AiUsageProvider;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
 use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
+use Cms89\Cms\Plugins\Contracts\ScriptDisclosure;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 
 #[AutoconfigureTag('cms89.plugin')]
@@ -55,7 +56,16 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
             if ('consent' !== $settings['mode'] && '' !== $settings['referrers']) {
                 $options['referrers'] = $settings['referrers'];
             }
-            yield new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: $options);
+            $description = match ($settings['mode']) {
+                'advanced' => 'CMS89 measures page views and reading activity. With your permission, a random browser ID links visits for up to 90 days.',
+                'enhanced' => 'CMS89 measures page views, traffic sources and reading activity.',
+                default => 'CMS89 counts page views to show which pages people visit.',
+            };
+            $advanced = 'advanced' === $settings['mode'];
+            yield new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: $options,
+                disclosure: new ScriptDisclosure($description, 'analytics_privacy',
+                    $advanced ? 'Analytics uses a random browser ID for up to 90 days with your permission.' : null,
+                    $advanced ? 90 : null));
         }
     }
 }

@@ -52,7 +52,9 @@
                         <small>Since {{ traffic.started }}</small>
                     {% endif %}
                 </div>
-                <div><dt>Identified in last 5 min</dt><dd>{{ traffic.recent|number_format }}</dd></div>
+                {% if traffic.recent is not null %}
+                    <div><dt>Identified in last 5 min</dt><dd>{{ traffic.recent|number_format }}</dd></div>
+                {% endif %}
             {% endif %}
         </dl>
         <a class="text-link" href="{{ path('admin_analytics', {days: 7}) }}">View report {{ ui.icon('arrow', 15) }}</a>

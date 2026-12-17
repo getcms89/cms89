@@ -38,6 +38,8 @@ test('each cached document counts once when visible and sends no referrer or req
 test('enhanced counts disclose only source labels and allowed campaigns, and stop on withdrawal', async () => {
     for (const withdrawal of ['before hide', 'while waiting', null]) {
         const calls = [];
+        const urls = [];
+        const endpoint = '/_analytics/post/' + 'a'.repeat(32) + '?automatic=1';
         const window = new EventTarget();
         window.cms89Privacy = { allows: (category) => category === 'analytics' };
         const document = Object.assign(new EventTarget(), {
@@ -46,7 +48,7 @@ test('enhanced counts disclose only source labels and allowed campaigns, and sto
             referrer: 'https://www.reddit.com/a-private-path?secret=hidden',
             querySelector: (selector) =>
                 selector.startsWith('meta')
-                    ? { content: '/_analytics/post/' + 'a'.repeat(32) }
+                    ? { content: endpoint }
                     : { getBoundingClientRect: () => ({ top: 0, height: 1000 }) },
         });
         let now = 0;
@@ -63,6 +65,7 @@ test('enhanced counts disclose only source labels and allowed campaigns, and sto
             performance: { now: () => now },
             innerHeight: 500,
             fetch: async (url, options) => {
+                urls.push(url);
                 calls.push(options.headers);
                 return { headers: new Headers({ 'X-CMS89-Day': '2026-12-15' }) };
             },
@@ -79,6 +82,7 @@ test('enhanced counts disclose only source labels and allowed campaigns, and sto
         if (withdrawal === 'while waiting') document.dispatchEvent(new Event('cms89:withdraw'));
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(calls.length, withdrawal ? 1 : 2);
+        assert.deepEqual(urls, withdrawal ? [endpoint] : [endpoint, endpoint]);
         if (!withdrawal) {
             assert.equal(calls[1]['X-CMS89-Day'], '2026-12-15');
             assert.equal(calls[1]['X-CMS89-Engagement'], '2,30,0,0');

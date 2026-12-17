@@ -19,15 +19,17 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     steps:
-      - name: Require analytics and integration publishing credentials for releases
+      - name: Require publishing credentials before splitting the CMS and optional tools
         env:
           HAS_KEYS: >-
-            ${{ secrets.SPLIT_KEY_ANALYTICS != '' &&
+            ${{ secrets.SPLIT_KEY_CMS != '' &&
+                secrets.SPLIT_KEY_ANALYTICS != '' &&
+                secrets.SPLIT_KEY_CONSENT != '' &&
                 secrets.SPLIT_KEY_INTEGRATIONS != '' &&
                 secrets.SPLIT_KEY_CUSTOM_SCRIPTS != '' }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$HAS_KEYS" != true ]; then
-            echo "::error::Tagged releases require SPLIT_KEY_ANALYTICS, SPLIT_KEY_INTEGRATIONS and SPLIT_KEY_CUSTOM_SCRIPTS"
+          if [ "$HAS_KEYS" != true ]; then
+            echo "::error::Publishing requires SPLIT_KEY_CMS, SPLIT_KEY_ANALYTICS, SPLIT_KEY_CONSENT, SPLIT_KEY_INTEGRATIONS and SPLIT_KEY_CUSTOM_SCRIPTS"
             exit 1
           fi
 
@@ -43,6 +45,7 @@ jobs:
           - { package: analytics, secret: SPLIT_KEY_ANALYTICS }
           - { package: captcha, secret: SPLIT_KEY_CAPTCHA }
           - { package: classifieds, secret: SPLIT_KEY_CLASSIFIEDS }
+          - { package: consent, secret: SPLIT_KEY_CONSENT }
           - { package: contact-form, secret: SPLIT_KEY_CONTACT_FORM }
           - { package: custom-scripts, secret: SPLIT_KEY_CUSTOM_SCRIPTS }
           - { package: integrations, secret: SPLIT_KEY_INTEGRATIONS }
@@ -59,9 +62,9 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           TARGET: git@github.com:${{ github.repository_owner }}/${{ matrix.package }}.git
         run: |
-          if [ "$GITHUB_REF_TYPE" != tag ] && [[ "$PACKAGE" =~ ^(analytics|custom-scripts|integrations)$ ]] && [ -z "$DEPLOY_KEY" ]; then
-            echo "::warning::Publishing $PACKAGE needs its deploy key"
-            exit 0
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::Publishing $PACKAGE needs its deploy key"
+            exit 1
           fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/split_key

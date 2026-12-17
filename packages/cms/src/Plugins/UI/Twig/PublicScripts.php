@@ -7,6 +7,7 @@ namespace Cms89\Cms\Plugins\UI\Twig;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
+use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Twig\Attribute\AsTwigFunction;
@@ -18,6 +19,7 @@ final readonly class PublicScripts
         private PluginManager $plugins,
         #[AutowireIterator('cms89.plugin')] private iterable $providers,
         private Packages $assets,
+        private ScriptPermissions $permissions,
     ) {
     }
 
@@ -25,7 +27,10 @@ final readonly class PublicScripts
     #[AsTwigFunction('public_scripts')]
     public function scripts(string $path): array
     {
-        $groups = $choices = $manifest = [];
+        $groups = $choices = $manifest = $disclosures = $identifiers = [];
+        $manager = $this->permissions->consentProvider();
+        $consent = $manager?->presentation($this->plugins->settings($manager->definition()->id));
+        $scripts = [];
         foreach ($this->providers as $provider) {
             if (!$provider instanceof PublicScriptProvider) {
                 continue;
@@ -35,21 +40,42 @@ final readonly class PublicScripts
                 continue;
             }
             foreach ($provider->scripts($this->plugins->settings($id)) as $script) {
-                if ('essential' !== $script->category) {
-                    $choices[$script->category][] = $script->name;
-                    $manifest[] = $script;
-                }
-                if (null === $script->path || $script->path === $path) {
-                    $groups[$script->position][] = [
-                        'category' => $script->category,
-                        'src' => null === $script->asset ? null : $this->assets->getUrl($script->asset),
-                        'options' => $script->options,
-                        'javascript' => $script->javascript,
-                    ];
-                }
+                $scripts[] = $script;
             }
         }
 
-        return ['groups' => $groups, 'choices' => $choices, 'revision' => hash('sha256', json_encode($manifest, JSON_THROW_ON_ERROR))];
+        foreach ($scripts as $script) {
+            if ('essential' !== $script->category) {
+                // Fail closed on the server too. Do not send blocked code to the browser.
+                if (!in_array($script->category, $consent['categories'] ?? [], true)) {
+                    continue;
+                }
+                $choices[$script->category] ??= [];
+                $info = $script->disclosure() ?? $manager?->legacyDisclosure($script);
+                if (null === $info) {
+                    $choices[$script->category][] = $script->name;
+                } else {
+                    $disclosures[$script->category][] = $info;
+                    if (null !== $info->identifierDays) {
+                        $identifiers[$script->category] = min($identifiers[$script->category] ?? PHP_INT_MAX, $info->identifierDays);
+                    }
+                }
+                $manifest[] = $script;
+            }
+            if (null === $script->path || $script->path === $path) {
+                $groups[$script->position][] = [
+                    'category' => $script->category,
+                    'src' => null === $script->asset ? null : $this->assets->getUrl($script->asset),
+                    'options' => $script->options,
+                    'javascript' => $script->javascript,
+                ];
+            }
+        }
+
+        return [
+            'groups' => $groups, 'choices' => $choices, 'consent' => $consent,
+            'disclosures' => $disclosures, 'identifiers' => $identifiers,
+            'revision' => hash('sha256', json_encode($manifest, JSON_THROW_ON_ERROR)),
+        ];
     }
 }

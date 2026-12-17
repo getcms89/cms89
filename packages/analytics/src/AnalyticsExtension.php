@@ -20,7 +20,7 @@ final class AnalyticsExtension extends AbstractExtension implements GlobalsInter
         return ['cms89_analytics' => $this];
     }
 
-    /** @return array{views:int,visitors?:?int,identified?:int,recent?:int,started?:?string} */
+    /** @return array{views:int,visitors?:?int,identified?:int,recent?:?int,started?:?string} */
     public function overview(): array
     {
         $today = $this->counts->today();

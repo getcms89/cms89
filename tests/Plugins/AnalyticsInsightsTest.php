@@ -7,6 +7,7 @@ namespace App\Tests\Plugins;
 use App\Tests\Support\ConfiguresAi;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
+use Cms89\Analytics\AnalyticsCollection;
 use Cms89\Analytics\Domain\Insight;
 use Cms89\Analytics\Domain\InsightResult;
 use Cms89\Analytics\InsightProvider;
@@ -58,6 +59,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->page->publish();
         $container->get(PageRepository::class)->save($this->page);
         $container->get(PluginManager::class)->enable('analytics', 0);
+        $container->get(PluginManager::class)->enable('consent', 0);
     }
 
     private function login(): void
@@ -156,6 +158,7 @@ final class AnalyticsInsightsTest extends WebTestCase
     {
         $this->login();
         $this->client->request('GET', '/admin/plugins/analytics/settings');
+        self::assertSelectorTextContains('.plugin-workspace', 'including “Basic · follow Consent Manager”, require a consent provider');
         self::assertResponseIsSuccessful();
         $this->client->submitForm('Save analytics settings', ['form[mode]' => 'enhanced', 'form[campaigns]' => 'Newsletter, NEWSLETTER', 'form[retention]' => '90']);
         self::assertResponseRedirects();
@@ -232,7 +235,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $this->client->request('GET', '/admin/plugins/analytics/recent');
         self::assertResponseRedirects();
         $this->client->request('GET', '/about');
-        self::assertSelectorExists('script[data-visitors="true"]');
+        self::assertSelectorExists('script[data-identifiers*="analytics"]');
         self::assertSelectorTextContains('[data-privacy]', 'random browser ID');
         self::assertSelectorTextContains('#privacy-banner', 'up to 90 days');
         self::assertSelectorExists('#privacy-banner[data-category="analytics"]:not([open])');
@@ -311,7 +314,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $db = $container->get(EntityManagerInterface::class)->getConnection();
         $pages = $container->get(PublishedPageTitles::class);
         $posts = $container->get(PostReferences::class);
-        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(AnalyticsCollection::class));
         $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
         $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
         $other = new Page('Next story', 'next', 'Text.');
@@ -399,7 +402,7 @@ final class AnalyticsInsightsTest extends WebTestCase
             for ($i = 0; $i < 5; ++$i) {
                 $recorder->record('page', $id, [], bin2hex(random_bytes(16)));
             }
-            $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+            $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(AnalyticsCollection::class));
             $counts = new ViewCounts($db, $site, $posts, $pages, $clock, visits: $reports);
             $report = $counts->report(7);
             self::assertSame(10, $report['current']['all']);
@@ -456,7 +459,7 @@ final class AnalyticsInsightsTest extends WebTestCase
         $db = $container->get(EntityManagerInterface::class)->getConnection();
         $pages = $container->get(PublishedPageTitles::class);
         $posts = $container->get(PostReferences::class);
-        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(PluginManager::class));
+        $reports = new VisitReports($db, $clock, $pages, $posts, $container->get(AnalyticsCollection::class));
         $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $posts, $pages, $clock, visits: $reports);
         $recorder = new VisitRecorder($counts, $db, $container->get(LockFactory::class), 'test');
         $other = new Page('Next story', 'next', 'Text.');

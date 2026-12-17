@@ -1,0 +1,27 @@
+{
+    "name": "cms89/consent",
+    "description": "Manage visitor consent, regional policies and optional tools for CMS89.",
+    "type": "symfony-bundle",
+    "license": "GPL-3.0-or-later",
+    "homepage": "https://github.com/getcms89/cms89",
+    "support": {
+        "issues": "https://github.com/getcms89/cms89/issues",
+        "source": "https://github.com/getcms89/cms89/tree/main/packages/consent"
+    },
+    "require": {
+        "cms89/plugin-api": "^4.4",
+        "php": ">=8.4",
+        "symfony/asset": "^8.1",
+        "symfony/form": "^8.2",
+        "symfony/framework-bundle": "^8.2",
+        "symfony/intl": "^8.2",
+        "symfony/security-csrf": "^8.2",
+        "symfony/twig-bundle": "^8.2",
+        "symfony/validator": "^8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Cms89\\Consent\\": "src/"
+        }
+    }
+}

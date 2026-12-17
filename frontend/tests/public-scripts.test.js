@@ -44,7 +44,7 @@ function page(
             <button data-open hidden></button>
             <dialog ${single ? 'data-category="analytics"' : ''}>
                 <h2 tabindex="-1">Your privacy</h2>
-                <p role="alert" tabindex="-1" hidden></p>
+                <p role="alert" tabindex="-1" hidden><span data-running hidden></span></p>
                 <button data-close></button>
                 <button data-reject></button><button data-accept></button>
                 ${
@@ -467,20 +467,33 @@ test('choices still apply to this document when the browser blocks storage', () 
     window.close();
 });
 
-test('withdrawing a page-only grant unloads active scripts even with storage fully blocked', () => {
-    const { window, document, reloads } = page(null, { single: true, blocked: true });
-    Object.defineProperty(window, 'sessionStorage', {
-        get() {
-            throw new Error('Storage unavailable');
-        },
-    });
-    document.querySelector('[data-accept]').click();
-    assert.equal(document.querySelectorAll('script[src]').length, 1);
-    assert.equal(reloads(), 0);
-    document.querySelector('[data-reject]').click();
-    assert.equal(window.cms89Privacy.allows('analytics'), false);
-    assert.equal(reloads(), 1);
-    window.close();
+test('with neither store accessible, a hidden previous grant cannot restart on forced reload', () => {
+    const grant = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 };
+    for (const saved of [null, grant]) {
+        const { window, document, context, localStorage, reloads } = page(saved, {
+            single: true,
+            advanced: true,
+            blocked: true,
+        });
+        Object.defineProperty(window, 'sessionStorage', {
+            get() {
+                throw new Error('Storage unavailable');
+            },
+        });
+        document.querySelector('[data-accept]').click();
+        assert.equal(document.querySelectorAll('script[src]').length, 1);
+        assert.equal(document.querySelector('[data-running]').hidden, true);
+        document.querySelector('[data-reject]').click();
+        assert.equal(window.cms89Privacy.allows('analytics'), false);
+        assert.equal(window.cms89Privacy.visitor(), null);
+        assert.equal(document.querySelector('[data-running]').hidden, false);
+        assert.equal(reloads(), 0);
+        context.localStorage = localStorage;
+        document.querySelector('[data-reject]').click();
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
+        assert.equal(reloads(), 1);
+        window.close();
+    }
 });
 
 test('a failed withdrawal survives the forced reload before any saved visitor ID can be reused', () => {

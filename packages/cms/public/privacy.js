@@ -102,7 +102,8 @@
         const saved = stored?.allowed ?? null;
         return pending === null ? saved : pending.filter((key) => saved?.includes(key));
     }
-    setStored(record());
+    // Unknown storage can conceal an older grant. Only a verified absence is safe.
+    setStored(record(unavailable));
     let allowed = initialPermissions();
     const active = new Set();
     let withdrawn = false;
@@ -115,6 +116,7 @@
         if (pending === null || stored === expired || stored?.expires <= Date.now()) return true;
         const permits = (key) => pending.includes(key);
         if (readTab(null)?.every(permits)) return true;
+        if (stored === unavailable) return false;
         return !stored || stored.allowed?.every(permits);
     }
     function stop(force = false) {
@@ -334,6 +336,8 @@
                 fromFooter = false;
             }
             function showWarning() {
+                const running = warning.querySelector('[data-running]');
+                if (running) running.hidden = !withdrawn || reloading;
                 warning.hidden = false;
                 dialog.scrollTop = 0;
                 warning.focus({ preventScroll: true });

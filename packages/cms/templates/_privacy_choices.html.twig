@@ -18,7 +18,10 @@
                 {{ icons.icon('shield', 21) }}
                 <h2 id="privacy-title" tabindex="-1">{{ (single ? labels[single] : 'Optional tools')|trans({}, 'site_privacy', public_locale) }}</h2>
             </div>
-            <p role="alert" tabindex="-1" hidden>{{ 'Your browser could not save this choice. Try again or clear site data to remove previous permissions.'|trans({}, 'site_privacy', public_locale) }}</p>
+            <p role="alert" tabindex="-1" hidden>
+                {{ 'Your browser could not save this choice. Try again or clear site data to remove previous permissions.'|trans({}, 'site_privacy', public_locale) }}
+                <span data-running hidden>{{ 'Some tools may still be running. Close this tab to stop them.'|trans({}, 'site_privacy', public_locale) }}</span>
+            </p>
             {% if single %}
                 {{ _self.description(scripts.choices[single], descriptions, public_locale) }}
             {% else %}

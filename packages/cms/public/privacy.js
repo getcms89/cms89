@@ -97,7 +97,7 @@
         if (latest === unavailable) {
             // Keep the last snapshot for conflict detection only. An unreadable grant
             // cannot authorize a visitor ID or override a change from another tab.
-            if (remote || stored?.allowed?.length) apply(null, pending === null);
+            if (remote || stored?.allowed?.length) apply(null, pending === null || stored?.allowed?.length === 0);
             return !withdrawn;
         }
         const previous = stored?.allowed ?? null;
@@ -108,12 +108,13 @@
             // can still restrict page-only grants and finish a deferred withdrawal.
             if (remote || !same(previous, current)) {
                 apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
-                if (withdrawn && !current?.some((key) => !pending.includes(key))) reloadOnce();
-                else if (!withdrawn && same(current, pending)) {
+                if (!withdrawn && same(current, pending)) {
                     pending = null;
                     syncDialog?.();
                 }
             }
+            // The storage event itself may have arrived while reads were blocked.
+            if (withdrawn && !current?.some((key) => !pending.includes(key))) reloadOnce();
             return !withdrawn;
         }
         // A temporary read failure can suspend an unchanged grant before scripts load.

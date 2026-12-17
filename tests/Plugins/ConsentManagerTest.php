@@ -334,6 +334,153 @@ final class ConsentManagerTest extends WebTestCase
         self::assertSelectorTextNotContains('.desk-analytics', 'Identified in last 5 min');
     }
 
+    public function testHybridTotalsAndOptionalDetailsAreSeparateRequests(): void
+    {
+        $plugin = $this->plugins->enable('analytics', 0);
+        self::assertSame('hybrid', $plugin->settings['mode']);
+        self::assertSame(365, $plugin->settings['retention']);
+        $counts = self::getContainer()->get(ViewCounts::class);
+        $page = $this->client->request('GET', '/about');
+        self::assertSelectorExists('#cms89-page-counts [data-count-toggle]');
+        self::assertSelectorNotExists('[data-privacy], [data-scripts]');
+        $view = $page->filter('script[data-count-scope]')->attr('data-view');
+        $details = $page->filter('meta[name=cms89-view]')->attr('content');
+        self::assertSame($view.'/details', $details);
+        $base = ['HTTP_X_CMS89_VIEW' => '1', 'HTTP_USER_AGENT' => 'Mozilla/5.0'];
+        $post = function (string $url, array $headers = []) use ($base): ?string {
+            $this->client->request('POST', $url, server: $headers + $base);
+            self::assertResponseStatusCodeSame(204);
+
+            return $this->client->getResponse()->headers->get('X-CMS89-Day');
+        };
+        $day = $counts->today()->format('Y-m-d');
+        $grant = [
+            'HTTP_X_CMS89_ADVANCED' => '1', 'HTTP_X_CMS89_SOURCE' => 'Direct or unknown',
+            'HTTP_X_CMS89_VISITOR' => str_repeat('a', 32), 'HTTP_X_CMS89_DAY' => $day,
+            'HTTP_X_CMS89_EVENT' => str_repeat('b', 32),
+        ];
+        self::assertNull($post($view, ['HTTP_SEC_FETCH_SITE' => 'cross-site']));
+        self::assertSame($day, $post($view));
+        self::assertNull($post($details, $grant));
+        self::assertSame(1, $counts->report(7)['current']['all']);
+        self::assertEmpty($counts->report(7)['metrics']);
+        self::assertEmpty($counts->report(7)['visits']);
+
+        $manager = $this->plugins->enable('consent', 0);
+        $page = $this->client->request('GET', '/about');
+        self::assertSelectorExists('script[data-policy="optin"]');
+        self::assertSelectorTextContains('[data-privacy]', 'counts page views even if you decline');
+        self::assertSelectorTextContains('[data-privacy]', 'random browser ID');
+        self::assertSame($view, $page->filter('script[data-view]')->attr('data-view'));
+        self::assertNull($post($view, $grant));
+        self::assertNull($post($details, ['HTTP_X_CMS89_DAY' => ''] + $grant));
+        self::assertNull($post($details, ['HTTP_X_CMS89_DAY' => '2000-01-01'] + $grant));
+        self::assertNull($post($details, ['HTTP_X_CMS89_VISITOR' => ''] + $grant));
+        self::assertNull($post($details, ['HTTP_X_CMS89_EVENT' => ''] + $grant));
+        self::assertNull($post($details, ['HTTP_X_CMS89_EVENT' => 'bogus'] + $grant));
+        $engagement = ['HTTP_X_CMS89_ENGAGEMENT' => '4,64,1,1', 'HTTP_X_CMS89_DAY' => $day, 'HTTP_X_CMS89_EVENT' => $grant['HTTP_X_CMS89_EVENT']];
+        $post($details, $engagement);
+        self::assertEmpty($counts->report(7)['metrics']);
+        self::assertSame($day, $post($details, $grant));
+        self::assertNull($post($details, $grant));
+        // A newly generated key must not turn a single page view into two visits either.
+        self::assertNull($post($details, ['HTTP_X_CMS89_EVENT' => str_repeat('c', 32)] + $grant));
+        $post($details, $engagement);
+        $post($details, $engagement);
+        $report = $counts->report(7);
+        self::assertSame(1, $report['current']['all']);
+        self::assertSame(1, $report['visits']['current']['visitors']);
+        self::assertSame(1, $report['visits']['current']['sessions']);
+        self::assertSame(1, $report['visits']['current']['views']);
+        self::assertSame(1, array_sum($report['metrics']['source']));
+        self::assertSame(1, array_sum($report['metrics']['depth']));
+
+        $this->plugins->configure('consent', $manager->version, ['analytics' => false]);
+        self::assertSame($day, $post($view));
+        self::assertNull($post($details, $grant));
+        $post($details, $engagement);
+        $paused = $counts->report(7);
+        self::assertSame(2, $paused['current']['all']);
+        self::assertSame($report['metrics'], $paused['metrics']);
+        $this->plugins->configure('analytics', $plugin->version, ['mode' => 'consent']);
+        self::assertNull($post($view));
+        self::assertNull($post($details, $grant));
+        self::assertSame(2, $counts->report(7)['current']['all']);
+    }
+
+    public function testHybridDistinguishesReloadsFromRepeatedDeliveryWithSeveralViewsAvailable(): void
+    {
+        $this->plugins->enable('analytics', 0);
+        $this->plugins->enable('consent', 0);
+        $page = $this->client->request('GET', '/about');
+        $view = $page->filter('script[data-count-scope]')->attr('data-view');
+        $headers = ['HTTP_X_CMS89_VIEW' => '1', 'HTTP_USER_AGENT' => 'Mozilla/5.0'];
+        $this->client->request('POST', $view, server: $headers);
+        $this->client->request('POST', $view, server: $headers);
+        $day = $this->client->getResponse()->headers->get('X-CMS89-Day');
+        self::assertNotNull($day);
+        $headers += [
+            'HTTP_X_CMS89_SOURCE' => 'Reddit', 'HTTP_X_CMS89_DAY' => $day,
+            'HTTP_X_CMS89_VISITOR' => str_repeat('a', 32),
+        ];
+        foreach (['b', 'c'] as $key) {
+            $detail = $headers + ['HTTP_X_CMS89_EVENT' => str_repeat($key, 32)];
+            $this->client->request('POST', $view.'/details', server: $detail);
+            self::assertResponseHeaderSame('X-CMS89-Day', $day);
+            $this->client->request('POST', $view.'/details', server: $detail);
+            self::assertFalse($this->client->getResponse()->headers->has('X-CMS89-Day'));
+        }
+        $report = self::getContainer()->get(ViewCounts::class)->report(7);
+        self::assertSame(2, $report['current']['all']);
+        self::assertSame(2, $report['visits']['current']['views']);
+        self::assertSame(1, $report['visits']['current']['visitors']);
+        self::assertSame(1, $report['visits']['current']['sessions']);
+        self::assertSame(2, $report['metrics']['source']['Reddit']);
+    }
+
+    public function testHybridDescribesCurrentSettingsSeparatelyFromOlderAnalytics(): void
+    {
+        $this->plugins->enable('consent', 0);
+        $plugin = $this->plugins->enable('analytics', 0);
+        $previous = $this->plugins->configure('analytics', $plugin->version, ['mode' => 'enhanced']);
+        $this->plugins->configure('analytics', $previous->version, ['mode' => 'hybrid']);
+        $this->login();
+        $this->client->request('GET', '/admin/plugins/analytics');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.analytics', 'Hybrid currently counts views');
+        self::assertSelectorTextContains('.analytics', 'Earlier data may reflect different settings.');
+        $this->client->request('GET', '/admin/plugins/analytics/settings');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.plugin-workspace', 'If browser storage is unreadable, CMS89 Analytics pauses in every mode');
+        self::assertSelectorTextNotContains('.plugin-workspace', 'Without browser storage only audience');
+    }
+
+    public function testLegacyBasicAndSavedAdvancedSettingsSurviveUpgrades(): void
+    {
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $state = new \Cms89\Cms\Plugins\Domain\PluginState('analytics');
+        $state->setEnabled(true);
+        $em->persist($state);
+        $em->flush();
+        $this->plugins->enable('consent', 0);
+        $plugin = $this->plugins->get('analytics');
+        self::assertSame('basic', $plugin->settings['mode']);
+        self::assertSame(0, $plugin->settings['retention']);
+        $this->client->request('GET', '/about');
+        self::assertSelectorExists('script[data-count-scope][data-view]');
+        self::assertSelectorNotExists('meta[name=cms89-view], [data-privacy]');
+        $plugin = $this->plugins->configure('analytics', $plugin->version, ['mode' => 'advanced']);
+        $disabled = $this->plugins->disable('analytics', $plugin->version);
+        $this->plugins->enable('analytics', $disabled->version);
+        self::assertSame('advanced', $this->plugins->settings('analytics')['mode']);
+        $this->client->request('GET', '/about');
+        self::assertSelectorNotExists('script[data-count-scope][data-view]');
+        self::assertSelectorExists('#cms89-page-counts[data-optional-only]');
+        self::assertSelectorTextContains('#cms89-page-counts', 'CMS89 Analytics preferences');
+        self::assertSelectorTextNotContains('#cms89-page-counts', 'You stopped');
+        self::assertSelectorExists('[data-privacy]');
+    }
+
     public function testBlockingCategoriesLeavesEssentialAndBasicScriptsAlone(): void
     {
         $this->plugins->enable('analytics', 0);

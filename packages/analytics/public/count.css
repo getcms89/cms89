@@ -1,0 +1,31 @@
+#cms89-page-counts {
+    max-width: 36rem;
+    font: inherit;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: inherit;
+}
+#cms89-page-counts[open] {
+    padding-block: 0.5rem;
+}
+#cms89-page-counts summary {
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+#cms89-page-counts p {
+    margin: 0.5rem 0;
+}
+#cms89-page-counts button {
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 0.5rem;
+    color: inherit;
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+    cursor: pointer;
+}
+#cms89-page-counts [hidden],
+#cms89-page-counts[hidden] {
+    display: none;
+}

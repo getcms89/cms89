@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Analytics;
 
+use Cms89\Analytics\Domain\DetailReceipt;
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginListContext;
@@ -29,28 +30,56 @@ final class AnalyticsController extends AbstractController
     }
 
     #[Route('/_analytics/{kind}/{id}', name: 'analytics_view', defaults: ['_cms89_checks_consent' => true], requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
+    #[Route('/_analytics/{kind}/{id}/details', name: 'analytics_details', requirements: ['kind' => 'page|post', 'id' => '[a-f0-9]{32}'], methods: ['POST'])]
     public function view(Request $request, string $kind, string $id, ViewCounts $counts, VisitRecorder $visits): Response
     {
         $response = new Response(null, 204, ['Cache-Control' => 'no-store']);
+        $details = 'analytics_details' === $request->attributes->get('_route');
+        $independent = !$details && !$request->headers->has('X-CMS89-Source')
+            && !$request->headers->has('X-CMS89-Advanced') && !$request->headers->has('X-CMS89-Consent')
+            && !$request->headers->has('X-CMS89-Engagement') && !$request->headers->has('X-CMS89-Visitor')
+            && !$request->headers->has('X-CMS89-Event');
         if ('1' === $request->headers->get('X-CMS89-View')
             && 'same-origin' === $request->headers->get('Sec-Fetch-Site', 'same-origin')
             && !preg_match('/bot|crawl|spider|slurp|headless|preview|lighthouse|curl|wget/i', $request->headers->get('User-Agent', ''))
             && !$this->isGranted('ROLE_EDITOR')
-            && null !== ($settings = $this->collection->settings($request->query->has('automatic')))) {
+            && null !== ($settings = $this->collection->settings($request->query->has('automatic'), $independent))) {
+            if ($independent) {
+                $day = $counts->record($kind, $id);
+                if (null !== $day && 'hybrid' === $settings['mode']) {
+                    $response->headers->set('X-CMS89-Day', $day);
+                }
+
+                return $response;
+            }
+            if ($details !== ('hybrid' === $settings['mode'])) {
+                return $response;
+            }
+            $viewDay = $request->headers->get('X-CMS89-Day', '');
+            $receipt = null;
+            if ($details) {
+                $receipt = DetailReceipt::forView($kind, $id, $viewDay, $request->headers->get('X-CMS89-Event', ''));
+                if (null === $receipt) {
+                    return $response;
+                }
+            }
             $advanced = 'advanced' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Advanced');
-            $audience = $advanced || 'enhanced' === $settings['mode'];
+            $audience = $advanced || $details || 'enhanced' === $settings['mode'];
             $event = $request->headers->get('X-CMS89-Engagement');
             if (null !== $event) {
                 if ($audience && ($metrics = Audience::engagement($event, $request->headers->get('X-CMS89-Minutes')))) {
-                    $counts->record($kind, $id, $metrics, $request->headers->get('X-CMS89-Day', ''));
+                    $counts->record($kind, $id, $metrics, $viewDay, receipt: $receipt);
                 }
             } elseif ($audience && $request->headers->has('X-CMS89-Source')) {
                 $metrics = Audience::views($request, $settings['campaigns'], $settings['referrers']);
-                $day = $advanced ? $visits->record($kind, $id, $metrics, $request->headers->get('X-CMS89-Visitor')) : $counts->record($kind, $id, $metrics);
+                $token = $request->headers->get('X-CMS89-Visitor');
+                $day = $advanced || $details
+                    ? $visits->record($kind, $id, $metrics, $token, $receipt)
+                    : $counts->record($kind, $id, $metrics);
                 if (null !== $day) {
                     $response->headers->set('X-CMS89-Day', $day);
                 }
-            } elseif ('basic' === $settings['mode'] || ('consent' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Consent'))) {
+            } elseif ('consent' === $settings['mode'] && '1' === $request->headers->get('X-CMS89-Consent')) {
                 $counts->record($kind, $id);
             }
         }
@@ -78,6 +107,7 @@ final class AnalyticsController extends AbstractController
         $form = $this->createFormBuilder($plugin->settings + ['version' => (string) $plugin->version], ['csrf_token_id' => 'analytics-settings'])
             ->add('version', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^\d+$/D')]])
             ->add('mode', ChoiceType::class, ['constraints' => [new Assert\NotNull()], 'label' => 'Collection', 'choices' => [
+                'Hybrid · page counts now, visitor reports after opt-in' => 'hybrid',
                 'Basic · count visible pages without waiting for consent' => 'basic',
                 'Basic · follow Consent Manager' => 'consent',
                 'Audience and engagement · follow Consent Manager' => 'enhanced',

@@ -63,10 +63,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/analytics",
-                "reference": "8e6cf069bb28a0a887798e31cac1c4e1253e07f9"
+                "reference": "5c3519be1b8ecfd5570cd7c28667da68f3521b8f"
             },
             "require": {
-                "cms89/plugin-api": "^4.4",
+                "cms89/plugin-api": "^4.5",
                 "doctrine/doctrine-bundle": "^3.3",
                 "doctrine/doctrine-migrations-bundle": "^4.0",
                 "doctrine/orm": "^3.7",
@@ -84,6 +84,9 @@
                 "symfony/security-csrf": "^8.2",
                 "symfony/twig-bundle": "^8.2",
                 "symfony/validator": "^8.2"
+            },
+            "conflict": {
+                "cms89/consent": "<0.3.1"
             },
             "type": "symfony-bundle",
             "autoload": {
@@ -198,7 +201,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "24403a58dcfc350799a9ded6f84ab1b83b7bd5fb"
+                "reference": "5242e4714959406cc493a7c7d60072238b612445"
             },
             "require": {
                 "doctrine/doctrine-bundle": "^3.3",
@@ -243,7 +246,7 @@
                 "symfony/validator": "^8.2"
             },
             "provide": {
-                "cms89/plugin-api": "4.4.0"
+                "cms89/plugin-api": "4.5.0"
             },
             "type": "symfony-bundle",
             "autoload": {

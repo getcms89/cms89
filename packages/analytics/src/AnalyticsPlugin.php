@@ -22,6 +22,7 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
             id: 'analytics', name: 'Analytics', package: 'cms89/analytics',
             description: 'Private page and post reports with optional audience, engagement and AI insights.',
             apiVersion: 4, settingsRoute: 'admin_analytics',
+            initialSettings: ['mode' => 'hybrid', 'retention' => 365],
         );
     }
 
@@ -36,7 +37,8 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
     public function normalizeSettings(array $settings): array
     {
         return [
-            'mode' => in_array($settings['mode'] ?? null, ['consent', 'enhanced', 'advanced'], true) ? $settings['mode'] : 'basic',
+            // Legacy installations with no saved mode have always used Basic.
+            'mode' => in_array($settings['mode'] ?? null, ['consent', 'enhanced', 'advanced', 'hybrid'], true) ? $settings['mode'] : 'basic',
             'campaigns' => implode(', ', array_unique(array_map('trim', explode(',', strtolower($settings['campaigns'] ?? ''))))),
             'referrers' => implode(', ', array_unique(array_map('trim', explode(',', strtolower($settings['referrers'] ?? ''))))),
             'retention' => in_array($settings['retention'] ?? null, [90, 365, 730], true) ? $settings['retention'] : 0,
@@ -48,6 +50,7 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
         if ('basic' !== $settings['mode']) {
             $name = match ($settings['mode']) {
                 'advanced' => 'CMS89 audience, engagement and visits across pages using a random browser ID for 90 days',
+                'hybrid' => 'CMS89 optional visitor and engagement reports',
                 'enhanced' => 'CMS89 audience and engagement',
                 default => 'CMS89 page views',
             };
@@ -58,10 +61,11 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
             }
             $description = match ($settings['mode']) {
                 'advanced' => 'CMS89 measures page views and reading activity. With your permission, a random browser ID links visits for up to 90 days.',
+                'hybrid' => 'Allow traffic source and reading activity reports? A random browser ID links visits for up to 90 days.',
                 'enhanced' => 'CMS89 measures page views, traffic sources and reading activity.',
                 default => 'CMS89 counts page views to show which pages people visit.',
             };
-            $advanced = 'advanced' === $settings['mode'];
+            $advanced = in_array($settings['mode'], ['advanced', 'hybrid'], true);
             yield new PublicScript($name, 'analytics', position: 'footer', asset: 'bundles/cms89analytics/view.js', options: $options,
                 disclosure: new ScriptDisclosure($description, 'analytics_privacy',
                     $advanced ? 'Analytics uses a random browser ID for up to 90 days with your permission.' : null,

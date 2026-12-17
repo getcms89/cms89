@@ -1,8 +1,10 @@
 # CMS89 Analytics
 
-Use CMS89 plugin API 4.4 or later in the 4.x series. Install the bundle with Flex,
-run Doctrine migrations and install Symfony bundle assets. Enable Analytics in
-**Extensions → Plugins**. Purge any external HTML cache after configuration changes.
+Use CMS89 plugin API 4.5 or later in the 4.x series. If using Consent Manager,
+update it alongside Analytics. Install the bundle with Flex, run Doctrine migrations
+and install Symfony bundle assets. Review the [privacy checklist](PRIVACY.md)
+before enabling Analytics in **Extensions → Plugins**. Purge external HTML and
+asset caches after upgrades or configuration changes.
 
 ## Reports
 
@@ -38,11 +40,24 @@ day of tracking. It cannot establish causation.
 
 ## Collection settings
 
-- Basic mode counts one view when a document becomes visible. Reloads count again.
-  This is the original default. Basic counting can also wait for analytics consent.
-- All modes except independent Basic counting require `cms89/consent` enabled
-  with its Analytics category available. They follow the site's consent policy.
-  The default is opt-in. Automatic policies can count views without an ID.
+- **Hybrid** is the default for new activations. It counts a visible page or post
+  once, including when someone declines optional analytics. After an explicit
+  grant with a saved browser ID, it adds audience, reading, visitor and session
+  data for the current page without adding another view. It skips these details
+  if the count fails or the site day changes before acceptance. Revoking another
+  running tool can force an immediate reload. Hybrid uses a confirmed count
+  across that reload. If the response was still pending, it skips details for
+  that page to avoid guessing or counting twice. A normal reload counts again.
+  Previously viewed pages stay unlinked.
+- **Basic** counts visible pages and posts only. Choose independent counting
+  or **Basic · follow Consent Manager** to apply the site's policy.
+- Independent Basic and Hybrid totals work without a consent provider. The
+  **Page counts** control stops CMS89 Analytics on that browser, even after
+  a mode change. Other tools have their own permissions.
+- Hybrid details and all consent-managed modes need a provider with its Analytics
+  category enabled. Opt-in is the default policy. In consent-managed modes,
+  automatic policies can collect aggregate metrics without a browser ID.
+  Hybrid details always require explicit permission.
 - Audience and engagement measures visits in aggregate.
   It adds daily counts by source category, explicitly allowed public utm_campaign
   names (case-insensitive), device, operating system, browser, preferred language, local hour and country
@@ -68,13 +83,13 @@ and external integrations operate independently.
 
 ## Advanced collection
 
-Advanced adds session and visitor reports to audience and engagement. Changing
+Advanced and the optional part of Hybrid add session and visitor reports. Changing
 the mode changes the consent prompt. Only after granting analytics permission
 does a browser save a random first-party identifier in its local consent record.
 Withdrawal replaces the record without the ID. The grant expires after at most
 90 days and CMS89 discards the expired ID on its next access. Removing site data or
-using a different browser creates a new visitor. Without persistent storage or
-secure randomness, only the consented aggregate metrics can be counted.
+using a different browser creates a new visitor. If storage cannot be read,
+CMS89 Analytics pauses. Without a saved ID, Hybrid collects only page totals.
 
 The server stores a keyed hash of the ID. It groups repeated transitions
 between items in each session and keeps the last view time. A session ends
@@ -104,7 +119,10 @@ Aggregates and visitor data are outside CMS content backups. Schedule
 `bin/console cms89:analytics:prune` daily, including after switching modes or
 disabling the plugin. This command deletes session records older than the last
 90 site days, even if aggregate retention is unlimited. Old records remain on
-disk until the command runs. Aggregate retention defaults to unlimited.
+disk until the command runs. The same command clears Hybrid duplicate protection
+records older than yesterday. New activations keep aggregates for 365 days by
+default. Existing modes and retention settings survive upgrades, including
+legacy Basic with unlimited retention.
 
 ## AI insights
 

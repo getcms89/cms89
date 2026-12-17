@@ -154,6 +154,7 @@
     // Unknown storage can conceal an older grant. Only a verified absence is safe.
     setStored(record());
     let allowed = initialPermissions();
+    let notified = stored;
     const active = new Set();
     let withdrawn = false;
     let reloading = false;
@@ -175,6 +176,7 @@
         }
         if (!reloading && (force || canUnload())) {
             reloading = true;
+            document.dispatchEvent(new Event('cms89:reload'));
             location.reload();
         }
     }
@@ -185,9 +187,15 @@
         stop(true);
         return true;
     }
+    function newIdentifier(previous, current) {
+        return purposes.some((key) => token(current, key) && token(current, key) !== token(previous, key));
+    }
     function apply(next) {
         if (withdrawn) return stop();
-        if (same(allowed, next)) return;
+        // A successful retry or another tab can supply the first saved ID
+        // without changing the list of allowed categories.
+        if (same(allowed, next) && !newIdentifier(notified, stored)) return;
+        notified = stored;
         allowed = next;
         for (const category of active) {
             if (!next?.includes(category)) return stop();
@@ -215,7 +223,9 @@
         setStored(latest);
         const current = stored?.allowed ?? null;
         const changed =
-            !same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic);
+            !same(previous?.allowed ?? null, current) ||
+            (previous === automatic) !== (stored === automatic) ||
+            newIdentifier(previous, stored);
         if (pending === null || tabChanged) {
             if (tabChanged || changed || (allowed === null && current !== null)) {
                 apply(initialPermissions());

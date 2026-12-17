@@ -14,18 +14,22 @@ final readonly class AnalyticsCollection
     }
 
     /** @return array<string,mixed>|null Current collection settings, or null when paused. */
-    public function settings(bool $automatic = false): ?array
+    public function settings(bool $automatic = false, bool $independent = false): ?array
     {
         if (!$this->plugins->isEnabled('analytics')) {
             return null;
         }
         $settings = $this->plugins->settings('analytics');
 
+        if ($independent) {
+            return in_array($settings['mode'], ['basic', 'hybrid'], true) ? $settings : null;
+        }
+
         return 'basic' === $settings['mode'] || $this->permissions->allows('analytics', $automatic) ? $settings : null;
     }
 
     public function tracksVisitors(): bool
     {
-        return 'advanced' === ($this->settings()['mode'] ?? null);
+        return in_array($this->settings()['mode'] ?? null, ['advanced', 'hybrid'], true);
     }
 }

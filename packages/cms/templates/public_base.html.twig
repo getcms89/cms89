@@ -39,18 +39,24 @@
             {% include '@cms/_public_scripts.html.twig' with {position:'head'} %}
             {% set view_id = route == 'blog_post' ? post.id|default(null) : (route in ['public_page', 'cms89_home', 'blog_index'] ? page.id|default(null) : null) %}
             {% set analytics_enabled = cms89_analytics is defined and cms89_analytics.enabled %}
-            {% set counts_basic_views = analytics_enabled and cms89_analytics.mode|default('basic') == 'basic' %}
+            {% set hybrid = analytics_enabled and cms89_analytics.mode|default('basic') == 'hybrid' %}
+            {% set counts_basic_views = analytics_enabled and (hybrid or cms89_analytics.mode|default('basic') == 'basic') %}
+            {% set page_counts = analytics_enabled and cms89_analytics.pageCountControls|default(false) %}
             {% if counts_basic_views %}
-                {% set script_notices = ['This site counts page views even if you decline.'] %}
+                {% set script_notices = [page_counts ? 'This site counts page views even if you decline. You can turn off page counts separately.' : 'This site counts page views even if you decline.'] %}
+            {% endif %}
+            {% if page_counts %}
+                <link rel="stylesheet" href="{{ asset('bundles/cms89analytics/count.css') }}">
+                <script defer id="cms89-counter" src="{{ asset('bundles/cms89analytics/count.js') }}" data-count-scope="{{ app.request.basePath }}"{% if counts_basic_views and view_id %} data-view="{{ path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id}) }}"{% endif %}></script>
             {% endif %}
             {% if view_id and analytics_enabled %}
-                {# Both generations of the loader reuse this URL for views and engagement. #}
+                {# Keep the original loader for older Analytics packages. Hybrid details cannot increment totals. #}
                 {% set automatic = not counts_basic_views and scripts.consent.automatic|default(false) %}
-                {% set endpoint = path('analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id, automatic: automatic ? 1 : null}) %}
-                {% if counts_basic_views %}
-                    <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
-                {% else %}
+                {% set endpoint = path(hybrid ? 'analytics_details' : 'analytics_view', {kind: route == 'blog_post' ? 'post' : 'page', id: view_id, automatic: automatic ? 1 : null}) %}
+                {% if not counts_basic_views or hybrid %}
                     <meta name="cms89-view" content="{{ endpoint }}">
+                {% elseif not page_counts %}
+                    <script defer src="{{ asset('bundles/cms89analytics/view.js') }}" data-view="{{ endpoint }}"></script>
                 {% endif %}
             {% endif %}
         {% endif %}
@@ -106,5 +112,6 @@
 {% if theme.preview %}<script src="{{ asset('bundles/cms89cms/theme-preview.js') }}" defer></script>{% endif %}
 {% include '@cms/_public_scripts.html.twig' with {position:'footer'} %}
 {% if scripts.choices|default([]) %}{% include scripts.consent.banner with {scripts:scripts, public_locale:public_locale, notices:script_notices|default([])} only %}{% endif %}
+{% if page_counts|default(false) %}{% include '@Cms89Analytics/_page_counts.html.twig' with {public_locale: public_locale, independent: counts_basic_views} only %}{% endif %}
 </body>
 </html>

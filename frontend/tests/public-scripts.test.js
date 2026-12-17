@@ -20,6 +20,7 @@ function page(
         policy = 'optin',
         days = 90,
         identifiers,
+        unsaved = null,
         beforePlacement,
     } = {},
 ) {
@@ -54,8 +55,17 @@ function page(
             </dialog>
         </div>`;
     let reloads = 0;
+    // Keep consent deadlines on the same clock as Date.now(), including 90-day grants.
+    let timer;
     const context = {
         Date: { now },
+        setTimeout(run, delay) {
+            timer = { run, delay };
+            return timer;
+        },
+        clearTimeout(id) {
+            if (id === timer) timer = null;
+        },
         window,
         document,
         localStorage: blocked
@@ -73,6 +83,7 @@ function page(
         CustomEvent: window.CustomEvent,
     };
     if (saved) localStorage.setItem(storageKey, JSON.stringify(saved));
+    if (unsaved !== null) window.sessionStorage.setItem(storageKey + ':unsaved', unsaved);
     const loader = document.createElement('script');
     loader.dataset.revision = 'v1';
     loader.dataset.scope = scope;
@@ -93,7 +104,7 @@ function page(
     placement();
     const ready = () => document.dispatchEvent(new window.Event('DOMContentLoaded'));
     if (!defer) ready();
-    return { window, document, localStorage, context, ready, placement, reloads: () => reloads };
+    return { window, document, localStorage, context, ready, placement, reloads: () => reloads, timer: () => timer };
 }
 
 test('only explicit automatic policies start optional tools without a choice and never invent a visitor ID', () => {
@@ -570,7 +581,7 @@ test('a compact refusal keeps a failed opt-in withdrawal effective across polici
     assert.equal(reloads(), 1);
     const unsavedKey = storageKey + ':unsaved';
     const flag = window.sessionStorage.getItem(unsavedKey);
-    assert.equal(flag, '1');
+    assert.deepEqual(JSON.parse(flag), { revision: 'v1', allowed: [] });
     window.close();
 
     for (const policy of ['optout', 'silent']) {
@@ -591,10 +602,9 @@ test('a compact refusal keeps a failed opt-in withdrawal effective across polici
     assert.deepEqual(JSON.parse(stale.localStorage.getItem(storageKey)).allowed, []);
     assert.equal(stale.window.cms89Privacy.visitor(), null);
     stale.window.close();
-    const next = page(marker, { defer: true });
-    next.window.sessionStorage.setItem(unsavedKey, flag);
-    next.ready();
+    const next = page(marker, { unsaved: flag });
     assert.equal(next.document.querySelector('dialog [role=alert]').hidden, false);
+    next.document.querySelector('[data-reject]').click();
     assert.equal(next.window.sessionStorage.getItem(unsavedKey), null);
     assert.equal(next.document.querySelector('script[src]'), null);
     next.window.close();
@@ -683,6 +693,48 @@ test('withdrawing a page-only grant unloads active scripts even with storage ful
     assert.equal(window.cms89Privacy.allows('analytics'), false);
     assert.equal(reloads(), 1);
     window.close();
+});
+
+test('a failed withdrawal survives the forced reload before any saved visitor ID can be reused', () => {
+    const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: Date.now() + 60000 };
+    const key = storageKey + ':unsaved';
+    const first = page(saved, { single: true, advanced: true, blocked: true });
+    first.document.querySelector('[data-accept]').click();
+    assert.equal(first.document.querySelectorAll('script[src]').length, 1);
+    first.document.querySelector('[data-reject]').click();
+    assert.equal(first.reloads(), 1);
+    let unsaved = first.window.sessionStorage.getItem(key);
+    first.window.close();
+    for (const blocked of [true, false]) {
+        const next = page(saved, { single: true, advanced: true, blocked, unsaved, defer: true });
+        assert.equal(next.document.querySelector('script[src]'), null);
+        assert.equal(next.window.cms89Privacy.visitor(), null);
+        next.ready();
+        assert.equal(next.document.querySelector('[role=alert]').hidden, false);
+        next.context.localStorage = next.localStorage;
+        next.window.dispatchEvent(Object.assign(new next.window.Event('pageshow'), { persisted: true }));
+        assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+        assert.equal(next.document.querySelector('script[src]'), null);
+        unsaved = next.window.sessionStorage.getItem(key);
+        assert.ok(unsaved);
+        if (!blocked) {
+            next.document.querySelector('[data-reject]').click();
+            assert.deepEqual(JSON.parse(next.localStorage.getItem(storageKey)).allowed, []);
+            assert.equal(next.window.sessionStorage.getItem(key), null);
+        }
+        next.window.close();
+    }
+});
+
+test('a partial choice in session storage restricts but never expands saved permissions', () => {
+    const unsaved = JSON.stringify({ revision: 'v1', allowed: ['functional'] });
+    for (const allowed of [['analytics'], ['analytics', 'functional']]) {
+        const next = page({ revision: 'v1', allowed }, { unsaved });
+        assert.equal(next.window.cms89Privacy.allows('analytics'), false);
+        assert.equal(next.window.cms89Privacy.allows('functional'), allowed.includes('functional'));
+        assert.equal(next.document.querySelector('script[src]'), null);
+        next.window.close();
+    }
 });
 
 test('a failed grant replaces the previous refusal in both the banner and the category settings', () => {
@@ -845,6 +897,7 @@ for (const revision of ['v1', 'v2']) {
         localStorage.setItem(storageKey, refusal);
         window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
         assert.equal(reloads(), 1);
+        assert.equal(window.sessionStorage.getItem(storageKey + ':unsaved'), null);
         window.dispatchEvent(Object.assign(new window.Event('storage'), { key: storageKey }));
         document.querySelector('[data-reject]').click();
         assert.equal(window.cms89Privacy.allows('analytics'), false);
@@ -1028,14 +1081,12 @@ test('the warning survives a partial withdrawal even when a stored refusal remai
     first.document.querySelector('[data-save]').click();
     assert.equal(first.reloads(), 1);
     const key = storageKey + ':unsaved';
-    const next = page(saved, { defer: true });
-    next.window.sessionStorage.setItem(key, first.window.sessionStorage.getItem(key));
+    const next = page(saved, { unsaved: first.window.sessionStorage.getItem(key) });
     first.window.close();
-    next.ready();
     assert.equal(next.document.querySelector('dialog').open, true);
     assert.equal(next.document.querySelector('[role=alert]').hidden, false);
     assert.equal(next.window.cms89Privacy.allows('analytics'), false);
-    assert.equal(next.window.sessionStorage.getItem(key), null);
+    assert.ok(next.window.sessionStorage.getItem(key));
     next.window.close();
 });
 
@@ -1119,6 +1170,35 @@ test('a queued remote withdrawal cannot be undone by stale local choices', () =>
     assert.equal(document.head.textContent.includes('window.optional'), false);
     assert.equal(reloads(), 1);
     window.close();
+});
+
+test('expiry unloads an active tracker without a permission query, even after long or throttled timers', () => {
+    for (const visible of [false, true]) {
+        let time = Date.now();
+        const { window, document, localStorage, reloads, timer } = page(null, {
+            single: true,
+            advanced: true,
+            now: () => time,
+        });
+        document.querySelector('[data-accept]').click();
+        assert.equal(document.querySelectorAll('script[src]').length, 1);
+        const expires = JSON.parse(localStorage.getItem(storageKey)).expires;
+        let withdrawals = 0;
+        document.addEventListener('cms89:withdraw', () => withdrawals++);
+        assert.ok(timer().delay > 0 && timer().delay <= 2_147_483_647);
+        time += timer().delay;
+        timer().run();
+        assert.equal(reloads(), 0);
+        assert.ok(timer().delay > 0 && timer().delay <= 2_147_483_647);
+        time = expires;
+        if (visible) {
+            Object.defineProperty(document, 'visibilityState', { value: 'visible' });
+            document.dispatchEvent(new window.Event('visibilitychange'));
+        } else timer().run();
+        assert.equal(withdrawals, 1);
+        assert.equal(reloads(), 1);
+        window.close();
+    }
 });
 
 test('advanced browser IDs require consent, survive reloads, and expire or disappear on withdrawal', () => {

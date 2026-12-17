@@ -1,0 +1,8 @@
+{% set manager = plugin_admin_links()|filter(link => link.id == 'consent')|first %}
+{% if manager and manager.enabled %}
+    Review your policy in <a href="{{ manager.url }}">Consent Manager</a>.
+{% elseif manager %}
+    <a href="{{ path('admin_plugins', {_fragment:'plugin-consent'}) }}">Consent Manager is disabled.</a>
+{% else %}
+    To use Consent Manager, install <code>cms89/consent</code> and enable it in Plugins.
+{% endif %}

@@ -16,6 +16,7 @@ use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Cms89\Cms\Plugins\Contracts\ScriptDisclosure;
 use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
+use Cms89\Cms\Plugins\UI\Http\LegacyAnalyticsConsent;
 use Cms89\Cms\Plugins\UI\Twig\PublicScripts;
 use Cms89\Integrations\IntegrationsPlugin;
 use Doctrine\ORM\EntityManagerInterface;
@@ -25,8 +26,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 #[Group('database')]
@@ -175,6 +178,28 @@ final class ConsentManagerTest extends WebTestCase
             self::assertResponseStatusCodeSame(422);
             self::assertSame(0, $this->plugins->get('consent')->version);
         }
+    }
+
+    public function testOriginalBasicAnalyticsWithoutAModeStillCountsWithoutConsentManager(): void
+    {
+        $plugins = $this->createStub(PluginManager::class);
+        $plugins->method('isEnabled')->willReturn(true);
+        $plugins->method('settings')->willReturn([]);
+        $listener = new LegacyAnalyticsConsent($plugins, self::getContainer()->get(ScriptPermissions::class));
+        $request = Request::create('/_analytics/page/'.str_repeat('a', 32), 'POST');
+        $request->attributes->set('_route', 'analytics_view');
+        $event = new RequestEvent($this->client->getKernel(), $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener($event);
+        self::assertFalse($event->hasResponse(), 'The original Basic controller must receive the request.');
+    }
+
+    public function testDisabledManagerLinkLeadsToItsPluginRow(): void
+    {
+        $this->login();
+        $page = $this->client->request('GET', '/admin/plugins/integrations');
+        $this->client->click($page->selectLink('Consent Manager is disabled.')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#plugin-consent');
     }
 
     public function testAnOlderAnalyticsEndpointCannotBypassTheCurrentPolicy(): void

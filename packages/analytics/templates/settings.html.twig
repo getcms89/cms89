@@ -6,7 +6,9 @@
     <section class="panel">
         <p>Basic counting stores daily totals per page or post. Audience and engagement adds approximate source, campaign, device, browser, operating system, language, hour, country if supplied by the server, reading activity and link clicks.</p>
         <p>Advanced mode also measures unique browsers, sessions and navigation. After explicit consent, the browser saves a random ID for up to 90 days. The server stores a keyed hash alongside page visits. Withdrawing consent removes the browser ID. Without browser storage only audience and engagement totals are available.</p>
-        <p>Only “Basic · count visible pages without waiting for consent” works independently. All other modes, including “Basic · follow Consent Manager”, require <a href="{{ path('admin_plugins', {_fragment:'plugin-consent'}) }}">Consent Manager</a> with the Analytics category enabled.</p>
+        <p>Only “Basic · count visible pages without waiting for consent” works independently. All other modes, including “Basic · follow Consent Manager”, require a consent provider with the Analytics category enabled.
+            {% include '@cms/admin/_consent_provider.html.twig' %}
+        </p>
         <p>Other modes use no visitor IDs. Consent choices are saved in the browser. Purge any external page cache after changes.</p>
         {{ form_start(form) }}
         {{ form_errors(form) }}

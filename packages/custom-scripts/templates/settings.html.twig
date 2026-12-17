@@ -5,7 +5,9 @@
     <div class="page-heading"><h1>Custom Scripts</h1><a class="button button-secondary" href="{{ path('admin_custom_scripts',plugin_context) }}">New script</a></div>
     {% if not plugin.enabled %}<p class="notice">Scripts are off. <a href="{{ plugin_list_url(plugin.id) }}">Enable Custom Scripts in Plugins</a> when ready.</p>{% endif %}
     <p class="notice">Only add code you trust. It can read or change public pages and send visitor data elsewhere. Never include API keys or secrets.</p>
-    <p class="microcopy">Optional scripts follow <a href="{{ path('admin_plugins', {_fragment:'plugin-consent'}) }}">Consent Manager</a> and stay blocked when it is off. Use Marketing for advertising.</p>
+    <p class="microcopy">Optional scripts follow the site’s consent policy. Use Marketing for advertising.
+        {% include '@cms/admin/_consent_provider.html.twig' ignore missing %}
+    </p>
     <div class="plugin-workspace-grid">
         <section class="panel">
             <h2>{{ id ? 'Edit script' : 'New script' }}</h2>

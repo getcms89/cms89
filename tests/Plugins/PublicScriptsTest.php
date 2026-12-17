@@ -87,6 +87,8 @@ final class PublicScriptsTest extends WebTestCase
         $client = $this->admin(true);
         $query = http_build_query(['plugins' => ['q' => 'integrations', 'status' => 'disabled']]);
         $client->request('GET', '/admin/plugins/integrations?'.$query);
+        self::assertSelectorTextContains('label[for="form_googleConsent"]', 'Follow site consent policy');
+        self::assertSelectorExists('.plugin-workspace a[href="/admin/plugins/consent?'.$query.'"]');
         $client->submitForm('Save integrations');
         self::assertResponseRedirects('/admin/plugins/integrations?'.$query, 303);
         $client->followRedirect();
@@ -94,6 +96,8 @@ final class PublicScriptsTest extends WebTestCase
 
         $query = http_build_query(['plugins' => ['q' => 'script', 'status' => 'disabled']]);
         $client->request('GET', '/admin/plugins/custom-scripts?'.$query);
+        self::assertSelectorTextContains('.plugin-workspace', 'Optional scripts follow the site’s consent policy.');
+        self::assertSelectorExists('.plugin-workspace a[href="/admin/plugins/consent?'.$query.'"]');
         $client->submitForm('Save script', ['form[name]' => 'Example', 'form[code]' => 'window.first = true;']);
         $crawler = $client->followRedirect();
         self::assertStringEndsWith('?'.$query, $client->getRequest()->getUri());

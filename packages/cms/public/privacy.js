@@ -29,7 +29,8 @@
             }
             // A choice from another script list grants nothing here. Keep its identity
             // so an already open tab cannot overwrite a more recent decision.
-            if (!matches && saved?.revision) return { foreign: raw, allowed: null };
+            if (!matches && saved?.revision)
+                return { foreign: raw, allowed: null, refused: Array.isArray(saved.allowed) && !saved.allowed.length };
             return matches ? saved : null;
         } catch {
             // Visitors can still make a choice for the current page.
@@ -56,9 +57,43 @@
     function sameChoice(a, b) {
         return a?.visitor === b?.visitor && a?.expires === b?.expires && same(a?.allowed ?? null, b?.allowed ?? null);
     }
-    let pending = null;
-    let stored = record();
-    let allowed = stored?.allowed ?? null;
+    function restorePending() {
+        try {
+            const raw = window.sessionStorage.getItem(unsavedKey);
+            if (raw === null) return null;
+            const saved = JSON.parse(raw);
+            // Older warning flags and choices from another script list grant nothing.
+            return saved?.revision === revision && Array.isArray(saved.allowed) ? saved.allowed : [];
+        } catch {
+            return null;
+        }
+    }
+    function rememberPending(next) {
+        pending = next;
+        try {
+            if (next === null) window.sessionStorage.removeItem(unsavedKey);
+            else window.sessionStorage.setItem(unsavedKey, JSON.stringify({ revision, allowed: next }));
+            return true;
+        } catch {
+            return false;
+        }
+    }
+    let pending = restorePending();
+    let stored;
+    let expiryTimer;
+    function setStored(next) {
+        stored = next;
+        clearTimeout(expiryTimer);
+        if (stored?.expires && (stored.visitor || (advanced && stored.allowed?.includes('analytics')))) {
+            // Long grants exceed the browser's maximum timer delay. Recheck and reschedule.
+            const delay = Math.min(2_147_483_647, Math.max(0, stored.expires - Date.now()));
+            expiryTimer = setTimeout(() => reconcile(), delay);
+        }
+    }
+    setStored(record());
+    // A tab-local choice may restrict saved permissions, never grant new ones on reload.
+    let allowed =
+        pending === null ? (stored?.allowed ?? null) : pending.filter((key) => stored?.allowed?.includes(key));
     const active = new Set();
     let withdrawn = false;
     let reloading = false;
@@ -75,6 +110,7 @@
     function superseded(latest) {
         if (reloading) return true;
         if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
+        if (latest.refused) rememberPending(null);
         reloadOnce();
         return true;
     }
@@ -101,7 +137,7 @@
             return !withdrawn;
         }
         const previous = stored?.allowed ?? null;
-        stored = latest;
+        setStored(latest);
         const current = stored?.allowed ?? null;
         if (pending !== null) {
             // A recovered grant cannot undo an unsaved refusal. A remote refusal
@@ -109,12 +145,15 @@
             if (remote || !same(previous, current)) {
                 apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
                 if (!withdrawn && same(current, pending)) {
-                    pending = null;
+                    rememberPending(null);
                     syncDialog?.();
                 }
             }
             // The storage event itself may have arrived while reads were blocked.
-            if (withdrawn && !current?.some((key) => !pending.includes(key))) reloadOnce();
+            if (withdrawn && !current?.some((key) => !pending.includes(key))) {
+                if (current) rememberPending(null);
+                reloadOnce();
+            }
             return !withdrawn;
         }
         // A temporary read failure can suspend an unchanged grant before scripts load.
@@ -153,6 +192,9 @@
     });
     window.addEventListener('pageshow', (event) => {
         if (event.persisted) reconcile(true);
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reconcile();
     });
 
     document.addEventListener(
@@ -251,15 +293,15 @@
                     if (current === unavailable) throw new Error('Cannot verify the current choice');
                     const saved = choice(next, current);
                     localStorage.setItem(storageKey, JSON.stringify(saved));
-                    stored = saved;
+                    setStored(saved);
                 } catch {
                     // A failed read is not a deletion. Keep the last confirmed snapshot for retries.
                     if (current !== unavailable) {
-                        stored = current;
+                        setStored(current);
                         if (current?.allowed?.some((key) => !next.includes(key))) {
                             try {
                                 localStorage.removeItem(storageKey);
-                                stored = null;
+                                setStored(null);
                             } catch {
                                 // The previous grant may still be present.
                             }
@@ -272,25 +314,20 @@
                         if (!sameChoice(stored, recovered)) {
                             next = next.filter((category) => recovered?.allowed?.includes(category));
                         }
-                        stored = recovered;
+                        setStored(recovered);
                     }
-                    pending = next;
+                    rememberPending(next);
                     openedWith = stored;
                     apply(next, false);
                     reflectSelection(next);
                     showWarning();
                     // Unload page-only scripts, but never reload into a grant we failed to revoke.
                     if (withdrawn && !stored?.allowed?.some((category) => !next.includes(category))) {
-                        try {
-                            window.sessionStorage.setItem(unsavedKey, '1');
-                        } catch {
-                            // Reloading to stop third-party scripts takes priority.
-                        }
                         reloadOnce();
                     }
                     return;
                 }
-                pending = null;
+                rememberPending(null);
                 warning.hidden = true;
                 close();
                 if (withdrawn) reloadOnce();
@@ -335,16 +372,10 @@
                     document.documentElement.style.setProperty('--cms-privacy-height', height + 'px');
                 }).observe(dialog);
             }
-            syncDialog();
-            try {
-                if (window.sessionStorage.getItem(unsavedKey)) {
-                    window.sessionStorage.removeItem(unsavedKey);
-                    if (!dialog.open) show();
-                    showWarning();
-                }
-            } catch {
-                // Session storage is optional.
-            }
+            if (pending !== null) {
+                show();
+                showWarning();
+            } else syncDialog();
         },
         { once: true },
     );

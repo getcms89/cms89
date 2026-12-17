@@ -58,7 +58,7 @@
         "symfony/validator": "^8.2"
     },
     "provide": {
-        "cms89/plugin-api": "4.4.0"
+        "cms89/plugin-api": "4.5.0"
     },
     "autoload": {
         "psr-4": {

@@ -8,6 +8,7 @@ use App\Tests\Support\ConfiguresAi;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Analytics\AnalyticsCollection;
+use Cms89\Analytics\Domain\DetailReceipt;
 use Cms89\Analytics\Domain\Insight;
 use Cms89\Analytics\Domain\InsightResult;
 use Cms89\Analytics\InsightProvider;
@@ -26,6 +27,7 @@ use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -422,6 +424,76 @@ final class AnalyticsInsightsTest extends WebTestCase
                 $db->executeStatement('PRAGMA journal_mode = MEMORY');
             }
         }
+    }
+
+    public function testHybridLocksTheTotalBeforeReadingSessionsWithoutAddingAnotherView(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $counts = $container->get(ViewCounts::class);
+        $id = $this->page->getId();
+        $today = $counts->today()->format('Y-m-d');
+        $receipt = DetailReceipt::forView('page', $id, $today, str_repeat('a', 32));
+        self::assertNotNull($receipt);
+        self::assertNull($counts->record('page', $id, receipt: $receipt));
+        self::assertSame($today, $counts->record('page', $id));
+        $other = DriverManager::getConnection($db->getParams());
+        $checked = false;
+        try {
+            $onView = static function () use ($db, $other, &$checked): void {
+                if ($db->getDatabasePlatform() instanceof SQLitePlatform) {
+                    $other->executeStatement('PRAGMA busy_timeout = 0');
+                    try {
+                        $other->executeStatement('BEGIN IMMEDIATE');
+                        $other->executeStatement('ROLLBACK');
+                        self::fail('A second SQLite writer could invalidate the session snapshot.');
+                    } catch (LockWaitTimeoutException) {
+                        // The second connection must wait until the first writer commits.
+                    }
+                }
+                $checked = true;
+            };
+            self::assertSame($today, $counts->record('page', $id, onView: $onView, receipt: $receipt));
+            self::assertTrue($checked);
+            self::assertSame(1, (int) $db->fetchOne('SELECT SUM(views) FROM plugin_analytics_daily'));
+        } finally {
+            $other->close();
+        }
+    }
+
+    public function testHybridReceiptsRollBackWithWritesAndExpireAfterTheSampleWindow(): void
+    {
+        $container = self::getContainer();
+        $db = $container->get(EntityManagerInterface::class)->getConnection();
+        $clock = new MockClock('2026-10-12 12:00 UTC');
+        $counts = new ViewCounts($db, $container->get(SiteConfiguration::class), $container->get(PostReferences::class),
+            $container->get(PublishedPageTitles::class), $clock);
+        $id = $this->page->getId();
+        $day = $counts->record('page', $id);
+        self::assertNotNull($day);
+        $event = bin2hex(random_bytes(16));
+        $receipt = DetailReceipt::forView('page', $id, $day, $event);
+        self::assertNotNull($receipt);
+        $metrics = ['source' => ['Reddit', 1]];
+        try {
+            $counts->record('page', $id, $metrics, onView: static fn () => throw new \RuntimeException('visit failed'), receipt: $receipt);
+            self::fail('Expected the visit transaction to roll back.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('visit failed', $error->getMessage());
+        }
+        self::assertSame($day, $counts->record('page', $id, $metrics, receipt: $receipt));
+        self::assertSame($receipt->digest, $db->fetchOne('SELECT digest FROM plugin_analytics_receipts'));
+        self::assertStringNotContainsString($event, $receipt->digest);
+        $clock->sleep(86400);
+        self::assertSame(0, $counts->prune(90));
+        self::assertNull($counts->record('page', $id, $metrics, receipt: $receipt));
+        $sample = ['depth' => ['100%', 1]];
+        self::assertSame($day, $counts->record('page', $id, $sample, $day, receipt: $receipt));
+        self::assertNull($counts->record('page', $id, $sample, $day, receipt: $receipt));
+        $clock->sleep(86400);
+        self::assertSame(1, $counts->prune(0));
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM plugin_analytics_receipts'));
+        self::assertSame(1, (int) $db->fetchOne('SELECT SUM(views) FROM plugin_analytics_daily'));
     }
 
     public function testDeclinesIncludeContentOutsideTheTopTwenty(): void

@@ -14,6 +14,7 @@ final readonly class PluginDefinition
     /**
      * @param array<array-key, mixed> $requires
      * @param array<array-key, mixed> $stylesheets
+     * @param array<string, mixed>    $initialSettings Defaults for a first installation only, never applied to a saved plugin
      */
     public function __construct(
         public string $id,
@@ -25,6 +26,7 @@ final readonly class PluginDefinition
         array $requires = [],
         public ?string $settingsRoute = null,
         array $stylesheets = [],
+        public array $initialSettings = [],
     ) {
         if (!preg_match('/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $id) || strlen($id) > 80
             || '' === trim($name) || mb_strlen($name) > 120 || mb_strlen($description) > 1000

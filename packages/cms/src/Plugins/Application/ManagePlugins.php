@@ -67,7 +67,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         return new PluginView(
             $id, $definition->name, $this->packages->version($definition->package) ?? 'unknown', $definition->description,
             $state?->isEnabled() ?? false, $state?->getVersion() ?? 0,
-            self::API_VERSION === $definition->apiVersion ? $this->providers[$id]->normalizeSettings($state?->getSettings() ?? []) : ($state?->getSettings() ?? []),
+            self::API_VERSION === $definition->apiVersion ? $this->providers[$id]->normalizeSettings($state?->getSettings() ?? $definition->initialSettings) : ($state?->getSettings() ?? []),
             $definition->settingsRoute, null === $reason, $reason, $definition->requires, $definition->stylesheets,
         );
     }
@@ -114,7 +114,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             throw new UserFacingError('This plugin uses an unsupported plugin API.');
         }
 
-        return $this->providers[$id]->normalizeSettings($this->states->find($id)?->getSettings() ?? []);
+        return $this->providers[$id]->normalizeSettings($this->states->find($id)?->getSettings() ?? $this->definitions[$id]->initialSettings);
     }
 
     public function configure(string $id, int $version, array $settings): PluginView
@@ -168,7 +168,10 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             if ($version !== ($state?->getVersion() ?? 0)) {
                 throw new PluginConflict();
             }
-            $state ??= new PluginState($id);
+            if (null === $state) {
+                $state = new PluginState($id);
+                $state->configure($this->definitions[$id]->initialSettings);
+            }
             $change($state);
             $this->states->save($state);
 
@@ -223,7 +226,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             }
         }
         if ($provider instanceof PluginActivationCheck) {
-            return $provider->enableProblem($provider->normalizeSettings($this->states->find($id)?->getSettings() ?? []));
+            return $provider->enableProblem($this->settings($id));
         }
 
         return null;

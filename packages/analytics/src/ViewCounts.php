@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Analytics;
 
+use Cms89\Analytics\Domain\DetailReceipt;
 use Cms89\Cms\Blog\Contracts\PostReferences;
 use Cms89\Cms\Blog\Contracts\PublicationCalendar;
 use Cms89\Cms\Content\Contracts\PagePublicationDate;
@@ -14,6 +15,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class ViewCounts
@@ -44,7 +46,7 @@ final readonly class ViewCounts
      * @param array<string,array{string,int}> $metrics
      * @param \Closure(string,int):void|null  $onView  record additional data in the same write transaction
      */
-    public function record(string $kind, string $id, array $metrics = [], ?string $engagementDay = null, ?\Closure $onView = null): ?string
+    public function record(string $kind, string $id, array $metrics = [], ?string $engagementDay = null, ?\Closure $onView = null, ?DetailReceipt $receipt = null): ?string
     {
         if ('post' === $kind) {
             if (!($this->posts->forIds([$id])[$id] ?? null)?->isPublished()) {
@@ -62,6 +64,11 @@ final readonly class ViewCounts
         $today = $now->setTime(12, 0);
         $day = $today->format('Y-m-d');
         $engagement = null !== $engagementDay;
+        // Hybrid details describe an already counted page. Never link an old open
+        // page to a new day's visitor, or create a visit without a page total.
+        if (null !== $receipt && ($engagementDay ?? $day) !== $receipt->day) {
+            return null;
+        }
         if ($engagement) {
             // The browser echoes the site day from the view response, never a visitor or session ID.
             if (!in_array($engagementDay, [$day, $today->modify('-1 day')->format('Y-m-d')], true)
@@ -72,10 +79,15 @@ final readonly class ViewCounts
         } elseif ($metrics) {
             $metrics['hour'] = [$now->format('H').':00', 1];
         }
+
         // Keep all increments for one request together.
-        $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day, $now, $onView): void {
+        return $this->db->transactional(function () use ($kind, $id, $metrics, $engagement, $day, $now, $onView, $receipt): ?string {
             $mysql = $this->db->getDatabasePlatform() instanceof AbstractMySQLPlatform;
-            if (!$engagement) {
+            if (null !== $receipt) {
+                if (!$this->claim($kind, $id, $receipt, $engagement)) {
+                    return null;
+                }
+            } elseif (!$engagement) {
                 $this->db->executeStatement(
                     'INSERT INTO plugin_analytics_daily (kind, content_id, day, views) VALUES (?, ?, ?, 1) '.
                     ($mysql ? 'ON DUPLICATE KEY UPDATE views = views + 1'
@@ -101,21 +113,59 @@ final readonly class ViewCounts
                     $params,
                 );
             }
-        });
 
-        return $day;
+            return $day;
+        });
+    }
+
+    /** Claim the event in the same transaction as its metrics, including lock fallback. */
+    private function claim(string $kind, string $id, DetailReceipt $receipt, bool $engagement): bool
+    {
+        if ($engagement) {
+            return 1 === (int) $this->db->executeStatement(
+                'UPDATE plugin_analytics_receipts SET sampled = 1 WHERE digest = ? AND sampled = 0',
+                [$receipt->digest],
+            );
+        }
+
+        // All claims for a page and day serialize on its total. SQLite needs a
+        // write first to avoid upgrading a stale read snapshot under load.
+        $filter = ' WHERE kind = ? AND content_id = ? AND day = ?';
+        $params = [$kind, $id, $receipt->day];
+        $sqlite = $this->db->getDatabasePlatform() instanceof SQLitePlatform;
+        if ($sqlite) {
+            $this->db->executeStatement('UPDATE plugin_analytics_daily SET views = views'.$filter, $params);
+        }
+        $views = (int) $this->db->fetchOne('SELECT views FROM plugin_analytics_daily'.$filter.($sqlite ? '' : ' FOR UPDATE'), $params);
+        if (!$views || $this->db->fetchOne('SELECT 1 FROM plugin_analytics_receipts WHERE digest = ?', [$receipt->digest])) {
+            return false;
+        }
+
+        // Every audience view has exactly one source. Even a fresh event key
+        // cannot account for more views than the page actually received.
+        if ($views <= (int) $this->db->fetchOne('SELECT SUM(hits) FROM plugin_analytics_metrics'.$filter." AND metric = 'source'", $params)) {
+            return false;
+        }
+        $this->db->insert('plugin_analytics_receipts', ['digest' => $receipt->digest, 'day' => $receipt->day, 'sampled' => 0]);
+
+        return true;
     }
 
     public function prune(int $retention): int
     {
-        $visitorCutoff = $this->today()->modify('-89 days')->format('Y-m-d');
-        if ($retention < 1) {
-            return (int) $this->db->executeStatement('DELETE FROM plugin_analytics_visits WHERE day < ?', [$visitorCutoff]);
-        }
-        $cutoff = $this->today()->modify('-'.($retention - 1).' days')->format('Y-m-d');
+        $today = $this->today();
+        $visitorCutoff = $today->modify('-89 days')->format('Y-m-d');
+        $yesterday = $today->modify('-1 day')->format('Y-m-d');
 
-        return $this->db->transactional(function () use ($cutoff, $visitorCutoff): int {
-            return (int) $this->db->executeStatement('DELETE FROM plugin_analytics_daily WHERE day < ?', [$cutoff])
+        return $this->db->transactional(function () use ($today, $yesterday, $retention, $visitorCutoff): int {
+            // Samples can arrive the day after a view, even with unlimited retention.
+            $removed = (int) $this->db->executeStatement('DELETE FROM plugin_analytics_receipts WHERE day < ?', [$yesterday]);
+            if ($retention < 1) {
+                return $removed + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_visits WHERE day < ?', [$visitorCutoff]);
+            }
+            $cutoff = $today->modify('-'.($retention - 1).' days')->format('Y-m-d');
+
+            return $removed + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_daily WHERE day < ?', [$cutoff])
                 + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_metrics WHERE day < ?', [$cutoff])
                 + (int) $this->db->executeStatement('DELETE FROM plugin_analytics_visits WHERE day < ?', [max($cutoff, $visitorCutoff)]);
         });

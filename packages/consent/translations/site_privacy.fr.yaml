@@ -10,6 +10,7 @@ Previous permissions may still apply.: Les autorisations précédentes peuvent r
 Some tools may still be running. Close this tab to stop them.: Certains outils peuvent encore être actifs. Fermez cet onglet pour les arrêter.
 Clearing site data can restart optional tools.: Effacer les données du site peut réactiver les outils facultatifs.
 This site counts page views even if you decline.: Ce site compte les pages vues même si vous refusez.
+This site counts page views even if you decline. You can turn off page counts separately.: Ce site compte les pages vues même si vous refusez. Vous pouvez désactiver ce comptage séparément.
 Choose whether to allow %purposes%.: Choisissez les outils à autoriser (%purposes%).
 and: et
 Optional features: Fonctionnalités facultatives

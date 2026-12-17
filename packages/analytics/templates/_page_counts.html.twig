@@ -1,0 +1,18 @@
+<details id="cms89-page-counts"{% if not independent %} data-optional-only{% endif %} hidden>
+    <summary>
+        <span data-count-on>{{ (independent ? 'Page counts are on' : 'CMS89 Analytics preferences')|trans({}, 'analytics_privacy', public_locale) }}</span>
+        <span data-count-off hidden>{{ 'Page counts are off'|trans({}, 'analytics_privacy', public_locale) }}</span>
+    </summary>
+    {% if independent %}
+        <p>{{ 'We count daily views per page without a visitor ID. You can stop CMS89 Analytics on this browser. We save only your opt-out preference for this setting.'|trans({}, 'analytics_privacy', public_locale) }}</p>
+    {% else %}
+        <p>{{ 'You can stop CMS89 Analytics on this browser independently of other tools. If you resume, your privacy settings still apply.'|trans({}, 'analytics_privacy', public_locale) }}</p>
+    {% endif %}
+    <button type="button" data-count-toggle>
+        <span data-count-on>{{ 'Stop CMS89 Analytics'|trans({}, 'analytics_privacy', public_locale) }}</span>
+        <span data-count-off hidden>{{ 'Resume counting on the next page'|trans({}, 'analytics_privacy', public_locale) }}</span>
+        <span data-count-retry hidden>{{ 'Try again'|trans({}, 'analytics_privacy', public_locale) }}</span>
+    </button>
+    <p data-count-temporary hidden>{{ 'Counting is paused in this tab only. Your browser could not save the choice for other tabs.'|trans({}, 'analytics_privacy', public_locale) }}</p>
+    <p role="status" hidden>{{ 'Your browser could not save this setting. Counting is paused on this page. Allow storage and try again.'|trans({}, 'analytics_privacy', public_locale) }}</p>
+</details>

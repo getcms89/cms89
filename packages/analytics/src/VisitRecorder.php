@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Analytics;
 
+use Cms89\Analytics\Domain\DetailReceipt;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -25,11 +26,11 @@ final readonly class VisitRecorder
     }
 
     /** @param array<string,array{string,int}> $metrics */
-    public function record(string $kind, string $id, array $metrics, #[\SensitiveParameter] ?string $token): ?string
+    public function record(string $kind, string $id, array $metrics, #[\SensitiveParameter] ?string $token, ?DetailReceipt $receipt = null): ?string
     {
         if (null === $token || !preg_match('/^[a-f0-9]{32}$/D', $token)) {
             // Storage can be blocked even when a visitor grants consent for this page.
-            return $this->views->record($kind, $id, $metrics);
+            return null === $receipt ? $this->views->record($kind, $id, $metrics) : null;
         }
         $browser = hash_hmac('sha256', 'cms89.analytics.'.$token, $this->secret);
         // Keep simultaneous tabs in one session without creating a lock file per browser.
@@ -43,14 +44,14 @@ final readonly class VisitRecorder
         }
         try {
             if (!$acquired) {
-                return $this->views->record($kind, $id, $metrics);
+                return $this->views->record($kind, $id, $metrics, receipt: $receipt);
             }
 
             // Keep publication checks outside the write transaction. SQLite cannot
             // upgrade an old read snapshot when another browser has just committed.
             return $this->views->record($kind, $id, $metrics, onView: function (string $day, int $timestamp) use ($browser, $kind, $id): void {
                 $this->visit($browser, $day, $timestamp, $kind, $id);
-            });
+            }, receipt: $receipt);
         } finally {
             try {
                 $lock->release();

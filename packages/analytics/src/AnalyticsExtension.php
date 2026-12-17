@@ -24,7 +24,7 @@ final class AnalyticsExtension extends AbstractExtension implements GlobalsInter
     public function overview(): array
     {
         $today = $this->counts->today();
-        if ('advanced' === $this->mode()) {
+        if (in_array($this->mode(), ['advanced', 'hybrid'], true)) {
             return $this->visits->overview($today);
         }
         $range = [$today->modify('-6 days')->format('Y-m-d'), $today->format('Y-m-d')];
@@ -40,6 +40,12 @@ final class AnalyticsExtension extends AbstractExtension implements GlobalsInter
     public function enabled(): bool
     {
         return $this->plugins->isEnabled('analytics');
+    }
+
+    public function pageCountControls(): bool
+    {
+        // A saved objection also applies after an administrator switches modes.
+        return true;
     }
 
     /**

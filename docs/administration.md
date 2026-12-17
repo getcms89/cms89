@@ -8,12 +8,18 @@ select **Views** beside a page or post. The report compares the selected dates
 with the preceding period. Select a title to see its reading activity, traffic
 sources, update history and the pages visitors viewed next.
 
-Basic collection counts visible pages and posts, including reloads. Under
-**Collection settings**, choose audience and engagement for source, language,
-device and reading reports, or **Advanced** to add unique browsers and sessions.
-Both require consent. Advanced saves a random ID in the visitor's browser for
-up to 90 days of use. Unique visitors are estimates of consenting browsers.
-Earlier page views cannot be used to reconstruct unique visitor counts.
+Review the [privacy checklist and sample notices](../packages/analytics/PRIVACY.md)
+before enabling independent page counts. **Hybrid** is the default on first
+activation. It counts visible pages and posts, including reloads, even if visitors
+decline optional reports. Only an explicit opt-in adds reading activity, traffic
+sources and sessions. Unique visitors estimate consenting browsers using a
+random ID for up to 90 days. Earlier page views cannot be linked retroactively.
+
+Upgrades preserve the current mode. Use **Collection settings** to switch modes.
+For totals alone choose **Basic**. To wait for permission for every view, choose
+**Basic · follow Consent Manager** and set the Analytics policy to opt-in.
+Link your privacy policy to `#cms89-page-counts` on a public page so visitors
+can stop or resume CMS89 Analytics independently of optional integrations.
 
 Schedule `bin/console cms89:analytics:prune` daily to remove old visitor records
 and apply the chosen retention window for totals. Disabling Analytics stops new

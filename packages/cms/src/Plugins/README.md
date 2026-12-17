@@ -151,6 +151,10 @@ and apiVersion: 4. Optional requires lists required plugin IDs; settingsRoute na
 an administrator route; stylesheets lists installed relative CSS paths.
 
 normalizeSettings() supplies defaults and validates the complete settings object.
+Since plugin API 4.5, `PluginDefinition::initialSettings` supplies optional
+defaults when a plugin has no stored state. The first state change saves those
+defaults unless an explicit configuration replaces them. Normalization still
+receives the saved array, even if empty, on upgrades and reactivation.
 Keep it deterministic and free of side effects: installed plugin validators remain
 available while disabled. Use PluginManager instead of state-table access:
 

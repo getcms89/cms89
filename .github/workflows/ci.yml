@@ -84,6 +84,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Check consent withdrawal and real history restores
+        run: |
+          npx playwright-core install --no-shell chromium
+          npm run test:consent-browser
       - name: Build and check admin JavaScript sizes
         run: npm run build
       - name: Verify shipped frontend assets

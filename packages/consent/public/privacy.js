@@ -10,6 +10,16 @@
     const expired = { allowed: null };
     const declined = { allowed: [] };
     const unavailable = Symbol('storage unavailable');
+    function renew(raw) {
+        try {
+            if (localStorage.getItem(storageKey) === raw) {
+                localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
+            }
+        } catch {
+            // Keep the renewal requirement in memory if the store is read-only.
+        }
+        return expired;
+    }
     function record(fallback = null) {
         let raw;
         try {
@@ -18,7 +28,12 @@
             return fallback;
         }
         try {
-            if (raw === null) return suppressDefaults ? null : automatic;
+            if (raw === null) {
+                // Older loaders deleted expiring grants. Do not start automatic
+                // categories the visitor declined just because that tab expired first.
+                if (stored === expired || stored?.expires <= Date.now()) return renew(raw);
+                return pending === null ? automatic : null;
+            }
             const saved = JSON.parse(raw);
             if (saved?.declined) return declined;
             if (saved?.renew) return expired;
@@ -31,15 +46,7 @@
                 saved.expires = Math.min(saved.expires, issued + lifetime(saved.allowed));
             }
             if ((saved?.visitor || identified || saved?.expires !== undefined) && !(saved.expires > Date.now())) {
-                if (localStorage.getItem(storageKey) !== raw) return null;
-                suppressDefaults = true;
-                try {
-                    // A missing record would opt previously declined purposes back in on automatic sites.
-                    localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
-                } catch {
-                    // A read-only store still contains an expired grant. Never reuse its ID.
-                }
-                return matches ? expired : null;
+                return renew(raw);
             }
             // Legacy, non-identifying grants had no expiry. Start their first renewal period on upgrade.
             if (matches && saved.allowed.length && !saved.expires) {
@@ -98,124 +105,174 @@
             same(a?.allowed ?? null, b?.allowed ?? null)
         );
     }
-    function restorePending() {
+    // A new document starts with the site's policy or a saved decision.
+    // The tab record can only narrow it. Keep the last observed tab value separate
+    // because a failed sessionStorage write must not erase the in-memory decision.
+    function readTab(fallback) {
         try {
             const raw = window.sessionStorage.getItem(unsavedKey);
             if (raw === null) return null;
             const saved = JSON.parse(raw);
-            // Older warning flags and choices from another script list grant nothing.
             return saved?.revision === revision && Array.isArray(saved.allowed) ? saved.allowed : [];
         } catch {
-            return null;
+            return fallback;
         }
     }
+    let tab = readTab(null);
+    let pending = tab;
     function rememberPending(next) {
         pending = next;
         try {
             if (next === null) window.sessionStorage.removeItem(unsavedKey);
             else window.sessionStorage.setItem(unsavedKey, JSON.stringify({ revision, allowed: next }));
-            return true;
+            tab = next;
         } catch {
-            return false;
+            // If neither store can commit a restriction, keep the warning and allow a retry.
         }
     }
-    let pending = restorePending();
-    let suppressDefaults = pending !== null;
+
     let stored;
     let expiryTimer;
     function setStored(next) {
         stored = next;
         clearTimeout(expiryTimer);
         if (stored?.expires) {
-            // Long grants exceed the browser's maximum timer delay. Recheck and reschedule.
+            // A long grant may require several timers. Each wake-up validates the current record.
             const delay = Math.min(2_147_483_647, Math.max(0, stored.expires - Date.now()));
             expiryTimer = setTimeout(() => reconcile(), delay);
         }
     }
-    setStored(record());
-    // A tab-local choice may restrict saved permissions, never grant new ones on reload.
-    let allowed = stored?.allowed ?? null;
-    if (pending !== null) {
-        allowed = stored?.expires ? pending.filter((key) => stored.allowed.includes(key)) : [];
+    function initialPermissions() {
+        const saved = stored?.allowed ?? null;
+        if (pending === null) return saved;
+        // A conflicting legacy record has no verified lifetime.
+        return stored?.expires ? pending.filter((key) => saved.includes(key)) : [];
     }
+    setStored(record());
+    let allowed = initialPermissions();
     const active = new Set();
     let withdrawn = false;
     let reloading = false;
     let syncDialog;
-    function reloadOnce() {
-        if (reloading) return;
-        reloading = true;
+
+    // Unloading the document is the only way to stop arbitrary third-party code.
+    // A verified tab restriction also protects the next load from a stale grant.
+    function canUnload() {
+        if (pending === null || stored === expired || stored?.expires <= Date.now()) return true;
+        const permits = (key) => pending.includes(key);
+        if (readTab(null)?.every(permits)) return true;
+        return stored ? stored.allowed?.every(permits) : !automatic;
+    }
+    function stop(force = false) {
         if (!withdrawn) {
             withdrawn = true;
             document.dispatchEvent(new Event('cms89:withdraw'));
         }
-        location.reload();
+        if (!reloading && (force || canUnload())) {
+            reloading = true;
+            location.reload();
+        }
     }
     function superseded(latest) {
         if (reloading) return true;
         if (!latest?.foreign || latest.foreign === stored?.foreign) return false;
         if (latest.refused) rememberPending(null);
-        reloadOnce();
+        stop(true);
         return true;
     }
-    function apply(next, reload = true) {
-        if (withdrawn || same(allowed, next)) return;
+    function apply(next) {
+        if (withdrawn) return stop();
+        if (same(allowed, next)) return;
         allowed = next;
         for (const category of active) {
-            if (!next?.includes(category)) {
-                withdrawn = true;
-                document.dispatchEvent(new Event('cms89:withdraw'));
-                if (reload) reloadOnce();
-                return;
-            }
+            if (!next?.includes(category)) return stop();
         }
         if (next?.length) document.dispatchEvent(new CustomEvent('cms89:privacy', { detail: next }));
     }
+
+    // Reads by delayed loaders, history restores, timers and other tabs all use
+    // the same transition. Never trust a cached document's copy of this tab.
     function reconcile(remote = false) {
+        if (reloading) return false;
+        const session = readTab(tab);
+        const tabChanged = !same(session, tab);
+        if (tabChanged) pending = tab = session;
         const latest = record(unavailable);
         if (superseded(latest)) return false;
         if (latest === unavailable) {
-            // Keep the last snapshot for conflict detection only. An unreadable grant
-            // cannot authorize a visitor ID or override a change from another tab.
-            if (remote || stored?.allowed?.length) {
-                const safeToReload = pending === null || stored?.allowed?.length === 0 || stored?.expires <= Date.now();
-                apply(null, safeToReload);
-                if (withdrawn && safeToReload) reloadOnce();
-            }
+            // Keep the last confirmed record for conflict detection and expiry only.
+            if (tabChanged || remote || stored?.allowed?.length) apply(null);
+            if (tabChanged && !withdrawn) syncDialog?.();
             return !withdrawn;
         }
+
         const previous = stored;
         setStored(latest);
         const current = stored?.allowed ?? null;
-        if (pending !== null) {
-            // A recovered grant cannot undo an unsaved refusal. A remote refusal
-            // can still restrict page-only grants and finish a deferred withdrawal.
-            if (remote || !same(previous?.allowed ?? null, current)) {
-                if (!withdrawn && same(current, pending)) {
-                    rememberPending(null);
-                    apply(current);
-                    if (!withdrawn) syncDialog?.();
-                    return !withdrawn;
-                }
-                apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
+        const changed =
+            !same(previous?.allowed ?? null, current) || (previous === automatic) !== (stored === automatic);
+        if (pending === null || tabChanged) {
+            if (tabChanged || changed || (allowed === null && current !== null)) {
+                apply(initialPermissions());
+                if (!withdrawn) syncDialog?.();
             }
-            // The storage event itself may have arrived while reads were blocked.
-            if (withdrawn && (stored || !automatic) && !current?.some((key) => !pending.includes(key))) {
-                if (current) rememberPending(null);
-                reloadOnce();
+        } else if (remote || changed || withdrawn) {
+            // A confirmed save can complete a pending decision. Otherwise a remote
+            // update may remove page-only permissions but can never widen them.
+            if (same(current, pending) || (withdrawn && current?.every((key) => pending.includes(key)))) {
+                rememberPending(null);
+                apply(current);
+                if (!withdrawn) syncDialog?.();
+            } else {
+                apply(allowed?.filter((key) => current?.includes(key)) ?? null);
             }
-            return !withdrawn;
-        }
-        // A temporary read failure can suspend an unchanged grant before scripts load.
-        if (
-            (allowed === null && current !== null) ||
-            !same(previous?.allowed ?? null, current) ||
-            (previous === automatic) !== (stored === automatic)
-        ) {
-            apply(current);
-            if (!withdrawn) syncDialog?.();
         }
         return !withdrawn;
+    }
+
+    function decide(next, openedWith) {
+        const current = record(unavailable);
+        if (superseded(current)) return;
+        if (current !== expired && current !== unavailable) {
+            if (!sameChoice(openedWith, current)) {
+                next = next.filter((category) => current?.allowed?.includes(category));
+            } else if (current !== automatic && pending === null && same(allowed, next)) {
+                return;
+            }
+        }
+        try {
+            if (current === unavailable) throw new Error('Cannot verify the current choice');
+            const saved = choice(next, current);
+            if (saved !== current) localStorage.setItem(storageKey, JSON.stringify(saved));
+            setStored(saved);
+            rememberPending(null);
+        } catch {
+            if (current !== unavailable) {
+                setStored(current);
+                if (current?.allowed?.some((key) => !next.includes(key))) {
+                    try {
+                        // Never turn a refusal into a first visit on automatic sites.
+                        localStorage.setItem(storageKey, JSON.stringify({ declined: true }));
+                        setStored(declined);
+                    } catch {
+                        // The previous grant may still be present.
+                    }
+                }
+            }
+            if (stored === automatic) setStored(null);
+            pending = next;
+            // Another tab's refusal may become readable again before this retry.
+            const recovered = record(unavailable);
+            if (superseded(recovered)) return;
+            if (recovered !== unavailable) {
+                if (!sameChoice(stored, recovered)) {
+                    next = next.filter((category) => recovered?.allowed?.includes(category));
+                }
+                setStored(recovered);
+            }
+            rememberPending(next);
+        }
+        apply(next);
     }
 
     // Install before any placement. A delayed script can execute before a queued storage event.
@@ -343,74 +400,24 @@
                 warning.focus({ preventScroll: true });
             }
             function save(next) {
-                if (withdrawn && warning.hidden) return;
-                const current = record(unavailable);
-                if (superseded(current)) return;
-                if (current !== expired && current !== unavailable) {
-                    // A renewal in another tab can keep the same categories. Honor both choices.
-                    if (!sameChoice(openedWith, current)) {
-                        next = next.filter((category) => current?.allowed?.includes(category));
-                    } else if (current !== automatic && warning.hidden && same(allowed, next)) {
-                        close();
-                        return;
-                    }
-                }
-                try {
-                    if (current === unavailable) throw new Error('Cannot verify the current choice');
-                    const saved = choice(next, current);
-                    // A concurrent renewal may already have saved the surviving choices.
-                    if (saved !== current) localStorage.setItem(storageKey, JSON.stringify(saved));
-                    setStored(saved);
-                    suppressDefaults = false;
-                } catch {
-                    // A failed read is not a deletion. Keep the last confirmed snapshot for retries.
-                    if (current !== unavailable) {
-                        setStored(current);
-                        if (current?.allowed?.some((key) => !next.includes(key))) {
-                            try {
-                                // A compact refusal survives a quota error without enabling
-                                // automatic tools or letting a stale dialog renew the grant.
-                                localStorage.setItem(storageKey, JSON.stringify({ declined: true }));
-                                setStored(declined);
-                            } catch {
-                                // The previous grant may still be present.
-                            }
-                        }
-                    }
-                    suppressDefaults = true;
-                    // A missing choice is still the same snapshot after suppressing automatic defaults.
-                    if (stored === automatic) setStored(null);
-                    pending = next;
-                    // A queued refusal may become readable between the failed save and this retry.
-                    const recovered = record(unavailable);
-                    if (superseded(recovered)) return;
-                    if (recovered !== unavailable) {
-                        if (!sameChoice(stored, recovered)) {
-                            next = next.filter((category) => recovered?.allowed?.includes(category));
-                        }
-                        setStored(recovered);
-                    }
-                    const remembered = rememberPending(next);
+                if (reloading || (withdrawn && pending === null)) return;
+                decide(next, openedWith);
+                if (pending !== null) {
                     openedWith = stored;
-                    apply(next, false);
-                    reflectSelection(next);
+                    reflectSelection(pending);
                     showWarning();
-                    // Unload page-only scripts, but never reload into a grant we failed to revoke.
-                    if (withdrawn && !stored?.allowed?.some((category) => !next.includes(category))) {
-                        // Never reload into automatic collection without a refusal or a fallback.
-                        if (automatic && !stored && !remembered) return;
-                        reloadOnce();
-                    }
-                    return;
+                } else {
+                    warning.hidden = true;
+                    close();
                 }
-                rememberPending(null);
-                warning.hidden = true;
-                close();
-                if (withdrawn) reloadOnce();
-                else apply(next);
             }
 
             syncDialog = () => {
+                if (pending !== null) {
+                    show();
+                    showWarning();
+                    return;
+                }
                 warning.hidden = true;
                 if (policy !== 'silent' && (allowed === null || stored === automatic)) show();
                 else close();
@@ -451,10 +458,7 @@
                     document.documentElement.style.setProperty('--cms-privacy-height', height + 'px');
                 }).observe(dialog);
             }
-            if (pending !== null) {
-                show();
-                showWarning();
-            } else syncDialog();
+            syncDialog();
         },
         { once: true },
     );

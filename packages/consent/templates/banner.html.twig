@@ -20,6 +20,7 @@
                 {% else %}
                     {{ 'Clearing site data can restart optional tools.'|trans({}, 'site_privacy', public_locale) }}
                 {% endif %}
+                <span data-running hidden>{{ 'Some tools may still be running. Close this tab to stop them.'|trans({}, 'site_privacy', public_locale) }}</span>
             </p>
             {% if options.message %}<p class="privacy-description">{{ options.message }}</p>{% endif %}
             {% if options.policy != 'optin' %}

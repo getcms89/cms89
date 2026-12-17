@@ -133,7 +133,11 @@
         if (latest === unavailable) {
             // Keep the last snapshot for conflict detection only. An unreadable grant
             // cannot authorize a visitor ID or override a change from another tab.
-            if (remote || stored?.allowed?.length) apply(null, pending === null || stored?.allowed?.length === 0);
+            if (remote || stored?.allowed?.length) {
+                const safeToReload = pending === null || stored?.allowed?.length === 0 || stored?.expires <= Date.now();
+                apply(null, safeToReload);
+                if (withdrawn && safeToReload) reloadOnce();
+            }
             return !withdrawn;
         }
         const previous = stored?.allowed ?? null;
@@ -143,11 +147,13 @@
             // A recovered grant cannot undo an unsaved refusal. A remote refusal
             // can still restrict page-only grants and finish a deferred withdrawal.
             if (remote || !same(previous, current)) {
-                apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
                 if (!withdrawn && same(current, pending)) {
                     rememberPending(null);
-                    syncDialog?.();
+                    apply(current);
+                    if (!withdrawn) syncDialog?.();
+                    return !withdrawn;
                 }
+                apply(allowed?.filter((key) => current?.includes(key)) ?? null, false);
             }
             // The storage event itself may have arrived while reads were blocked.
             if (withdrawn && !current?.some((key) => !pending.includes(key))) {

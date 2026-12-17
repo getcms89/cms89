@@ -400,6 +400,19 @@ test('a failed withdrawal survives the forced reload before any saved visitor ID
     }
 });
 
+test('a later matching save in another tab completes an unsaved grant after navigation', () => {
+    const choice = JSON.stringify({ revision: 'v1', allowed: ['analytics'] });
+    const next = page(null, { unsaved: choice });
+    assert.equal(next.document.querySelector('script[src]'), null);
+    next.localStorage.setItem(storageKey, choice);
+    next.window.dispatchEvent(Object.assign(new next.window.Event('storage'), { key: storageKey }));
+    assert.equal(next.document.querySelectorAll('script[src]').length, 1);
+    assert.equal(next.window.cms89Privacy.allows('analytics'), true);
+    assert.equal(next.window.sessionStorage.getItem(storageKey + ':unsaved'), null);
+    assert.equal(next.document.querySelector('[role=alert]').hidden, true);
+    next.window.close();
+});
+
 test('a partial choice in session storage restricts but never expands saved permissions', () => {
     const unsaved = JSON.stringify({ revision: 'v1', allowed: ['functional'] });
     for (const allowed of [['analytics'], ['analytics', 'functional']]) {
@@ -824,6 +837,25 @@ test('a queued remote withdrawal cannot be undone by stale local choices', () =>
     assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)).allowed, []);
     assert.equal(window.cms89Privacy.allows('analytics'), false);
     assert.equal(document.head.textContent.includes('window.optional'), false);
+    assert.equal(reloads(), 1);
+    window.close();
+});
+
+test('an active tracker still expires when storage becomes unreadable during a retry', () => {
+    let time = Date.now();
+    const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+    const { document, window, context, timer, reloads } = page(saved, {
+        single: true,
+        advanced: true,
+        now: () => time,
+    });
+    assert.equal(document.querySelectorAll('script[src]').length, 1);
+    document.querySelector('[data-open]').click();
+    context.localStorage = null;
+    document.querySelector('[data-accept]').click();
+    assert.equal(reloads(), 0);
+    time = saved.expires;
+    timer().run();
     assert.equal(reloads(), 1);
     window.close();
 });

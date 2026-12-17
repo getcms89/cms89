@@ -10,23 +10,26 @@
     const expired = { allowed: null };
     const declined = { allowed: [] };
     const unavailable = Symbol('storage unavailable');
-    function renew(raw) {
+    function readStored() {
         try {
-            if (localStorage.getItem(storageKey) === raw) {
-                localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
-            }
+            return localStorage.getItem(storageKey);
+        } catch {
+            return unavailable;
+        }
+    }
+    function renew(raw) {
+        // A changed or unreadable snapshot is not permission to renew from an old form.
+        if (readStored() !== raw) return unavailable;
+        try {
+            localStorage.setItem(storageKey, JSON.stringify({ renew: true }));
         } catch {
             // Keep the renewal requirement in memory if the store is read-only.
         }
         return expired;
     }
-    function record(fallback = null) {
-        let raw;
-        try {
-            raw = localStorage.getItem(storageKey);
-        } catch {
-            return fallback;
-        }
+    function record() {
+        const raw = readStored();
+        if (raw === unavailable) return unavailable;
         try {
             if (raw === null) {
                 // Older loaders deleted expiring grants. Do not start automatic
@@ -55,7 +58,7 @@
                 if (pending !== null && !same(saved.allowed, pending)) return saved;
                 saved.issued = Date.now();
                 saved.expires = saved.issued + lifetime(saved.allowed);
-                if (localStorage.getItem(storageKey) !== raw) return null;
+                if (readStored() !== raw) return unavailable;
                 localStorage.setItem(storageKey, JSON.stringify(saved));
             }
             // A choice from another script list grants nothing here. Keep its identity
@@ -149,7 +152,7 @@
         return stored?.expires ? pending.filter((key) => saved.includes(key)) : [];
     }
     // Unknown storage can conceal an older grant. Only a verified absence is safe.
-    setStored(record(unavailable));
+    setStored(record());
     let allowed = initialPermissions();
     const active = new Set();
     let withdrawn = false;
@@ -199,7 +202,7 @@
         const session = readTab(tab);
         const tabChanged = !same(session, tab);
         if (tabChanged) pending = tab = session;
-        const latest = record(unavailable);
+        const latest = record();
         if (superseded(latest)) return false;
         if (latest === unavailable) {
             // Keep the last confirmed record for conflict detection and expiry only.
@@ -233,7 +236,7 @@
     }
 
     function decide(next, openedWith) {
-        const current = record(unavailable);
+        const current = record();
         if (superseded(current)) return;
         if (current !== expired && current !== unavailable) {
             if (!sameChoice(openedWith, current)) {
@@ -264,7 +267,7 @@
             if (stored === automatic) setStored(null);
             pending = next;
             // Another tab's refusal may become readable again before this retry.
-            const recovered = record(unavailable);
+            const recovered = record();
             if (superseded(recovered)) return;
             if (recovered !== unavailable) {
                 if (!sameChoice(stored, recovered)) {

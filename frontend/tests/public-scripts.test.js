@@ -1538,6 +1538,36 @@ test('a remote refusal still takes precedence when the old grant expires in an o
     window.close();
 });
 
+test('a change detected while marking expiry prevents a stale form overwriting another tab', () => {
+    for (const legacy of [false, true]) {
+        let time = Date.now();
+        const saved = { revision: 'v1', allowed: ['analytics'], visitor: 'a'.repeat(32), expires: time + 1000 };
+        const { document, localStorage, window, context } = page(saved, { advanced: true, now: () => time });
+        document.querySelector('[data-open]').click();
+        time = saved.expires;
+        if (legacy) localStorage.removeItem(storageKey);
+
+        const refusal = { revision: 'v1', allowed: [] };
+        let reads = 0;
+        let writes = 0;
+        context.localStorage = {
+            getItem(key) {
+                if (++reads === 2) localStorage.setItem(storageKey, JSON.stringify(refusal));
+                return localStorage.getItem(key);
+            },
+            setItem(key, value) {
+                writes++;
+                localStorage.setItem(key, value);
+            },
+        };
+        document.querySelector('[data-save]').click();
+        assert.equal(writes, 0);
+        assert.deepEqual(JSON.parse(localStorage.getItem(storageKey)), refusal);
+        assert.equal(window.cms89Privacy.visitor(), null);
+        window.close();
+    }
+});
+
 test('a concurrent renewal with the same categories cannot grant extras from an older dialog', () => {
     for (const queued of [true, false]) {
         let time = Date.now();

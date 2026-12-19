@@ -274,16 +274,10 @@ final class MemberAccountTest extends WebTestCase
         $this->browser->submitForm('Send verification codes', $fields);
         self::assertResponseRedirects('/account/security#confirm-email', 303);
         self::assertEmailCount(2);
-        $codes = [];
-        foreach (self::getMailerMessages() as $message) {
-            self::assertInstanceOf(Email::class, $message);
-            self::assertSame(1, preg_match('/^[a-f0-9]{10}$/m', $message->getTextBody(), $matches));
-            $codes[$message->getTo()[0]->getAddress()] = $matches[0];
-        }
+        $proof = $this->emailProofFromMessages();
         $this->browser->followRedirect();
         self::assertSelectorExists('#confirm-email[open]');
-        $proof = ['confirm_email[currentCode]' => $codes['reader@example.test'], 'confirm_email[newCode]' => $codes['next@example.test']];
-        $this->browser->submitForm('Confirm email change', ['confirm_email[currentCode]' => 'ffffffffff' === $codes['reader@example.test'] ? '0000000000' : 'ffffffffff'] + $proof);
+        $this->browser->submitForm('Confirm email change', ['confirm_email[currentCode]' => 'ffffffffff' === $proof['confirm_email[currentCode]'] ? '0000000000' : 'ffffffffff'] + $proof);
         self::assertResponseStatusCodeSame(422);
         self::assertNull(self::getContainer()->get(UserRepository::class)->findByEmail('next@example.test'));
         $this->browser->submitForm('Confirm email change', $proof);
@@ -292,6 +286,41 @@ final class MemberAccountTest extends WebTestCase
         $this->browser->request('GET', '/account');
         self::assertSelectorTextContains('h1', 'Existing reader');
         self::assertNull(self::getContainer()->get(UserRepository::class)->findByEmail('reader@example.test'));
+    }
+
+    public function testNewEmailCodesHaveTheirOwnConfirmationLimit(): void
+    {
+        $this->signIn('reader');
+        $this->browser->request('GET', '/account/security');
+        $fields = ['change_email[email]' => 'next@example.test', 'change_email[currentPassword]' => 'reader-password-123'];
+        $this->browser->submitForm('Send verification codes', $fields);
+        $first = $this->emailProofFromMessages();
+        $this->browser->followRedirect();
+        $wrong = ['confirm_email[currentCode]' => 'ffffffffff' === $first['confirm_email[currentCode]'] ? '0000000000' : 'ffffffffff'] + $first;
+        for ($i = 0; $i < 3; ++$i) {
+            $this->browser->submitForm('Confirm email change', $wrong);
+            self::assertResponseStatusCodeSame(422);
+        }
+        $this->browser->submitForm('Confirm email change', $first);
+        self::assertResponseStatusCodeSame(429);
+        $this->browser->submitForm('Send verification codes', $fields);
+        self::assertResponseRedirects('/account/security#confirm-email', 303);
+        $replacement = $this->emailProofFromMessages();
+        $this->browser->followRedirect();
+        $this->browser->submitForm('Confirm email change', $replacement);
+        self::assertResponseRedirects('/login', 303);
+    }
+
+    private function emailProofFromMessages(): array
+    {
+        $codes = [];
+        foreach (self::getMailerMessages() as $message) {
+            self::assertInstanceOf(Email::class, $message);
+            self::assertSame(1, preg_match('/^[a-f0-9]{10}$/m', $message->getTextBody(), $matches));
+            $codes[$message->getTo()[0]->getAddress()] = $matches[0];
+        }
+
+        return ['confirm_email[currentCode]' => $codes['reader@example.test'], 'confirm_email[newCode]' => $codes['next@example.test']];
     }
 
     public function testNameOnlyProfileChangeKeepsPasswordAndLogsOut(): void

@@ -401,7 +401,9 @@ directory entries and events when available.
 
 Under **Security**, enter your current password to change your password or
 request an email change. Keep the same browser session and enter the codes
-from both inboxes within 15 minutes. A new request replaces the previous codes.
+from both inboxes within 15 minutes. A new request replaces the previous codes
+and gives you three fresh confirmation attempts. Requests for new codes remain
+limited to three per account in 15 minutes.
 Your current address remains active until you confirm both codes. If you have
 lost access to the old inbox, contact the site administrator.
 

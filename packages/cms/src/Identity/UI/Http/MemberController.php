@@ -199,7 +199,12 @@ final class MemberController extends AbstractController
             if (!$form->isValid()) {
                 break;
             }
-            if (!$limiter->create($action.'|'.$account->id)->consume()->isAccepted()) {
+            // Reissuing codes starts a new confirmation budget. Sending stays limited per account.
+            $limitKey = $action.'|'.$account->id;
+            if ('confirm' === $action) {
+                $limitKey .= '|'.$pending['token'];
+            }
+            if (!$limiter->create($limitKey)->consume()->isAccepted()) {
                 $form->addError($this->refusal('Too many attempts. Please wait a while before trying again.'));
                 $status = 429;
                 break;

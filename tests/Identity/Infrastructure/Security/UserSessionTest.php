@@ -84,9 +84,12 @@ final class UserSessionTest extends WebTestCase
     {
         $user = self::getContainer()->get(UserRepository::class)->find($this->editorId);
         self::assertNotNull($user);
-        $oldSession = unserialize(serialize(new SecurityUser($user)));
+        $oldSession = new SecurityUser($user);
         $users = self::getContainer()->get(ManageUsers::class);
         $users->update($this->editorId, 'renamed@example.test', 'editor', true, null, 'admin@example.test', 1);
+        self::getContainer()->get(EntityManagerInterface::class)->refresh($user);
+        self::assertSame(1, $oldSession->getVersion());
+        self::assertSame('editor@example.test', $oldSession->getUserIdentifier());
         $refreshed = self::getContainer()->get(UserProvider::class)->refreshUser($oldSession);
         self::assertSame($this->editorId, $refreshed->getId());
         self::assertSame('renamed@example.test', $refreshed->getUserIdentifier());

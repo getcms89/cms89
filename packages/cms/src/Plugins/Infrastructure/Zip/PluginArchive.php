@@ -110,7 +110,8 @@ final class PluginArchive
                 throw new UserFacingError('The bundle namespace is already installed by Composer.');
             }
         }
-        $this->dependencies($composer, $registry, $version);
+        $this->checkDependents($registry, $package, $version);
+        $this->dependencies($composer, $registry);
 
         return compact('id', 'bundle', 'namespace', 'package', 'version');
     }
@@ -127,14 +128,13 @@ final class PluginArchive
     }
 
     /** @param array<string, mixed> $composer */
-    private function dependencies(array $composer, ZipRegistry $registry, string $version): void
+    private function dependencies(array $composer, ZipRegistry $registry): void
     {
         if (!isset($composer['require']['cms89/plugin-api']) || !is_array($composer['require']) || !is_array($composer['conflict'] ?? [])) {
             throw new UserFacingError('Declare the required cms89/plugin-api version in composer.json.');
         }
         $versions = array_column($registry->entries, 'version', 'package');
         unset($versions[$composer['name']]);
-        $this->checkDependents($registry, $composer['name'], $version);
         foreach (['require', 'conflict'] as $group) {
             foreach ($composer[$group] ?? [] as $name => $constraint) {
                 if (!is_string($name) || !is_string($constraint)) {
@@ -168,34 +168,83 @@ final class PluginArchive
             if (($manifest['name'] ?? null) !== $entry['package']) {
                 throw new UserFacingError('Unexpected package in the installed manifest for '.$entry['package'].'.');
             }
-            $this->dependencies($manifest, $registry, $entry['version']);
+            $this->dependencies($manifest, $registry);
+        }
+        if ($registry->entries) {
+            $this->checkConstraints($registry, array_column($registry->entries, 'version', 'package'));
         }
     }
 
     public function checkDependents(ZipRegistry $registry, string $package, ?string $version): void
     {
+        $this->checkConstraints($registry, [$package => $version]);
+    }
+
+    /** @param array<string, ?string> $versions A null version means removal. */
+    private function checkConstraints(ZipRegistry $registry, array $versions): void
+    {
+        foreach ($this->dependentManifests($registry, $versions) as $existing) {
+            $name = $existing['name'] ?? 'the root project';
+            foreach (array_intersect_key($existing['require'] ?? [], $versions) as $package => $required) {
+                $version = $versions[$package];
+                if (is_string($required) && (null === $version || !Semver::satisfies($version, $required))) {
+                    throw new UserFacingError($name.' requires '.$package.' '.$required.'.');
+                }
+            }
+            foreach (array_intersect_key($existing['conflict'] ?? [], $versions) as $package => $conflict) {
+                $version = $versions[$package];
+                if (null !== $version && is_string($conflict) && Semver::satisfies($version, $conflict)) {
+                    throw new UserFacingError('This version conflicts with '.$name.'.');
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string, ?string> $versions
+     *
+     * @return iterable<array<string, mixed>>
+     */
+    private function dependentManifests(ZipRegistry $registry, array $versions): iterable
+    {
         $paths = [];
         foreach ($registry->entries as $entry) {
-            if ($entry['package'] === $package) {
-                continue;
+            if (!array_key_exists($entry['package'], $versions)) {
+                $paths[] = $registry->root.'/'.$entry['directory'];
             }
-            $paths[] = $registry->root.'/'.$entry['directory'];
         }
-        foreach (InstalledVersions::getInstalledPackagesByType('symfony-bundle') as $installed) {
-            $paths[] = InstalledVersions::getInstallPath($installed);
+        // Composer cannot see ZIP packages. Check the host and all installed package types once.
+        foreach (InstalledVersions::getAllRawData() as $data) {
+            $paths[] = $data['root']['install_path'];
+            foreach ($data['versions'] as $package) {
+                if (isset($package['install_path'])) {
+                    $paths[] = $package['install_path'];
+                }
+            }
         }
-        foreach ($paths as $path) {
+        $seen = [];
+        foreach (array_unique($paths) as $path) {
             if (!$path || !is_file($path.'/composer.json')) {
                 continue;
             }
             $existing = json_decode(file_get_contents($path.'/composer.json'), true);
-            $conflict = $existing['conflict'][$package] ?? null;
-            $required = $existing['require'][$package] ?? null;
-            if (is_string($required) && (null === $version || !Semver::satisfies($version, $required))) {
-                throw new UserFacingError($existing['name'].' requires '.$package.' '.$required.'.');
+            if (is_array($existing)) {
+                $seen[$existing['name'] ?? ''] = true;
+                yield $existing;
             }
-            if (null !== $version && is_string($conflict) && Semver::satisfies($version, $conflict)) {
-                throw new UserFacingError('This version conflicts with '.$existing['name'].'.');
+        }
+
+        // Metapackages and distributions without composer.json only have installed metadata.
+        foreach (ClassLoader::getRegisteredLoaders() as $vendor => $loader) {
+            $file = $vendor.'/composer/installed.json';
+            if (!is_file($file)) {
+                continue;
+            }
+            $installed = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+            foreach ($installed['packages'] ?? $installed as $package) {
+                if (!isset($seen[$package['name']])) {
+                    yield $package;
+                }
             }
         }
     }

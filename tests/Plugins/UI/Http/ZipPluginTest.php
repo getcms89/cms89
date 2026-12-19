@@ -11,6 +11,8 @@ use Cms89\Cms\Identity\Infrastructure\Security\SecurityUser;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Infrastructure\Zip\ZipRegistry;
+use Composer\Autoload\ClassLoader;
+use Composer\InstalledVersions;
 use Doctrine\Migrations\Version\Direction;
 use Doctrine\Migrations\Version\ExecutionResult;
 use Doctrine\Migrations\Version\Version;
@@ -415,6 +417,49 @@ final class ZipPluginTest extends WebTestCase
         self::assertFileDoesNotExist($this->assets.'/.cms89-install');
         self::assertFileDoesNotExist($this->root.'/.assets-sample-zip');
         $this->checkRetirement($previous);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testRootAndLibraryConflictsRejectZipUploads(): void
+    {
+        $this->login();
+        $this->archive();
+        $data = InstalledVersions::getAllRawData()[0];
+        $fs = new Filesystem();
+        foreach (['project', 'library'] as $type) {
+            $path = $this->path.'.build/'.$type;
+            $name = 'example/'.$type;
+            $fs->dumpFile($path.'/composer.json', json_encode(['name' => $name, 'conflict' => ['example/sample-zip' => '<2']]));
+            $entry = ['name' => $name, 'type' => $type, 'install_path' => $path] + $data['root'];
+            InstalledVersions::reload(['root' => 'project' === $type ? $entry : $data['root'], 'versions' => [$name => $entry + ['dev_requirement' => false]]]);
+            $this->submit();
+            self::assertResponseStatusCodeSame(422);
+            self::assertSelectorTextContains('.form-errors', 'conflicts with '.$name);
+            self::assertFileDoesNotExist($this->root.'/installed.json');
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testMetapackageConflictsRejectZipUploadsWithoutAnInstallPath(): void
+    {
+        $this->login();
+        $this->archive();
+        $vendor = $this->path.'.build';
+        (new Filesystem())->dumpFile($vendor.'/composer/installed.json', json_encode(['packages' => [
+            ['name' => 'example/advisories', 'type' => 'metapackage', 'conflict' => ['example/sample-zip' => '<2']],
+        ]]));
+        $loader = new ClassLoader($vendor);
+        $loader->register();
+        try {
+            $this->submit();
+            self::assertResponseStatusCodeSame(422);
+            self::assertSelectorTextContains('.form-errors', 'conflicts with example/advisories');
+            self::assertFileDoesNotExist($this->root.'/installed.json');
+        } finally {
+            $loader->unregister();
+        }
     }
 
     public function testComposerChecksInstalledZipRequirementsAfterVendorChanges(): void

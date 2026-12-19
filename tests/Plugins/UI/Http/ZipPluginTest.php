@@ -394,6 +394,42 @@ final class ZipPluginTest extends WebTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function testInterruptedFirstAssetPublicationMustBeResumedBeforeUninstall(): void
+    {
+        $user = $this->login();
+        $this->archive('no-assets');
+        $this->submit();
+        self::assertResponseStatusCodeSame(303);
+        self::assertDirectoryDoesNotExist($this->assets);
+        $previous = $this->installedDirectory();
+        $this->restart($user);
+
+        $this->archive('', '1.3.0');
+        $token = bin2hex(random_bytes(16));
+        $fs = new Filesystem();
+        $fs->dumpFile($this->assets.'/sample.css', 'body {color: blue}');
+        $fs->dumpFile($this->assets.'/.cms89-install', $token);
+        $fs->dumpFile($this->root.'/.assets-sample-zip', hash_file('sha256', $this->path).':'.$token);
+
+        $page = $this->client->request('GET', '/admin/plugins/sample-zip/zip/uninstall');
+        $form = $page->selectButton('Uninstall plugin')->form();
+        $form['form[confirm]']->tick();
+        $this->client->submit($form);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.form-errors', 'interrupted');
+        self::assertSame($previous, $this->installedDirectory());
+        self::assertFileExists($this->assets.'/sample.css');
+
+        $this->updateZip();
+        self::assertResponseRedirects('/admin/plugins#plugin-sample-zip', 303);
+        self::assertFileDoesNotExist($this->root.'/.assets-sample-zip');
+        $this->checkRetirement($previous);
+        self::assertNotSame($previous, $this->installedDirectory());
+        self::assertSame('body {color: blue}', file_get_contents($this->assets.'/sample.css'));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testRetryUpdateReusesPublishedAssetsFromARepackedArchive(): void
     {
         $user = $this->login();
@@ -658,7 +694,9 @@ final class ZipPluginTest extends WebTestCase
                 }
                 MIGRATION);
         }
-        $zip->addFromString('sample/public/sample.css', '1.2.3' === $version ? 'body {}' : 'body {color: blue}');
+        if ('no-assets' !== $problem) {
+            $zip->addFromString('sample/public/sample.css', '1.2.3' === $version ? 'body {}' : 'body {color: blue}');
+        }
         if ('traversal' === $problem) {
             $zip->addFromString('sample/../escape.php', '');
         }

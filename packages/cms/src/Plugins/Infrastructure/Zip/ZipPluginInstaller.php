@@ -124,15 +124,19 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             $candidate = $target.'/candidate.json';
             $this->fs->dumpFile($candidate, json_encode($manifest, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
             $hadAssets = null !== $old && is_dir($old.'/public');
-            if ($hadAssets || is_dir($target.'/public')) {
-                $name = strtolower(substr($entry['bundle'], strlen($entry['namespace']), -6));
-                $destination = $this->kernel->getProjectDir().'/public/bundles/'.$name;
+            $name = strtolower(substr($entry['bundle'], strlen($entry['namespace']), -6));
+            $destination = $this->kernel->getProjectDir().'/public/bundles/'.$name;
+            $record = $registry->root.'/.assets-'.$id;
+            $source = $target.'/public';
+            // The interrupted release may be the first to publish assets. Only a retry can verify their contents.
+            if (!$hadAssets && !is_dir($source) && is_file($record) && file_exists($destination)) {
+                throw new UserFacingError('A previous installation was interrupted. Retry the ZIP containing the published assets first.');
+            }
+            if ($hadAssets || is_dir($source)) {
                 if (is_link($destination) && (!$hadAssets || realpath($destination) !== realpath($old.'/public'))) {
                     throw new UserFacingError('The public asset link belongs to a different package.');
                 }
-                $record = $registry->root.'/.assets-'.$id;
                 $hasMarker = $this->hasAssetReceipt($destination, $record);
-                $source = $target.'/public';
                 // A repacked ZIP can have exactly the files published before an interrupted registry swap.
                 $reuse = $hasMarker && is_dir($source)
                     && $this->assetsMatch($source, $destination, true)

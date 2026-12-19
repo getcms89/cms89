@@ -26,7 +26,7 @@ final readonly class ClassifiedsAccountNavigation implements MemberNavigationPro
 
         return [[
             'label' => $this->translations->trans('board.mine', domain: 'classifieds', locale: $locale),
-            'route' => 'cms89_classifieds_mine',
+            'route' => 'cms89_classifieds_mine', 'icon' => 'tag',
         ]];
     }
 }

@@ -312,7 +312,12 @@ links, native disclosures, CSRF, validation and publication rules.
 
 A layout must render slots.content. Keep a main element id main for Skip to
 content, visible focus, adequate contrast and mobile behavior. navigation is a
-list without its nav wrapper; account contains core account/workspace links.
+list without its nav wrapper. For signed-in visitors, the account slot contains
+a native disclosure with the visitor's identity, member sections, authorized
+workspace link and sign-out form. Render it once in the header where possible.
+Keep the panel clear of clipping containers. The trigger inherits the header
+colour. Style `.site-account-menu > summary` and `.site-account-panel` to
+customize the dropdown. The panel uses the theme's surface and text tokens.
 
 ~~~twig
 {{ slots.header }}
@@ -722,7 +727,7 @@ tokens above, and `--account-radius` for card corners (it falls back to
 
 To restyle them, target `.account-panel` (the single card on sign-in and similar
 screens), `.account-page` (My account and My comments), `.account-form`,
-`.account-actions`, `.account-links`, `.account-shortcuts` and `.account-comment`.
+`.account-actions`, `.account-links`, `.account-sections` and `.account-comment`.
 The core rules sit in `:where()`, so any ordinary theme selector wins.
 
 ## File and video document blocks

@@ -1,4 +1,5 @@
 {% extends administrator ? '@cms/admin/plugin_workspace.html.twig' : '@cms/public_base.html.twig' %}
+{% if not administrator %}{% set account_section = 'directory_mine' %}{% endif %}
 {% if not administrator %}{% set breadcrumb_parents = [{label: 'My account'|trans({}, 'directory', language), url: path('member_account')}, {label: 'My directory entries'|trans({}, 'directory', language), url: path('directory_mine')}] %}{% endif %}
 {% block title %}{{ (entry ? 'Edit directory entry' : 'Add an entry')|trans({}, 'directory', language) }} · {{ administrator ? 'CMS89' : site_identity().name }}{% endblock %}
 {% block body %}

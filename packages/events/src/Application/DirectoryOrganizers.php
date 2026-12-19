@@ -34,6 +34,19 @@ final readonly class DirectoryOrganizers
             && null !== $this->accounts->emailById($owner) && $this->directory->stillOwns($owner, $reference);
     }
 
+    public function hasOwned(): bool
+    {
+        $owner = $this->identity->id();
+        if (null === $this->directory || null === $owner || null === $this->accounts->emailById($owner)) {
+            return false;
+        }
+
+        // Older Directory releases only expose the full list.
+        return method_exists($this->directory, 'hasPublishedForOwner')
+            ? $this->directory->hasPublishedForOwner($owner)
+            : [] !== $this->directory->publishedForOwner($owner);
+    }
+
     /** @return array<string, Organizer> */
     public function owned(): array
     {

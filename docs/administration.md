@@ -392,8 +392,18 @@ sessions and remembered logins are invalidated, so sign in again afterward.
 Administrators can open public registration in **Site settings → Visitor accounts**.
 It starts closed. Public signups always receive the User role and must verify their email
 before signing in or commenting. Existing accounts remain verified on upgrade.
-The public account area supports usernames, names, password changes and a private,
-paginated **My comments** history with moderation status.
+In the public header, open **My account** (the person icon on phones) to
+access your account sections or **Sign out**. Editors and administrators also
+have a **Workspace** shortcut. **Profile** lets you
+edit your username and display name. **My comments** shows your private history
+and moderation status. Enabled plugins add sections for your classified ads,
+directory entries and events when available.
+
+Under **Security**, enter your current password to change your password or
+request an email change. Keep the same browser session and enter the codes
+from both inboxes within 15 minutes. A new request replaces the previous codes.
+Your current address remains active until you confirm both codes. If you have
+lost access to the old inbox, contact the site administrator.
 
 Verification links expire after 24 hours; reset links after one hour. Tokens are
 random, stored as hashes, single-use and invalidated when account details change.

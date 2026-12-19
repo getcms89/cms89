@@ -96,7 +96,7 @@ final class MemberAccountTest extends WebTestCase
             self::assertSelectorNotExists('link[href*="/cms.css"]', $url);
         }
         $this->signIn('reader');
-        foreach (['/account', '/account/comments'] as $url) {
+        foreach (['/account', '/account/security', '/account/comments'] as $url) {
             $this->browser->request('GET', $url);
             self::assertResponseIsSuccessful($url);
             self::assertSelectorExists('body[data-theme="after-hours"] .after-main .account-page', $url);
@@ -195,28 +195,103 @@ final class MemberAccountTest extends WebTestCase
         self::assertResponseRedirects('/');
     }
 
-    public function testProfileRequiresCurrentPasswordAndSignsOutAfterSaving(): void
+    public function testSecurityRequiresCurrentPasswordAndSignsOutAfterSaving(): void
     {
         $this->signIn('reader');
         $this->browser->request('GET', '/account');
         self::assertSelectorTextContains('body', 'reader@example.test');
         self::assertSelectorNotExists('input[type="email"]');
-        $this->browser->submitForm('Save profile', [
-            'profile[displayName]' => 'New name', 'profile[currentPassword]' => 'wrong-password',
-            'profile[plainPassword][first]' => 'updated-password-123', 'profile[plainPassword][second]' => 'updated-password-123',
+        self::assertSelectorNotExists('input[type="password"]');
+        $this->browser->clickLink('Security');
+        self::assertSelectorExists('.account-sections a[aria-current="page"][href="/account/security"]');
+        $this->browser->submitForm('Change password', [
+            'change_password[currentPassword]' => 'wrong-password',
+            'change_password[plainPassword][first]' => 'updated-password-123', 'change_password[plainPassword][second]' => 'updated-password-123',
         ]);
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('body', 'The current password is incorrect');
-        $this->browser->submitForm('Save profile', [
-            'profile[displayName]' => 'New name', 'profile[currentPassword]' => 'reader-password-123',
-            'profile[plainPassword][first]' => 'updated-password-123', 'profile[plainPassword][second]' => 'updated-password-123',
+        self::assertSelectorTextContains('#password[open]', 'The current password is incorrect');
+        $this->browser->submitForm('Change password', [
+            'change_password[currentPassword]' => 'reader-password-123',
+            'change_password[plainPassword][first]' => 'updated-password-123', 'change_password[plainPassword][second]' => 'updated-password-123',
         ]);
         self::assertResponseRedirects('/login', 303);
         $this->browser->request('GET', '/account');
         self::assertResponseRedirects('http://localhost/login');
         $this->signIn('reader', 'updated-password-123');
         $this->browser->request('GET', '/account');
-        self::assertSelectorTextContains('h1', 'New name');
+        self::assertSelectorTextContains('h1', 'Existing reader');
+    }
+
+    public function testAccountMenuShowsOnlyAuthorizedLinksAndSignsOutEveryRole(): void
+    {
+        foreach (['reader', 'editor', 'admin'] as $role) {
+            $this->browser->restart();
+            $this->signIn($role);
+            $this->browser->request('GET', '/');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('.site-account-menu summary', 'My account');
+            self::assertSelectorTextContains('.site-account-identity', $role.'@example.test');
+            foreach (['/account', '/account/security', '/account/comments'] as $path) {
+                self::assertSelectorExists('.site-account-menu a[href="'.$path.'"]');
+            }
+            self::assertSelectorCount('reader' === $role ? 0 : 1, '.site-account-menu a[href="/admin"]');
+            self::assertSelectorExists('.site-account-menu form[method="post"][action="/logout"] input[name="_csrf_token"]');
+            $this->browser->submitForm('Sign out');
+            self::assertResponseRedirects('/');
+            $this->browser->followRedirect();
+            self::assertSelectorNotExists('.site-account-menu');
+            self::assertStringNotContainsString($role.'@example.test', (string) $this->browser->getResponse()->getContent());
+            $this->browser->request('GET', '/account');
+            self::assertResponseRedirects('http://localhost/login');
+        }
+    }
+
+    public function testWorkspaceUsersCanReachTheirOwnAccountFromThePublicHeader(): void
+    {
+        foreach (['admin', 'editor'] as $role) {
+            $this->browser->restart();
+            $this->signIn($role);
+            $this->browser->request('GET', '/account');
+            self::assertSelectorExists('header a[href="/account"]');
+            self::assertSelectorExists('header a[href="/admin"]');
+            self::assertSelectorNotExists('.account-sections a[href="/account/classifieds"]');
+            $this->browser->clickLink('Security');
+            self::assertSelectorTextContains('#email summary', $role.'@example.test');
+        }
+    }
+
+    public function testEmailChangeRequiresPasswordAndBothInboxes(): void
+    {
+        $this->signIn('reader');
+        $this->browser->request('GET', '/account/security');
+        $fields = ['change_email[email]' => 'next@example.test', 'change_email[currentPassword]' => 'reader-password-123'];
+        $this->browser->submitForm('Send verification codes', ['change_email[currentPassword]' => 'wrong'] + $fields);
+        self::assertResponseStatusCodeSame(422);
+        self::assertEmailCount(0);
+        $this->browser->submitForm('Send verification codes', ['change_email[email]' => 'ADMIN@example.test'] + $fields);
+        self::assertResponseStatusCodeSame(422);
+        self::assertEmailCount(0);
+        $this->browser->submitForm('Send verification codes', $fields);
+        self::assertResponseRedirects('/account/security#confirm-email', 303);
+        self::assertEmailCount(2);
+        $codes = [];
+        foreach (self::getMailerMessages() as $message) {
+            self::assertInstanceOf(Email::class, $message);
+            self::assertSame(1, preg_match('/^[a-f0-9]{10}$/m', $message->getTextBody(), $matches));
+            $codes[$message->getTo()[0]->getAddress()] = $matches[0];
+        }
+        $this->browser->followRedirect();
+        self::assertSelectorExists('#confirm-email[open]');
+        $proof = ['confirm_email[currentCode]' => $codes['reader@example.test'], 'confirm_email[newCode]' => $codes['next@example.test']];
+        $this->browser->submitForm('Confirm email change', ['confirm_email[currentCode]' => 'ffffffffff' === $codes['reader@example.test'] ? '0000000000' : 'ffffffffff'] + $proof);
+        self::assertResponseStatusCodeSame(422);
+        self::assertNull(self::getContainer()->get(UserRepository::class)->findByEmail('next@example.test'));
+        $this->browser->submitForm('Confirm email change', $proof);
+        self::assertResponseRedirects('/login', 303);
+        $this->signIn('next', 'reader-password-123');
+        $this->browser->request('GET', '/account');
+        self::assertSelectorTextContains('h1', 'Existing reader');
+        self::assertNull(self::getContainer()->get(UserRepository::class)->findByEmail('reader@example.test'));
     }
 
     public function testNameOnlyProfileChangeKeepsPasswordAndLogsOut(): void
@@ -225,8 +300,6 @@ final class MemberAccountTest extends WebTestCase
         $this->browser->request('GET', '/account');
         $this->browser->submitForm('Save profile', [
             'profile[displayName]' => 'Public pen name',
-            'profile[currentPassword]' => '',
-            'profile[plainPassword][first]' => '', 'profile[plainPassword][second]' => '',
         ]);
         self::assertResponseRedirects('/login', 303);
         $this->signIn('reader');
@@ -341,22 +414,22 @@ final class MemberAccountTest extends WebTestCase
         self::assertSelectorTextContains('title', 'Mes commentaires · Quartier');
         self::assertSelectorTextContains('.account-heading .eyebrow', 'Votre compte');
         self::assertSelectorTextContains('.account-heading h1', 'Mes commentaires');
-        self::assertSelectorTextContains('.account-heading a', 'Paramètres du compte');
+        self::assertSelectorTextContains('.account-sections a[href="/account"]', 'Profil');
         self::assertSelectorTextContains('.account-status', 'En attente de modération');
         self::assertSelectorTextContains('.account-comment .help-text', 'Publié en tant que existing-reader');
         self::assertSelectorTextContains('.account-pagination', 'Page 1 sur 2');
         self::assertSelectorTextContains('.account-pagination a', 'Suivant');
 
         $this->browser->request('GET', '/account');
-        self::assertSelectorTextContains('label[for="profile_currentPassword"]', 'Mot de passe actuel');
-        $this->browser->submitForm('Enregistrer le profil', [
-            'profile[displayName]' => 'Lectrice', 'profile[currentPassword]' => 'wrong-password',
-            'profile[plainPassword][first]' => 'updated-password-123', 'profile[plainPassword][second]' => 'updated-password-123',
+        $this->browser->clickLink('Sécurité');
+        self::assertSelectorTextContains('label[for="change_password_currentPassword"]', 'Mot de passe actuel');
+        $this->browser->submitForm('Modifier le mot de passe', [
+            'change_password[currentPassword]' => 'wrong-password',
+            'change_password[plainPassword][first]' => 'updated-password-123', 'change_password[plainPassword][second]' => 'updated-password-123',
         ]);
         self::assertSelectorTextContains('.form-alert', 'Le mot de passe actuel est incorrect.');
+        $this->browser->clickLink('Profil');
         $this->browser->submitForm('Enregistrer le profil', [
-            'profile[displayName]' => 'Lectrice', 'profile[currentPassword]' => '',
-            'profile[plainPassword][first]' => '', 'profile[plainPassword][second]' => '',
         ]);
         self::assertResponseRedirects('/login', 303);
         $this->browser->followRedirect();

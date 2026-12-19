@@ -1,4 +1,5 @@
 {% extends '@cms/public_base.html.twig' %}
+{% set account_section = 'events_mine' %}
 {% block title %}{{ 'My events'|trans({}, 'events', language) }} · {{ site_identity().name }}{% endblock %}
 {% block body %}
     <section class="reading events-page" lang="{{ language }}">

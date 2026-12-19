@@ -33,7 +33,7 @@ final readonly class MemberDirectoryLink implements MemberNavigationProvider
 
         return [[
             'label' => $this->translator->trans('My directory entries', domain: 'directory', locale: $this->catalogue->locale()),
-            'route' => 'directory_mine',
+            'route' => 'directory_mine', 'icon' => 'grid',
         ]];
     }
 }

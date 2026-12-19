@@ -19,6 +19,13 @@ final readonly class PublishedOwnerBusinesses implements OwnerBusinesses
     {
     }
 
+    public function hasPublishedForOwner(string $ownerId): bool
+    {
+        return $this->plugins->isEnabled('directory') && null !== $this->entities->createQuery(
+            'SELECT 1 FROM '.Entry::class.' entry WHERE entry.ownerId = :owner AND entry.published = true',
+        )->setParameter('owner', $ownerId)->setMaxResults(1)->getOneOrNullResult();
+    }
+
     public function publishedForOwner(string $ownerId): array
     {
         if (!$this->plugins->isEnabled('directory')) {

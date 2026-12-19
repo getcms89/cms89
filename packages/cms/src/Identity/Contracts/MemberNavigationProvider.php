@@ -7,6 +7,6 @@ namespace Cms89\Cms\Identity\Contracts;
 /** Links to features available to the signed-in member. */
 interface MemberNavigationProvider
 {
-    /** @return list<array{label: string, route: string}> */
+    /** @return list<array{label: string, route: string, icon?: string}> */
     public function links(): array;
 }

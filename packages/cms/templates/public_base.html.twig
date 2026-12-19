@@ -2,6 +2,8 @@
 {% import '@cms/_navigation.html.twig' as navigation %}
 {% import '@cms/_social_links.html.twig' as social %}
 {% set theme = theme_info() %}
+{% set content_preview = shared_preview|default(false) or editor_preview|default(false) %}
+{% set account_preview = theme.preview or content_preview %}
 {% set theme_sidebar = theme_page_sidebar(page_sidebar_choice|default(page.sidebar|default([])), sidebar_content_kind|default('page'), is_homepage|default(false)) %}
 {% set identity = site_identity() %}
 {% set public_locale = identity.language %}
@@ -64,7 +66,7 @@
     {% if account_section is defined %}<link rel="stylesheet" href="{{ asset('bundles/cms89cms/account.css') }}">{% endif %}
     {% if app.user %}
         <link rel="stylesheet" href="{{ asset('bundles/cms89cms/account-menu.css') }}">
-        {% if not force_public_layout|default(false) %}
+        {% if not content_preview %}
             <script type="module" src="{{ asset('bundles/cms89cms/account-menu.js') }}"></script>
         {% endif %}
     {% endif %}
@@ -90,7 +92,7 @@
 {% set member_links = app.user ? member_sections() : [] %}
 {% set theme_account %}
     {% if app.user %}
-        {% include '@cms/_account_menu.html.twig' with {current: account_section|default(''), locale: public_locale, plugins: member_links, preview: theme.preview or force_public_layout|default(false)} only %}
+        {% include '@cms/_account_menu.html.twig' with {current: account_section|default(''), locale: public_locale, plugins: member_links, preview: account_preview} only %}
     {% elseif registration_enabled() %}<a href="{{ path('cms89_login') }}">{{ 'Sign in'|trans({}, 'site_navigation', public_locale) }}</a><a class="button button-small" href="{{ path('member_register') }}">{{ 'Join'|trans({}, 'site_navigation', public_locale) }}</a>{% endif %}
 {% endset %}
 {% set theme_header %}<header class="site-header">{{ theme_brand }}<nav aria-label="{{ 'Main navigation'|trans({}, 'site_navigation', public_locale) }}" class="site-navigation" data-site-navigation>{{ theme_navigation }}{{ theme_account }}</nav></header>{% endset %}
@@ -103,7 +105,7 @@
         <div class="account-layout">
             <nav class="account-sections" aria-label="{{ 'My account'|trans({}, 'site_navigation', public_locale) }}">
                 <strong class="account-nav-title">{{ 'My account'|trans({}, 'site_navigation', public_locale) }}</strong>
-                {% include '@identity/member/_navigation.html.twig' with {current: account_section, locale: public_locale, plugins: member_links, preview: theme.preview or force_public_layout|default(false)} only %}
+                {% include '@identity/member/_navigation.html.twig' with {current: account_section, locale: public_locale, plugins: member_links, preview: account_preview} only %}
             </nav>
             <div class="account-content">
     {% endif %}

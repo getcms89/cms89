@@ -37,7 +37,7 @@ final readonly class PluginDefinition
         $dependencies = [];
         foreach ($requires as $dependency) {
             if (!is_string($dependency) || !preg_match('/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $dependency)
-                || $id === $dependency || strlen($dependency) > 80) {
+                || strlen($dependency) > 80) {
                 throw new \InvalidArgumentException('Invalid plugin dependency.');
             }
             $dependencies[] = $dependency;

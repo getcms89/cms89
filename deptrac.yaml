@@ -283,7 +283,7 @@ deptrac:
               - { type: classLike, value: '^Cms89\\Cms\\Search\\UI\\.*' }
         - name: ComposerRuntime
           collectors:
-              - { type: classLike, value: '^Composer\\InstalledVersions$' }
+              - { type: classLike, value: '^Composer\\(InstalledVersions|Autoload\\ClassLoader|Semver\\(Semver|VersionParser))$' }
         - name: PhpRuntime
           collectors:
               - { type: classLike, value: '^SortDirection$' }
@@ -343,7 +343,7 @@ deptrac:
         PluginUI: [PluginDefinition, PluginApplication, PluginDomain, PluginContracts, AiContracts, AdminContracts, BackupsContracts, BlogContracts, CommentsContracts, ContentContracts, EditorContracts, FormsContracts, IdentityContracts, MediaContracts, PluginsContracts, PublishingContracts, SiteContracts, ThemesContracts, Symfony, SymfonyValidatorString, Twig, PsrLog, SharedErrors]
         PluginsDomain: [SharedErrors]
         PluginsApplication: [PluginsContracts, PluginsDomain, Symfony, SymfonyValidatorString, SharedErrors]
-        PluginsInfrastructure: [PluginsContracts, PluginsDomain, ComposerRuntime, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
+        PluginsInfrastructure: [PluginsContracts, PluginsDomain, ComposerRuntime, PsrLog, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         PluginsUI: [AiContracts, PluginsContracts, Symfony, SymfonyValidatorString, Twig, SharedErrors]
         EditorContracts: [SharedErrors]
         ContentContracts: [SharedErrors]

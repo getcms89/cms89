@@ -2,12 +2,13 @@
 
 namespace App;
 
-use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Cms89\Cms\Plugins\Infrastructure\Zip\ZipPluginHost;
+use Cms89\Cms\Plugins\Infrastructure\Zip\ZipPluginKernelTrait;
 use Symfony\Component\HttpKernel\Kernel as BaseKernel;
 
-class Kernel extends BaseKernel
+class Kernel extends BaseKernel implements ZipPluginHost
 {
-    use MicroKernelTrait;
+    use ZipPluginKernelTrait { getCacheDir as private pluginCacheDir; }
 
     /**
      * Tests that boot without debug (to see production error pages) get their own cache:
@@ -15,7 +16,7 @@ class Kernel extends BaseKernel
      */
     public function getCacheDir(): string
     {
-        return parent::getCacheDir().('test' === $this->environment && !$this->debug ? '_production' : '');
+        return $this->pluginCacheDir().('test' === $this->environment && !$this->debug ? '_production' : '');
     }
 
     /**

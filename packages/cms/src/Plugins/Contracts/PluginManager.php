@@ -6,6 +6,8 @@ namespace Cms89\Cms\Plugins\Contracts;
 
 interface PluginManager
 {
+    public const API_VERSION = 4;
+
     /** Coordinates runtime changes with plugins applying background actions. */
     public const CHANGE_LOCK = 'cms89.plugins';
 

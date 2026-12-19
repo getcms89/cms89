@@ -75,6 +75,31 @@ When you open built-in settings from Plugins, the Plugins breadcrumb returns you
 to the same search and status filter. You can save settings, visit the Contact
 form inbox, and return to the plugin you were setting up.
 
+To add a new plugin, sign in as an administrator and choose **Install from ZIP**.
+Select a [CMS89 plugin archive](../packages/cms/src/Plugins/README.md#zip-installation),
+confirm that you trust its source and click **Install plugin**. PHP runs during
+installation and can access the application and database. Review the installed
+version and any requirements before selecting **Enable**.
+
+For a plugin marked **ZIP**, choose **Update from ZIP** on its row. Back up
+the site first, then select a newer release of the same plugin and confirm its
+source. The update keeps the settings and the enabled or disabled status. If
+an update stops after a database migration, retry with a corrected release
+of the same plugin that preserves all applied migration files. If CMS89 reports
+a circular dependency, the plugin author must break the displayed cycle.
+
+To uninstall, remove any blocks from pages and posts first so those documents
+remain editable. Disable the plugin, select **Uninstall**, and confirm. Remove
+dependent plugins first, even if they are disabled. CMS89 unregisters the plugin
+and removes its public files. The operator can [clean up old private files](../packages/cms/src/Plugins/README.md#updates-and-removal)
+after existing requests finish. Settings, credentials and database records stay on the server.
+Install the same or a newer release from ZIP to restore a disabled plugin with
+its previous settings. Manage Composer plugins through Composer.
+
+If the option is hidden, check CMS89_PLUGIN_UPLOADS on the server and sign in
+again with your password. Composer installation and plugin activation remain
+available when ZIP management is off.
+
 Enable **Contact form**, then create a page, such as Contact, and type **/contact**
 in the editor to insert its block. Write the heading and introduction in the page
 itself; the plugin settings hold the button label and confirmation message. Visitors

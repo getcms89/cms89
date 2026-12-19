@@ -1,0 +1,32 @@
+{% extends '@cms/base.html.twig' %}
+{% import '@cms/_icons.html.twig' as icons %}
+{% set action = remove ? 'Uninstall' : 'Update' %}
+{% set back = path('admin_plugins', {_fragment: 'plugin-' ~ plugin.id}) %}
+{% block title %}{{ action }} {{ plugin.name }} · CMS89{% endblock %}
+{% block body %}
+    <a class="back-link" href="{{ back }}">{{ icons.icon('back', 16) }} All plugins</a>
+    <section class="delete-card">
+        <p class="eyebrow">ZIP plugin · Version {{ plugin.pluginVersion }} · {{ plugin.enabled ? 'Enabled' : 'Disabled' }}</p>
+        <h1>{{ action }} {{ plugin.name }}{{ remove ? '?' }}</h1>
+        {% if remove %}
+            <p>This unregisters the plugin and removes its public files. Settings, saved content and database tables are kept for reinstallation. The server keeps the old code until cleanup so requests in progress can finish.</p>
+            <p>Remove its blocks from pages and posts first. You may be unable to save documents that still use them.</p>
+        {% else %}
+            <p>Choose a newer ZIP for this plugin. Its settings and activation status will be kept.</p>
+            <p>Back up your database first. Trusted PHP runs during the update and can change your database.</p>
+        {% endif %}
+        {% if remove and plugin.enabled %}
+            <p class="form-alert" role="alert">Disable this plugin before uninstalling it.</p>
+            <a class="button button-secondary" href="{{ back }}">Back to plugins</a>
+        {% else %}
+            {{ form_start(form) }}
+                {{ form_errors(form) }}
+                {{ form_rest(form) }}
+                <div class="delete-actions">
+                    <a class="button button-secondary" href="{{ back }}">Cancel</a>
+                    <button class="button {{ remove ? 'button-danger' : 'button-primary' }}" type="submit">{{ action }} plugin</button>
+                </div>
+            {{ form_end(form) }}
+        {% endif %}
+    </section>
+{% endblock %}

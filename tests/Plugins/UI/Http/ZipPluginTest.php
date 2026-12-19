@@ -400,6 +400,30 @@ final class ZipPluginTest extends WebTestCase
         self::assertStringContainsString('example/no-longer-installed', $check->getOutput());
     }
 
+    public function testRegisteredMigrationOutsideTheSupportedDirectoryStopsPublication(): void
+    {
+        $this->login();
+        $this->archive();
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $migration = 'Version20991231123456.php';
+        $zip->renameName('sample/migrations/'.$migration, 'sample/src/Migrations/'.$migration);
+        $bundle = 'sample/src/SampleZipBundle.php';
+        // The installer itself must detect the missing schema, even without an activation check.
+        $zip->addFromString($bundle, str_replace(
+            ["'/migrations'", 'PluginActivationCheck'],
+            ["'/src/Migrations'", 'PluginProvider'],
+            $zip->getFromName($bundle),
+        ));
+        $zip->close();
+        $this->submit();
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.plugin-upload', 'directly under migrations/');
+        self::assertFileDoesNotExist($this->root.'/installed.json');
+        self::assertFileDoesNotExist($this->root.'/.pending-sample-zip.json');
+        self::assertDirectoryDoesNotExist($this->assets);
+    }
+
     public function testSkippedMigrationCannotPublishAnUnupgradableRelease(): void
     {
         $this->login();

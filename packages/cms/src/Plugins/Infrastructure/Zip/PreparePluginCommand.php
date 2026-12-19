@@ -23,6 +23,8 @@ use Symfony\Component\Routing\RouterInterface;
 #[AsCommand(name: 'cms89:plugins:prepare', hidden: true)]
 final readonly class PreparePluginCommand
 {
+    public const MIGRATION_LAYOUT_ERROR = 'Place all plugin migrations directly under migrations/ in the ZIP.';
+
     /** @param iterable<PluginProvider> $providers */
     public function __construct(
         private KernelInterface $kernel,
@@ -96,7 +98,14 @@ final readonly class PreparePluginCommand
         foreach ($this->providers as $provider) {
             $definition = $provider->definition();
             if ($definition->id === $id && $definition->package === $entry['package'] && PluginManager::API_VERSION === $definition->apiVersion) {
-                $this->migrate($entry['package'], $entry['bundle'], $registry->root.'/'.$directory.'/migrations', $registry->pendingFile($id), $registry->history($id)['migrations'] ?? []);
+                $root = $registry->root.'/'.$directory;
+                $registered = $this->registeredMigrations($root);
+                if (null === $registered) {
+                    $output->writeln(self::MIGRATION_LAYOUT_ERROR);
+
+                    return 1;
+                }
+                $this->migrate($entry['package'], $entry['bundle'], $root.'/migrations', $registry->pendingFile($id), $registry->history($id)['migrations'] ?? [], $registered);
                 // Activation checks may query tables created by the plugin.
                 foreach ($this->plugins->all() as $plugin) {
                     if ($plugin->id === $id && $plugin->enabled && !$plugin->compatible) {
@@ -112,27 +121,43 @@ final readonly class PreparePluginCommand
         throw new \RuntimeException('No matching provider for the current plugin API.');
     }
 
-    /** @param array<string,string> $known */
-    private function migrate(string $package, string $bundle, string $path, string $pending, array $known): void
+    /** @return array<string,Version>|null Null if the ZIP cannot track every migration by filename. */
+    private function registeredMigrations(string $root): ?array
     {
-        if (!is_dir($path) && !is_file($pending)) {
+        $root = realpath($root) ?: throw new \RuntimeException('Missing plugin directory.');
+        $path = $root.\DIRECTORY_SEPARATOR.'migrations';
+        $registered = [];
+        foreach ($this->migrations->getMigrationPlanCalculator()->getMigrations()->getItems() as $migration) {
+            $file = (new \ReflectionClass($migration->getMigration()))->getFileName();
+            if (!$file || !str_starts_with($file, $root.\DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+            if (dirname($file) !== $path || isset($registered[basename($file)])) {
+                return null;
+            }
+            $registered[basename($file)] = $migration->getVersion();
+        }
+        $files = array_map('basename', glob($path.'/*.php') ?: []);
+        if (array_diff($files, array_keys($registered))) {
+            throw new \RuntimeException('Expected registered Doctrine migrations.');
+        }
+
+        return $registered;
+    }
+
+    /**
+     * @param array<string,string>  $known
+     * @param array<string,Version> $registered
+     */
+    private function migrate(string $package, string $bundle, string $path, string $pending, array $known, array $registered): void
+    {
+        if (!$registered && !$known && !is_file($pending)) {
             return;
         }
         $calculator = $this->migrations->getMigrationPlanCalculator();
         $storage = $this->migrations->getMetadataStorage();
         $storage->ensureInitialized();
         $executed = $storage->getExecutedMigrations();
-        $registered = [];
-        foreach ($calculator->getMigrations()->getItems() as $migration) {
-            $file = (new \ReflectionClass($migration->getMigration()))->getFileName();
-            if ($file && dirname($file) === realpath($path)) {
-                $registered[basename($file)] = $migration->getVersion();
-            }
-        }
-        $files = array_map('basename', glob($path.'/*.php') ?: []);
-        if (array_diff($files, array_keys($registered))) {
-            throw new \RuntimeException('Expected registered Doctrine migrations.');
-        }
 
         // The parent checked the contents against the previous release before boot.
         foreach ($known as $file => $hash) {

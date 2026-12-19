@@ -98,7 +98,9 @@ PluginDefinition and the same package name
 in PluginDefinition and composer.json. Include the provider, service wiring,
 routes, templates and public assets as for a Composer release. Register Doctrine
 migrations in a dedicated namespace with one PHP file per migration directly
-under migrations/. CMS89 only runs pending migrations from this plugin and
+under migrations/. CMS89 rejects a ZIP before running migrations if Doctrine
+registers a migration elsewhere in the archive, including src/Migrations/ or
+a nested folder. CMS89 only runs pending migrations from this plugin and
 checks that Doctrine recorded each version before publishing. For a database
 that needs no changes, return normally from up(). Calling skipIf() leaves the
 version unrecorded and stops publication.

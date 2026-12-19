@@ -1,4 +1,5 @@
 {% extends administrator ? '@cms/admin/plugin_workspace.html.twig' : '@cms/public_base.html.twig' %}
+{% if not administrator %}{% set account_section = 'events_mine' %}{% endif %}
 {% set heading = (event ? 'Edit event' : (administrator ? 'Create an event' : 'Propose an event'))|trans({}, 'events', language) %}
 {% set breadcrumb_label = heading %}
 {% block title %}{{ heading }} · {{ administrator ? 'CMS89' : site_identity().name }}{% endblock %}

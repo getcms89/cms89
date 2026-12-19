@@ -1,0 +1,39 @@
+{% extends '@cms/public_base.html.twig' %}
+{% set account_section = 'member_security' %}
+{% set locale = site_language() %}
+{% set heading = 'Security'|trans({}, 'site_member', locale) %}
+{% block title %}{{ heading }} · {{ site_identity().name }}{% endblock %}
+{% block body %}
+<section class="account-page">
+    <header class="account-heading">
+        <h1>{{ heading }}</h1>
+    </header>
+    <div class="account-settings">
+        {{ _self.panel(password, 'password', 'lock', 'Password', '••••••••••••', 'Change password', locale) }}
+        {{ _self.panel(email, 'email', 'mail', 'Email address', account.email, 'Send verification codes', locale,
+            'You need access to both inboxes. Requesting new codes cancels the previous pair.'|trans({}, 'site_member', locale)) }}
+        {% if pending %}
+            {{ _self.panel(confirm, 'confirm-email', 'shield', 'Confirm email change', pending, 'Confirm email change', locale,
+                'Enter the codes sent to %old% and %new% within 15 minutes. Your sign-in address stays the same until you confirm.'|trans({'%old%': account.email, '%new%': pending}, 'site_member', locale)) }}
+        {% endif %}
+    </div>
+    <p class="help-text">{{ 'Saving account changes signs out existing sessions. Sign in again after saving.'|trans({}, 'site_member', locale) }}</p>
+</section>
+{% endblock %}
+
+{% macro panel(form, id, icon, heading, value, button, locale, description = '') %}
+    {% import '@cms/_icons.html.twig' as icons %}
+    <details class="account-setting" id="{{ id }}"{% if form.vars.submitted or id == 'confirm-email' %} open{% endif %}>
+        <summary>
+            {{ icons.icon(icon, 22) }}
+            <span><strong>{{ heading|trans({}, 'site_member', locale) }}</strong><small{% if id == 'password' %} aria-hidden="true"{% endif %}>{{ value }}</small></span>
+            {{ icons.icon('chevron_down', 20) }}
+        </summary>
+        {{ form_start(form, {action: path('member_security', {_fragment: id}), attr: {class: 'account-form'}}) }}
+            {% if description %}<p class="account-intro">{{ description }}</p>{% endif %}
+            {% if form.vars.errors|length %}<div class="form-alert" role="alert">{{ form_errors(form) }}</div>{% endif %}
+            {{ form_rest(form) }}
+            <div class="account-actions"><button class="button" type="submit">{{ button|trans({}, 'site_member', locale) }}</button></div>
+        {{ form_end(form) }}
+    </details>
+{% endmacro %}

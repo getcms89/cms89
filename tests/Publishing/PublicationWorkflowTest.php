@@ -167,6 +167,13 @@ final class PublicationWorkflowTest extends WebTestCase
         $bad = preg_replace('/_hash=[^&]+/', '_hash=bad', $assetUrl);
         $this->browser->request('GET', $bad);
         self::assertResponseStatusCodeSame(404);
+        (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
+        $this->browser->request('GET', '/login');
+        $this->browser->submitForm('Sign in', ['_username' => 'publisher@example.test', '_password' => 'test-password-123']);
+        $this->browser->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('.site-account-menu');
+        self::assertSelectorNotExists('script, .site-account-menu form');
         $this->workflow()->revoke('page', $page->id);
         $this->browser->request('GET', $url);
         self::assertResponseStatusCodeSame(404);

@@ -23,10 +23,10 @@ final readonly class MemberEventsLink implements MemberNavigationProvider
 
     public function links(): array
     {
-        if (!$this->plugins->isEnabled(EventsPlugin::ID) || [] === $this->organizers->owned()) {
+        if (!$this->plugins->isEnabled(EventsPlugin::ID) || !$this->organizers->hasOwned()) {
             return [];
         }
 
-        return [['label' => $this->settings->translate('My events'), 'route' => 'events_mine']];
+        return [['label' => $this->settings->translate('My events'), 'route' => 'events_mine', 'icon' => 'calendar']];
     }
 }

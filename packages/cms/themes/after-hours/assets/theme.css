@@ -216,6 +216,7 @@ body.theme-after-hours { color:var(--ink); background:var(--paper); font:16px/1.
     .after-navigation .site-submenu { position:static; min-width:0; width:auto; max-width:100%; box-shadow:none; margin-bottom:10px; border:0; padding:0 0 0 12px; background:transparent; }
     .after-navigation :is(.site-menu-item>a,.site-menu-disclosure>summary) { min-height:44px; justify-content:space-between; }
     .after-account { flex-basis:100%; justify-content:flex-start; gap:12px; padding-top:12px; margin-top:12px; border-top:1px solid var(--line); }
+    .after-account .site-account-panel { left:0; right:auto; max-width:calc(100vw - 40px); }
     .after-shell .after-account a:not(.button) { padding-inline:0; font-size:16px; }
     .after-shell .after-account a:not(.button):hover { background:transparent; }
     .after-main { padding-block:24px 32px; }

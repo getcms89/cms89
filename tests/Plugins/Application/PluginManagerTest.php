@@ -13,7 +13,9 @@ use Cms89\Cms\Plugins\Contracts\PluginDefinition;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
 use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
+use Cms89\Cms\Plugins\Domain\InstalledPackages;
 use Cms89\Cms\Plugins\Domain\PluginState;
+use Cms89\Cms\Plugins\Infrastructure\Composer\CheckPluginsCommand;
 use Cms89\Cms\Plugins\Infrastructure\Composer\ComposerInstalledPackages;
 use Cms89\Cms\Plugins\Infrastructure\Persistence\DoctrinePluginStateRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
@@ -23,6 +25,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -130,6 +134,7 @@ final class PluginManagerTest extends KernelTestCase
             $this->provider('cycle-a', ['cycle-b']),
             $this->provider('cycle-b', ['cycle-a']),
         );
+        self::assertSame('Circular plugin dependency: cycle-a -> cycle-b -> cycle-a.', $manager->get('cycle-b')->reason);
         self::assertFalse($manager->isEnabled('absent'));
         foreach (['missing', 'future', 'cycle-a', 'cycle-b'] as $id) {
             self::assertFalse($manager->get($id)->compatible);
@@ -330,6 +335,55 @@ final class PluginManagerTest extends KernelTestCase
         $saved = $manager->configure('needs-setup', $disabled->version, ['configured' => false]);
         self::assertFalse($saved->compatible);
         self::assertFalse($manager->isEnabled('needs-setup'));
+    }
+
+    public function testComposerCheckAndMigrationGuardRejectIndirectCyclesButAcceptSharedDependencies(): void
+    {
+        $output = new BufferedOutput();
+        $providers = [$this->provider('a', ['b', 'c']), $this->provider('b', ['c'])];
+        $valid = new CheckPluginsCommand([...$providers, $this->provider('c', ['missing'])], new ComposerInstalledPackages());
+        self::assertSame(0, $valid($output));
+        $duplicate = new CheckPluginsCommand([...$providers, $this->provider('a')], new ComposerInstalledPackages());
+        self::assertSame(1, $duplicate($output));
+        self::assertStringContainsString('Duplicate plugin ID: a', $output->fetch());
+        $invalid = new CheckPluginsCommand([...$providers, $this->provider('c', ['a'])], new ComposerInstalledPackages());
+        $event = new ConsoleCommandEvent(
+            new Command('doctrine:migrations:migrate'),
+            new ArrayInput([]), $output,
+        );
+        $invalid->beforeMigrations($event);
+        self::assertFalse($event->commandShouldRun());
+        self::assertStringContainsString('a -> b -> c -> a', $output->fetch());
+    }
+
+    public function testPackageRequirementCanCloseACycleAndExistingCyclesCanBeDisabled(): void
+    {
+        $packages = $this->createStub(InstalledPackages::class);
+        $packages->method('requirements')->willReturnMap([['acme/a', []], ['acme/b', ['acme/a']]]);
+        $providers = [$this->provider('a', ['b']), $this->provider('b')];
+        $output = new BufferedOutput();
+        self::assertSame(1, (new CheckPluginsCommand($providers, $packages))($output));
+        self::assertStringContainsString('a -> b -> a', $output->fetch());
+
+        $manager = $this->manager(...$providers);
+        $manager->enable('b', 0);
+        $manager->enable('a', 0);
+        $packages->method('isCurrent')->willReturn(true);
+        $mixed = new ManagePlugins($providers, new DoctrinePluginStateRepository($this->em), self::getContainer()->get(LockFactory::class), $packages);
+        foreach (['a', 'b'] as $id) {
+            $plugin = $mixed->get($id);
+            self::assertTrue($plugin->enabled);
+            self::assertTrue($plugin->blockedByCycle);
+            self::assertFalse($plugin->compatible);
+            self::assertFalse($mixed->isEnabled($id));
+        }
+        $disabled = $mixed->disable('b', $mixed->get('b')->version);
+        self::assertFalse($disabled->enabled);
+        $manager->enable('b', $disabled->version);
+
+        $changed = $this->manager($this->provider('a', ['b']), $this->provider('b', ['a']), $this->provider('self', ['self']));
+        self::assertSame('Circular plugin dependency: self -> self.', $changed->get('self')->reason);
+        self::assertFalse($changed->disable('a', $changed->get('a')->version)->enabled);
     }
 
     private function manager(PluginProvider ...$providers): ManagePlugins

@@ -1,6 +1,7 @@
 {% extends '@cms/public_base.html.twig' %}
 {% set sidebar_content_kind = preview_type|default('page') == 'post' ? 'post' : 'page' %}
 {% set force_public_layout = true %}
+{% set editor_preview = true %}
 {% import '@cms/document.html.twig' as rich %}
 {% import '@blog/public/_topics.html.twig' as taxonomy %}
 {% import '@blog/public/_post_body.html.twig' as article %}

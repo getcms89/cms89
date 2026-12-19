@@ -11,10 +11,12 @@ use Cms89\Cms\Identity\Application\RegistrationSettings;
 use Cms89\Cms\Identity\Application\UserConflict;
 use Cms89\Cms\Identity\Contracts\CurrentIdentity;
 use Cms89\Cms\Identity\UI\Form\AccountEmailType;
+use Cms89\Cms\Identity\UI\Form\ChangeEmailType;
+use Cms89\Cms\Identity\UI\Form\ChangePasswordType;
+use Cms89\Cms\Identity\UI\Form\ConfirmEmailType;
 use Cms89\Cms\Identity\UI\Form\ProfileType;
 use Cms89\Cms\Identity\UI\Form\RegistrationType;
 use Cms89\Cms\Identity\UI\Form\ResetPasswordType;
-use Cms89\Cms\Identity\UI\MemberNavigation;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\InSiteLanguage;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -139,22 +141,17 @@ final class MemberController extends AbstractController
         MemberAccounts $accounts,
         CurrentIdentity $identity,
         Security $security,
-        MemberNavigation $navigation,
     ): Response {
         $account = $accounts->profile($identity->id() ?? throw $this->createAccessDeniedException());
-        $form = $this->createForm(ProfileType::class, ['username' => $account->username, 'displayName' => $account->displayName, 'currentPassword' => '', 'plainPassword' => '', 'version' => $account->version]);
+        $form = $this->createForm(ProfileType::class, ['username' => $account->username, 'displayName' => $account->displayName, 'version' => $account->version]);
         $form->handleRequest($request);
         $status = $form->isSubmitted() ? 422 : 200;
         if ($form->isSubmitted() && $form->isValid()) {
             $data = $form->getData();
             try {
-                $accounts->updateProfile($account->id, $data['displayName'], (int) $data['version'], '' === $data['plainPassword'] ? null : $data['plainPassword'], $data['currentPassword'], $data['username']);
-                $response = $security->logout(false) ?? new Response();
-                $response->setStatusCode(303);
-                $response->headers->set('Location', $this->generateUrl('cms89_login'));
-                $this->addFlash('success', $this->translator->trans('Your account was updated. Sign in again with your current details.', domain: 'site_member'));
+                $accounts->updateProfile($account->id, $data['displayName'], (int) $data['version'], null, '', $data['username']);
 
-                return $response;
+                return $this->signedOut($security);
             } catch (UserConflict $error) {
                 $form->addError($this->refusal($error->getMessage()));
                 $status = 409;
@@ -163,7 +160,90 @@ final class MemberController extends AbstractController
             }
         }
 
-        return $this->render('@identity/member/profile.html.twig', ['account' => $account, 'form' => $form, 'member_links' => $navigation->links()], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
+        return $this->render('@identity/member/profile.html.twig', ['account' => $account, 'form' => $form], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
+    }
+
+    #[IsGranted('ROLE_USER')]
+    #[Route('/account/security', name: 'member_security', methods: ['GET', 'POST'], priority: 20)]
+    public function security(
+        Request $request,
+        MemberAccounts $accounts,
+        CurrentIdentity $identity,
+        Security $security,
+        #[Target('account_email.limiter')] RateLimiterFactoryInterface $limiter,
+    ): Response {
+        $account = $accounts->profile($identity->id() ?? throw $this->createAccessDeniedException());
+        $session = $request->getSession();
+        $key = 'email_change.'.$account->id;
+        $pending = $session->get($key);
+        if (null !== $pending && $pending['expires'] <= time()) {
+            $session->remove($key);
+            $pending = null;
+            $this->addFlash('error', $this->translator->trans('The verification codes expired. Request new codes.', domain: 'site_member'));
+        }
+        $initial = ['version' => $account->version];
+        $forms = [
+            'password' => $this->createForm(ChangePasswordType::class, $initial),
+            'email' => $this->createForm(ChangeEmailType::class, $initial),
+        ];
+        if (null !== $pending) {
+            $forms['confirm'] = $this->createForm(ConfirmEmailType::class);
+        }
+        $status = 200;
+        foreach ($forms as $action => $form) {
+            $form->handleRequest($request);
+            if (!$form->isSubmitted()) {
+                continue;
+            }
+            $status = 422;
+            if (!$form->isValid()) {
+                break;
+            }
+            // Reissuing codes starts a new confirmation budget. Sending stays limited per account.
+            $limitKey = $action.'|'.$account->id;
+            if ('confirm' === $action) {
+                $limitKey .= '|'.$pending['token'];
+            }
+            if (!$limiter->create($limitKey)->consume()->isAccepted()) {
+                $form->addError($this->refusal('Too many attempts. Please wait a while before trying again.'));
+                $status = 429;
+                break;
+            }
+            $data = $form->getData();
+            try {
+                if ('email' === $action) {
+                    $change = $accounts->requestEmailChange($account->id, $data['email'], (int) $data['version'], $data['currentPassword']);
+                    $session->set($key, $change);
+
+                    return $this->redirectToRoute('member_security', ['_fragment' => 'confirm-email'], 303);
+                }
+                if ('password' === $action) {
+                    $accounts->updateProfile($account->id, $account->displayName, (int) $data['version'], $data['plainPassword'], $data['currentPassword']);
+                } else {
+                    $accounts->confirmEmailChange($account->id, $pending['token'], $pending['email'], $data['currentCode'], $data['newCode']);
+                }
+
+                return $this->signedOut($security);
+            } catch (UserFacingError $error) {
+                $form->addError($this->refusal($error->getMessage()));
+                $status = $error instanceof UserConflict ? 409 : 422;
+            }
+            break;
+        }
+
+        return $this->render('@identity/member/security.html.twig', [
+            'account' => $account, 'pending' => $pending['email'] ?? null,
+        ] + $forms, new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
+    }
+
+    private function signedOut(Security $security): Response
+    {
+        $response = $security->logout(false) ?? new Response();
+        $response->setStatusCode(303);
+        $response->headers->set('Location', $this->generateUrl('cms89_login'));
+        $this->addFlash('success', $this->translator->trans('Your account was updated. Sign in again with your current details.', domain: 'site_member'));
+
+        return $response;
     }
 
     private function emailRequest(

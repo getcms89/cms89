@@ -6,6 +6,7 @@ namespace Cms89\Cms\Identity\UI;
 
 use Cms89\Cms\Identity\Contracts\MemberNavigationProvider;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
+use Twig\Attribute\AsTwigFunction;
 
 final readonly class MemberNavigation
 {
@@ -14,7 +15,8 @@ final readonly class MemberNavigation
     {
     }
 
-    /** @return list<array{label: string, route: string}> */
+    /** @return list<array{label: string, route: string, icon?: string}> */
+    #[AsTwigFunction('member_sections')]
     public function links(): array
     {
         $links = [];

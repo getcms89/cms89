@@ -215,6 +215,9 @@ final class DirectoryPluginTest extends WebTestCase
         $this->browser->restart();
         $this->login('directory-owner@example.test');
         $this->browser->request('GET', '/account/directory');
+        self::assertSelectorExists('.account-sections a[aria-current="page"][href="/account/directory"]');
+        self::assertSelectorExists('.account-sections a[href="/account/security"]');
+        self::assertSelectorExists('.site-account-menu a[href="/account/directory"]');
         self::assertSelectorTextContains('a[href$="blue-cafe/edit"]', 'Café Bleu');
         $this->browser->request('GET', '/account/directory/cabinet/edit');
         self::assertResponseStatusCodeSame(404);
@@ -807,6 +810,8 @@ final class DirectoryPluginTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertNull(self::getContainer()->get(NavigationTargets::class)->find('directory', $oldId));
         $businesses = self::getContainer()->get(OwnerBusinesses::class);
+        self::assertTrue($businesses->hasPublishedForOwner($owner->id));
+        self::assertFalse($businesses->hasPublishedForOwner(bin2hex(random_bytes(16))));
         self::assertSame($replacement->navigationId(), $businesses->publishedForOwner($owner->id)[0]->id);
         $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
         $connection->transactional(function () use ($businesses, $owner, $oldId, $replacement): void {

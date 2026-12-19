@@ -11,8 +11,12 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 final readonly class SecurityUser implements UserInterface, PasswordAuthenticatedUserInterface, EquatableInterface
 {
-    public function __construct(private User $user)
+    private User $user;
+
+    public function __construct(User $user)
     {
+        // Refreshing a managed entity later in the request must not refresh the authenticated session.
+        $this->user = clone $user;
     }
 
     public function getDisplayName(): string

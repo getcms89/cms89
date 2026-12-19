@@ -75,6 +75,31 @@ When you open built-in settings from Plugins, the Plugins breadcrumb returns you
 to the same search and status filter. You can save settings, visit the Contact
 form inbox, and return to the plugin you were setting up.
 
+To add a new plugin, sign in as an administrator and choose **Install from ZIP**.
+Select a [CMS89 plugin archive](../packages/cms/src/Plugins/README.md#zip-installation),
+confirm that you trust its source and click **Install plugin**. PHP runs during
+installation and can access the application and database. Review the installed
+version and any requirements before selecting **Enable**.
+
+For a plugin marked **ZIP**, choose **Update from ZIP** on its row. Back up
+the site first, then select a newer release of the same plugin and confirm its
+source. The update keeps the settings and the enabled or disabled status. If
+an update stops after a database migration, retry with a corrected release
+of the same plugin that preserves all applied migration files. If CMS89 reports
+a circular dependency, the plugin author must break the displayed cycle.
+
+To uninstall, remove any blocks from pages and posts first so those documents
+remain editable. Disable the plugin, select **Uninstall**, and confirm. Remove
+dependent plugins first, even if they are disabled. CMS89 unregisters the plugin
+and removes its public files. The operator can [clean up old private files](../packages/cms/src/Plugins/README.md#updates-and-removal)
+after existing requests finish. Settings, credentials and database records stay on the server.
+Install the same or a newer release from ZIP to restore a disabled plugin with
+its previous settings. Manage Composer plugins through Composer.
+
+If the option is hidden, check CMS89_PLUGIN_UPLOADS on the server and sign in
+again with your password. Composer installation and plugin activation remain
+available when ZIP management is off.
+
 Enable **Contact form**, then create a page, such as Contact, and type **/contact**
 in the editor to insert its block. Write the heading and introduction in the page
 itself; the plugin settings hold the button label and confirmation message. Visitors
@@ -367,8 +392,20 @@ sessions and remembered logins are invalidated, so sign in again afterward.
 Administrators can open public registration in **Site settings → Visitor accounts**.
 It starts closed. Public signups always receive the User role and must verify their email
 before signing in or commenting. Existing accounts remain verified on upgrade.
-The public account area supports usernames, names, password changes and a private,
-paginated **My comments** history with moderation status.
+In the public header, open **My account** (the person icon on phones) to
+access your account sections or **Sign out**. Editors and administrators also
+have a **Workspace** shortcut. **Profile** lets you
+edit your username and display name. **My comments** shows your private history
+and moderation status. Enabled plugins add sections for your classified ads,
+directory entries and events when available.
+
+Under **Security**, enter your current password to change your password or
+request an email change. Keep the same browser session and enter the codes
+from both inboxes within 15 minutes. A new request replaces the previous codes
+and gives you three fresh confirmation attempts. Requests for new codes remain
+limited to three per account in 15 minutes.
+Your current address remains active until you confirm both codes. If you have
+lost access to the old inbox, contact the site administrator.
 
 Verification links expire after 24 hours; reset links after one hour. Tokens are
 random, stored as hashes, single-use and invalidated when account details change.

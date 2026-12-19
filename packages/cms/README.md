@@ -93,7 +93,7 @@ CMS89 is free software under the GNU General Public License v3.0 or later. It is
 5. Point `DATABASE_URL` at your database in `.env.local`, for example SQLite:
 
    ```sh
-   DATABASE_URL="sqlite:///%kernel.project_dir%/var/data_%kernel.environment%.db"
+   DATABASE_URL="sqlite:///%kernel.project_dir%/var/data_dev.db"
    ```
 
 6. Create the tables and the first administrator. The command asks for a password.
@@ -145,6 +145,9 @@ Install bundle assets and purge cached public pages. See the
 To write your own, see the [plugin guide](src/Plugins/README.md).
 
 ### Removing a plugin
+
+For an administrator-installed ZIP, follow [Updates and removal](src/Plugins/README.md#updates-and-removal).
+For a Composer package, use the steps below.
 
 1. Disable it under **Extensions → Plugins**. If other plugins depend on it, disable those first.
 2. Delete its blocks wherever you placed them. Visitors never see a removed plugin's blocks, but a page or post that still holds one can't be saved.

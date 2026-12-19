@@ -1,4 +1,5 @@
 {% extends '@cms/public_base.html.twig' %}
+{% if app.request.attributes.get('_route') in ['cms89_classifieds_mine', 'cms89_classifieds_edit'] %}{% set account_section = 'cms89_classifieds_mine' %}{% endif %}
 
 {% set breadcrumb_label = heading %}
 {% if breadcrumb_parents is not defined and app.request.attributes.get('_route') not in ['cms89_classifieds_index', 'cms89_classifieds_mine', 'cms89_classifieds_edit'] %}

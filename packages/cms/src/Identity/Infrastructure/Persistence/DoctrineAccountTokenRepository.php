@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Identity\Infrastructure\Persistence;
 
+use Cms89\Cms\Identity\Application\UserConflict;
 use Cms89\Cms\Identity\Domain\AccountToken;
 use Cms89\Cms\Identity\Domain\AccountTokenRepository;
 use Cms89\Cms\Identity\Domain\User;
+use Cms89\Cms\Shared\Error\UserFacingError;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\OptimisticLockException;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -58,7 +62,11 @@ final readonly class DoctrineAccountTokenRepository implements AccountTokenRepos
         } catch (\Throwable $error) {
             $this->em->clear();
 
-            throw $error;
+            throw match (true) {
+                $error instanceof UniqueConstraintViolationException && 'email' === $purpose => new UserFacingError('This email address is unavailable.'),
+                $error instanceof OptimisticLockException => new UserConflict(),
+                default => $error,
+            };
         }
     }
 }

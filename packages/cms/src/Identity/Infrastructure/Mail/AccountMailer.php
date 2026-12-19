@@ -6,6 +6,7 @@ namespace Cms89\Cms\Identity\Infrastructure\Mail;
 
 use Cms89\Cms\Identity\Application\AccountMessages;
 use Cms89\Cms\Identity\Application\LocalReturnPath;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteIdentityProvider;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -47,6 +48,15 @@ final readonly class AccountMailer implements AccountMessages
         $this->send($email, 'Reset your %site% password', $name, 'Choose a new password using this link:', $url, 'This link expires in one hour and can be used once. If you did not request it, ignore this message. Your password has not changed.');
     }
 
+    public function emailChange(string $email, string $code, bool $current): void
+    {
+        if (!$this->send($email, 'Confirm your %site% email change', null,
+            $current ? 'Code for your current address' : 'Code for your new address',
+            $code, 'Enter this code in your account within 15 minutes. Never share it. If you did not request this change, contact the site administrator.')) {
+            throw new UserFacingError('We could not send the verification codes. Try again later.');
+        }
+    }
+
     private function url(string $route, array $parameters): string
     {
         $parts = parse_url($this->baseUri);
@@ -58,17 +68,21 @@ final readonly class AccountMailer implements AccountMessages
         return $origin.$this->urls->generate($route, $parameters, UrlGeneratorInterface::ABSOLUTE_PATH);
     }
 
-    private function send(string $recipient, string $subject, string $name, string $instruction, string $url, string $notice): void
+    private function send(string $recipient, string $subject, ?string $name, string $instruction, string $value, string $notice): bool
     {
         $site = $this->site->get();
         $say = fn (string $text, array $parameters = []): string => $this->translator->trans($text, $parameters, 'site_member', $site['language']);
         $message = (new Email())->from($this->sender)->to($recipient)
             ->subject($say($subject, ['%site%' => $site['name']]))
-            ->text($say('Hello %name%,', ['%name%' => $name])."\n\n".$say($instruction)."\n\n".$url."\n\n".$say($notice)."\n");
+            ->text((null === $name ? '' : $say('Hello %name%,', ['%name%' => $name])."\n\n").$say($instruction)."\n\n".$value."\n\n".$say($notice)."\n");
         try {
             $this->mailer->send($message);
         } catch (TransportExceptionInterface $error) {
             $this->logger->error('An account email could not be delivered.', ['exception' => $error]);
+
+            return false;
         }
+
+        return true;
     }
 }

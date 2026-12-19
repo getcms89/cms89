@@ -23,6 +23,7 @@ final readonly class PluginView
         public ?string $reason,
         public array $requires = [],
         public array $stylesheets = [],
+        public bool $blockedByCycle = false,
     ) {
     }
 }

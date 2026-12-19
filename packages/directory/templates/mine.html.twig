@@ -1,4 +1,5 @@
 {% extends '@cms/public_base.html.twig' %}
+{% set account_section = 'directory_mine' %}
 {% set breadcrumb_parents = [{label: 'My account'|trans({}, 'directory', language), url: path('member_account')}] %}
 {% block title %}{{ 'My directory entries'|trans({}, 'directory', language) }} · {{ site_identity().name }}{% endblock %}
 {% block body %}

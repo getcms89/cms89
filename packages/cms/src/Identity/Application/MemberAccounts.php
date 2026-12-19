@@ -185,6 +185,66 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
         $this->users->save($user);
     }
 
+    /** @return array{token: string, email: string, expires: int} */
+    public function requestEmailChange(string $id, string $email, int $version, #[\SensitiveParameter] string $password): array
+    {
+        $lock = $this->locks->createLock('member-email-change-'.$id, 180);
+        if (!$lock->acquire()) {
+            throw new UserConflict();
+        }
+        try {
+            $user = $this->users->find($id) ?? throw new UserNotFound();
+            $this->users->refresh($user);
+            if (!$user->isActive() || !$user->isEmailVerified() || $user->getVersion() !== $version) {
+                throw new UserConflict();
+            }
+            if (!$this->passwords->verify($user->getPasswordHash(), $password)) {
+                throw new UserFacingError('The current password is incorrect.');
+            }
+            $proposed = clone $user;
+            $proposed->revise($email, $user->getRole(), true);
+            $email = $proposed->getEmail();
+            if (null !== $this->users->findByEmail($email)) {
+                throw new UserFacingError('This email address is unavailable.');
+            }
+
+            $token = bin2hex(random_bytes(16));
+            $current = bin2hex(random_bytes(5));
+            $next = bin2hex(random_bytes(5));
+            $hash = $this->emailProof($id, $email, $current, $next);
+            $this->messages->emailChange($user->getEmail(), $current, true);
+            $this->messages->emailChange($email, $next, false);
+
+            $expires = new \DateTimeImmutable('+15 minutes');
+            $this->tokens->issue(new AccountToken($token, $hash, $user, 'email', $expires));
+
+            return ['token' => $token, 'email' => $email, 'expires' => $expires->getTimestamp()];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function confirmEmailChange(string $id, string $token, string $email, #[\SensitiveParameter] string $current, #[\SensitiveParameter] string $next): void
+    {
+        $email = strtolower(trim($email));
+        $hash = $this->emailProof($id, $email, $current, $next);
+        $changed = $this->tokens->consume($token, $hash, 'email', new \DateTimeImmutable(), function (User $user) use ($email): void {
+            if (null !== $this->users->findByEmail($email)) {
+                throw new UserFacingError('This email address is unavailable.');
+            }
+            $user->revise($email, $user->getRole(), true);
+        });
+        if (!$changed) {
+            throw new UserFacingError('The codes are incorrect or expired. Check both codes or request new ones.');
+        }
+    }
+
+    private function emailProof(string $id, string $email, string $current, string $next): string
+    {
+        // Bind both inboxes and the signed-in user to the same single-use token.
+        return hash('sha256', implode("\0", [$id, $email, strtolower($current), strtolower($next)]));
+    }
+
     private function sendVerification(User $user, ?string $returnPath): void
     {
         $token = $this->issue($user, 'verify', '+24 hours');

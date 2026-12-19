@@ -36,7 +36,9 @@ symfony console cms89:admin:create you@example.com
 symfony serve -d
 ```
 
-Sign in at `/login`, then open `/admin/pages`. The administrator command prompts for a password. Development databases, sessions, uploads, and backups live under `var/`.
+Sign in at `/login`, then open `/admin/pages`. The administrator command prompts for a password.
+Local `dev` and `prod` share `var/data_dev.db`. Tests use `var/data_test.db`.
+Configure a separate `DATABASE_URL` on deployed servers. Sessions, uploads and backups live under `var/`.
 
 ## Development
 

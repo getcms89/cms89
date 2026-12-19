@@ -93,7 +93,7 @@ CMS89 is free software under the GNU General Public License v3.0 or later. It is
 5. Point `DATABASE_URL` at your database in `.env.local`, for example SQLite:
 
    ```sh
-   DATABASE_URL="sqlite:///%kernel.project_dir%/var/data_%kernel.environment%.db"
+   DATABASE_URL="sqlite:///%kernel.project_dir%/var/data_dev.db"
    ```
 
 6. Create the tables and the first administrator. The command asks for a password.

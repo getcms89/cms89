@@ -10,7 +10,9 @@ use Cms89\Cms\Plugins\Infrastructure\Zip\ZipPluginHost;
 use Cms89\Cms\Plugins\Infrastructure\Zip\ZipRegistry;
 use Composer\InstalledVersions;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
+use Symfony\Contracts\Cache\CacheInterface;
 
 #[AsAlias(InstalledPackages::class)]
 final class ComposerInstalledPackages implements InstalledPackages
@@ -20,6 +22,7 @@ final class ComposerInstalledPackages implements InstalledPackages
     public function __construct(
         #[AutowireServiceClosure('kernel')] private readonly ?\Closure $kernel = null,
         private readonly PluginArchive $archive = new PluginArchive(),
+        #[Autowire(service: 'cache.system')] private readonly ?CacheInterface $cache = null,
     ) {
     }
 
@@ -54,9 +57,20 @@ final class ComposerInstalledPackages implements InstalledPackages
         if (!$path || !is_file($path.'/composer.json')) {
             return [];
         }
-        $manifest = json_decode(file_get_contents($path.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+        $file = $path.'/composer.json';
+        $read = static function () use ($file): array {
+            $manifest = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
 
-        return array_keys($manifest['require'] ?? []);
+            return array_keys($manifest['require'] ?? []);
+        };
+        // ZIP revisions have unique paths. Composer can replace a manifest in place.
+        // Avoid caching within the same second as a write on coarse filesystems.
+        if (null === $this->cache || filectime($file) >= time()) {
+            return $read();
+        }
+        $key = 'plugin_requirements.'.hash('xxh128', implode('|', [$file, fileinode($file), filectime($file), filemtime($file), filesize($file)]));
+
+        return $this->cache->get($key, $read);
     }
 
     public function isCurrent(string $package): bool

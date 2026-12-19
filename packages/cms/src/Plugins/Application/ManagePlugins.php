@@ -54,7 +54,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         uasort($definitions, static fn (PluginDefinition $a, PluginDefinition $b): int => strnatcasecmp($a->name, $b->name));
         $this->providers = $registered;
         $this->definitions = $definitions;
-        $this->cycles = PluginDependencies::cycles($definitions);
+        $this->cycles = PluginDependencies::cycles($definitions, $packages->requirements(...));
     }
 
     public function all(): array
@@ -144,11 +144,6 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             if (null !== ($reason = $this->enableProblem($id))) {
                 throw new UserFacingError($reason);
             }
-            // Read package manifests only on writes, never on every public request.
-            $cycles = PluginDependencies::cycles($this->definitions, $this->packages->requirements(...));
-            if (isset($cycles[$id])) {
-                throw new UserFacingError($cycles[$id]);
-            }
             $state->setEnabled(true);
         });
     }
@@ -198,7 +193,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
     /** @param list<string> $seen */
     private function enabled(string $id, array $seen): bool
     {
-        if (in_array($id, $seen, true) || !isset($this->definitions[$id])
+        if (isset($this->cycles[$id]) || in_array($id, $seen, true) || !isset($this->definitions[$id])
             || self::API_VERSION !== $this->definitions[$id]->apiVersion || !$this->states->find($id)?->isEnabled()) {
             return false;
         }

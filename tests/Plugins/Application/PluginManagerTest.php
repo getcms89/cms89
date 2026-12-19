@@ -368,6 +368,19 @@ final class PluginManagerTest extends KernelTestCase
         $manager = $this->manager(...$providers);
         $manager->enable('b', 0);
         $manager->enable('a', 0);
+        $packages->method('isCurrent')->willReturn(true);
+        $mixed = new ManagePlugins($providers, new DoctrinePluginStateRepository($this->em), self::getContainer()->get(LockFactory::class), $packages);
+        foreach (['a', 'b'] as $id) {
+            $plugin = $mixed->get($id);
+            self::assertTrue($plugin->enabled);
+            self::assertTrue($plugin->blockedByCycle);
+            self::assertFalse($plugin->compatible);
+            self::assertFalse($mixed->isEnabled($id));
+        }
+        $disabled = $mixed->disable('b', $mixed->get('b')->version);
+        self::assertFalse($disabled->enabled);
+        $manager->enable('b', $disabled->version);
+
         $changed = $this->manager($this->provider('a', ['b']), $this->provider('b', ['a']), $this->provider('self', ['self']));
         self::assertSame('Circular plugin dependency: self -> self.', $changed->get('self')->reason);
         self::assertFalse($changed->disable('a', $changed->get('a')->version)->enabled);

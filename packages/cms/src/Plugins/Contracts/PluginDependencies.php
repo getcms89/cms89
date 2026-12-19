@@ -10,7 +10,7 @@ final class PluginDependencies
      * Resolve CMS dependencies from both installation sources, including disabled plugins.
      *
      * @param iterable<PluginDefinition>            $definitions
-     * @param (callable(string): list<string>)|null $requirements Resolve package edges during deployment and activation
+     * @param (callable(string): list<string>)|null $requirements Resolve direct package dependencies
      *
      * @return array<string,string> A cycle blocking each affected plugin
      */

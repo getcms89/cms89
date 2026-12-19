@@ -19,7 +19,7 @@ final readonly class AccountToken
 
     public function __construct(string $id, string $hash, User $user, string $purpose, \DateTimeImmutable $expiresAt)
     {
-        if (!preg_match('/^[a-f0-9]{32}$/D', $id) || !preg_match('/^[a-f0-9]{64}$/D', $hash) || !in_array($purpose, ['verify', 'reset'], true)) {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id) || !preg_match('/^[a-f0-9]{64}$/D', $hash) || !in_array($purpose, ['verify', 'reset', 'email'], true)) {
             throw new UserFacingError('Invalid account token.');
         }
         $this->id = $id;

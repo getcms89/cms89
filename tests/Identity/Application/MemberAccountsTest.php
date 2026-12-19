@@ -33,6 +33,7 @@ final class MemberAccountsTest extends KernelTestCase
     private DoctrineUserRepository $users;
     private RegistrationSettings $settings;
     private MemberAccounts $accounts;
+    private LockFactory $locks;
     private CapturedAccountMessages $messages;
 
     protected function setUp(): void
@@ -48,7 +49,7 @@ final class MemberAccountsTest extends KernelTestCase
         $this->users = new DoctrineUserRepository($this->em);
         $this->settings = new RegistrationSettings(new DoctrineAccountSettingsRepository($this->em));
         $this->messages = new CapturedAccountMessages();
-        $this->accounts = new MemberAccounts($this->users, self::getContainer()->get(PasswordHasher::class), self::getContainer()->get(PasswordVerifier::class), $this->settings, new DoctrineAccountTokenRepository($this->em), $this->messages, new LockFactory(new InMemoryStore()));
+        $this->accounts = new MemberAccounts($this->users, self::getContainer()->get(PasswordHasher::class), self::getContainer()->get(PasswordVerifier::class), $this->settings, new DoctrineAccountTokenRepository($this->em), $this->messages, $this->locks = new LockFactory(new InMemoryStore()));
     }
 
     protected function tearDown(): void
@@ -253,6 +254,41 @@ final class MemberAccountsTest extends KernelTestCase
         $this->accounts->updateProfile($reader->getId(), 'Stale', $version, null, '');
     }
 
+    public function testEmailCodesAreBoundToOneAddressAndOneRequest(): void
+    {
+        $this->register();
+        $this->accounts->verify($this->messages->verificationToken);
+        $user = $this->users->findByEmail('reader@example.test');
+        $request = fn () => $this->accounts->requestEmailChange($user->getId(), 'new@example.test', $user->getVersion(), 'reader-password-123');
+        $lock = $this->locks->createLock('member-email-change-'.$user->getId());
+        self::assertTrue($lock->acquire());
+        try {
+            $request();
+            self::fail('Concurrent requests must not send a second pair of codes.');
+        } catch (UserConflict) {
+            self::assertSame([], $this->messages->codes);
+        } finally {
+            $lock->release();
+        }
+        $first = $request();
+        $old = $this->messages->codes;
+        $second = $request();
+        $codes = $this->messages->codes;
+        foreach ([[$first, $old, 'new@example.test'], [$second, $codes, 'other@example.test']] as [$change, $pair, $target]) {
+            try {
+                $this->accounts->confirmEmailChange($user->getId(), $change['token'], $target, $pair['reader@example.test'], $pair['new@example.test']);
+                self::fail('A replaced or redirected request must fail.');
+            } catch (UserFacingError) {
+                self::assertSame('reader@example.test', $user->getEmail());
+            }
+        }
+        $confirm = fn () => $this->accounts->confirmEmailChange($user->getId(), $second['token'], $second['email'], $codes['reader@example.test'], $codes['new@example.test']);
+        $confirm();
+        self::assertSame('new@example.test', $user->getEmail());
+        $this->expectException(UserFacingError::class);
+        $confirm();
+    }
+
     private function register(): void
     {
         $this->settings->choose(true, $this->settings->version());
@@ -268,6 +304,14 @@ final class CapturedAccountMessages implements AccountMessages
     public function verification(string $email, string $name, string $token, ?string $returnPath = null): void
     {
         $this->verificationToken = $token;
+    }
+
+    /** @var array<string, string> */
+    public array $codes = [];
+
+    public function emailChange(string $email, string $code, bool $current): void
+    {
+        $this->codes[$email] = $code;
     }
 
     public function passwordReset(string $email, string $name, string $token): void

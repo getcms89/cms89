@@ -367,7 +367,7 @@ final class ZipPluginTest extends WebTestCase
         $file = 'sample/src/SampleZipBundle.php';
         $zip->addFromString($file, $zip->getFromName($file)."\n// Corrected activation code");
         $zip->close();
-        $original = file_get_contents($this->path);
+        self::assertNotSame(hash('sha256', $original), hash_file('sha256', $this->path));
         // A process can die between the public directory rename and the registry rename.
         $fs = new Filesystem();
         $fs->dumpFile($this->assets.'/sample.css', 'body {}');
@@ -377,12 +377,44 @@ final class ZipPluginTest extends WebTestCase
         $token = bin2hex(random_bytes(16));
         $fs->dumpFile($this->assets.'/.cms89-install', $token);
         $fs->dumpFile($this->root.'/.assets-sample-zip', hash('sha256', $original).':'.$token);
+        $fs->dumpFile($this->assets.'/sample.css', 'foreign content');
+        $this->submit();
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('foreign content', file_get_contents($this->assets.'/sample.css'));
+        $fs->dumpFile($this->assets.'/sample.css', 'body {}');
         $this->submit();
         self::assertResponseRedirects('/admin/plugins#plugin-sample-zip', 303);
         self::assertFileDoesNotExist($this->root.'/.pending-sample-zip.json');
         self::assertFileExists($this->assets.'/sample.css');
         self::assertFileDoesNotExist($this->assets.'/.cms89-install');
         self::assertFileDoesNotExist($this->root.'/.assets-sample-zip');
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testRetryUpdateReusesPublishedAssetsFromARepackedArchive(): void
+    {
+        $user = $this->login();
+        $this->archive();
+        $this->submit();
+        self::assertResponseStatusCodeSame(303);
+        $previous = $this->installedDirectory();
+        $this->restart($user);
+        $this->archive('', '1.3.0');
+        $token = bin2hex(random_bytes(16));
+        file_put_contents($this->assets.'/sample.css', 'body {color: blue}');
+        file_put_contents($this->assets.'/.cms89-install', $token);
+        file_put_contents($this->root.'/.assets-sample-zip', hash_file('sha256', $this->path).':'.$token);
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $zip->addFromString('sample/README.md', 'Repacked');
+        $zip->close();
+        $this->updateZip();
+        self::assertResponseRedirects('/admin/plugins#plugin-sample-zip', 303);
+        self::assertSame('body {color: blue}', file_get_contents($this->assets.'/sample.css'));
+        self::assertFileDoesNotExist($this->assets.'/.cms89-install');
+        self::assertFileDoesNotExist($this->root.'/.assets-sample-zip');
+        $this->checkRetirement($previous);
     }
 
     public function testComposerChecksInstalledZipRequirementsAfterVendorChanges(): void

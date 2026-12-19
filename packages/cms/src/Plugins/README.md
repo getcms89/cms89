@@ -143,10 +143,14 @@ separately, keeping the current generation for each environment.
 Back up the database and plugins/ before any change. CMS89 boots the candidate
 using a separate cache, checks the bundle and provider, and publishes
 plugins/installed.json only on success. A failure leaves the previous registry
-active. Static assets are staged before migration. Activation checks run after
-the schema is ready. If installation fails after a migration commits, resolve
-the cause and upload a corrected ZIP. Keep the same plugin ID, package and
-bundle. CMS89 verifies each committed migration filename, class and file hash
+active. Static assets are staged before migration. If publication stops after
+the public files are in place, a repacked ZIP can reuse them when the private
+receipt matches the public marker and all asset paths and contents match.
+
+Activation checks run after the schema is ready. If installation fails after
+a migration commits, resolve the cause and upload a corrected ZIP. Keep the
+same plugin ID, package and bundle.
+CMS89 verifies each committed migration filename, class and file hash
 against a private receipt in plugins/ and skips those versions. New migrations
 are allowed. For older receipts containing only an archive digest, first retry
 the original ZIP once to upgrade the receipt. Keep the installation records until

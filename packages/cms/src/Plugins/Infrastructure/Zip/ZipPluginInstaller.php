@@ -130,12 +130,27 @@ final readonly class ZipPluginInstaller implements PluginInstaller
                 if (is_link($destination) && (!$hadAssets || realpath($destination) !== realpath($old.'/public'))) {
                     throw new UserFacingError('The public asset link belongs to a different package.');
                 }
-                if ($hadAssets && is_dir($destination) && !is_link($destination)) {
-                    $this->checkAssets($old.'/public', $destination, $registry->root.'/.assets-'.$id, $digest);
+                $record = $registry->root.'/.assets-'.$id;
+                $hasMarker = $this->hasAssetReceipt($destination, $record);
+                $source = $target.'/public';
+                // A repacked ZIP can have exactly the files published before an interrupted registry swap.
+                $reuse = $hasMarker && is_dir($source)
+                    && $this->assetsMatch($source, $destination, true)
+                    && $this->assetsMatch($destination, $source, false);
+                if (!$reuse && $hadAssets && is_dir($destination) && !is_link($destination)) {
+                    if (!$this->assetsMatch($old.'/public', $destination, $hasMarker)) {
+                        throw new UserFacingError('The public bundle directory contains additional or modified files. Back them up and restore the original files first.');
+                    }
+                    if ($hasMarker) {
+                        // The previous registry rename succeeded but receipt cleanup was interrupted.
+                        $this->fs->remove([$destination.'/.cms89-install', $record]);
+                    }
                 }
-                if (is_dir($target.'/public')) {
-                    $receipt = $registry->root.'/.assets-'.$id;
-                    $assets = $this->stageAssets($target.'/public', $destination, $receipt, $digest, $hadAssets);
+                if (is_dir($source)) {
+                    $receipt = $record;
+                    if (!$reuse) {
+                        $assets = $this->stageAssets($source, $destination, $receipt, $digest, $hadAssets);
+                    }
                 }
             }
             $expected = array_keys($installed);
@@ -268,21 +283,8 @@ final readonly class ZipPluginInstaller implements PluginInstaller
         }
     }
 
-    private function checkAssets(string $source, string $destination, string $receipt, string $digest): void
-    {
-        $published = $this->publishedDigest($destination, $receipt);
-        if ($published === $digest) {
-            // stageAssets checks the files against the candidate on retry.
-            return;
-        }
-        $this->compareAssets($source, $destination, null !== $published);
-        if (null !== $published) {
-            // The previous registry rename succeeded but receipt cleanup was interrupted.
-            $this->fs->remove([$destination.'/.cms89-install', $receipt]);
-        }
-    }
-
-    private function compareAssets(string $source, string $destination, bool $hasMarker): void
+    /** Check every destination entry against the source. Call in both directions for an exact match. */
+    private function assetsMatch(string $source, string $destination, bool $hasMarker): bool
     {
         $files = new \RecursiveDirectoryIterator($destination, \FilesystemIterator::SKIP_DOTS);
         foreach (new \RecursiveIteratorIterator($files, \RecursiveIteratorIterator::SELF_FIRST) as $file) {
@@ -292,37 +294,27 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             $original = $source.substr($file->getPathname(), strlen($destination));
             if ($file->isLink() || ($file->isDir() ? !is_dir($original) : (!$file->isFile() || !is_file($original)
                 || hash_file('sha256', $original) !== hash_file('sha256', $file->getPathname())))) {
-                throw new UserFacingError('The public bundle directory contains additional or modified files. Back them up and restore the original files first.');
+                return false;
             }
         }
+
+        return true;
     }
 
-    private function publishedDigest(string $destination, string $receipt): ?string
+    private function hasAssetReceipt(string $destination, string $receipt): bool
     {
         $marker = $destination.'/.cms89-install';
-        if (is_link($destination) || !is_file($receipt) || !is_file($marker) || is_link($marker)
-            || !preg_match('/^([a-f0-9]{64}):([a-f0-9]{32})$/D', file_get_contents($receipt), $match)) {
-            return null;
-        }
 
-        return hash_equals($match[2], file_get_contents($marker)) ? $match[1] : null;
+        return !is_link($destination) && is_file($receipt) && !is_link($receipt) && is_file($marker) && !is_link($marker)
+            && preg_match('/^[a-f0-9]{64}:([a-f0-9]{32})$/D', file_get_contents($receipt), $match)
+            && hash_equals($match[1], file_get_contents($marker));
     }
 
-    /** Null means an interrupted run already published this exact archive's assets. */
-    private function stageAssets(string $source, string $destination, string $receipt, string $digest, bool $replacing): ?string
+    private function stageAssets(string $source, string $destination, string $receipt, string $digest, bool $replacing): string
     {
         $this->fs->mkdir(dirname($destination));
-        if (file_exists($destination) || is_link($destination)) {
-            if ($this->publishedDigest($destination, $receipt) === $digest) {
-                $this->compareAssets($source, $destination, true);
-                $this->compareAssets($destination, $source, false);
-
-                return null;
-            }
-
-            if (!$replacing || !is_dir($destination)) {
-                throw new UserFacingError('The public asset directory is already in use.');
-            }
+        if ((file_exists($destination) || is_link($destination)) && (!$replacing || !is_dir($destination))) {
+            throw new UserFacingError('The public asset directory is already in use.');
         }
         $token = bin2hex(random_bytes(16));
         $staging = dirname($destination).'/.cms89-'.$token;

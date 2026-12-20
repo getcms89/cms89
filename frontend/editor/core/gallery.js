@@ -5,7 +5,8 @@ import { Transform } from '@tiptap/pm/transform';
 import { safeImageSource } from './image-sources.js';
 import { insertBlocksAtSelection } from './block-insertion.js';
 
-export const galleryLimit = 20;
+import { galleryLimit } from './gallery-limit.js';
+export { galleryLimit };
 export function normalizeGallery(attrs, policy = safeImageSource) {
     if (
         !attrs ||

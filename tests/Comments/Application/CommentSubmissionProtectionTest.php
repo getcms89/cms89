@@ -46,6 +46,7 @@ final class CommentSubmissionProtectionTest extends KernelTestCase
         $this->directory = sys_get_temp_dir().'/cms89-comment-protection-'.bin2hex(random_bytes(8));
         (new Filesystem())->mkdir($this->directory);
         $config = ORMSetup::createConfig(isDevMode: true);
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([
             dirname(__DIR__, 3).'/packages/cms/src/Blog/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Blog\Domain',
             dirname(__DIR__, 3).'/packages/cms/src/Comments/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Comments\Domain',

@@ -55,7 +55,7 @@ final class MemberController extends AbstractController
     ): Response {
         $board = $this->board->settings();
         $mount = $this->pages->mount($pageSlug);
-        $parameters = array_filter(['intent' => $query->intent, 'topic' => $query->topic, 'select' => $query->select ? '1' : null]);
+        $parameters = self::parameters(['intent' => $query->intent, 'topic' => $query->topic, 'select' => $query->select ? '1' : null]);
         if (!$this->isGranted('ROLE_USER')) {
             return $this->redirectToRoute('cms89_login', ['_target_path' => $this->submissionUrl('choose', $mount, $parameters)]);
         }
@@ -64,7 +64,7 @@ final class MemberController extends AbstractController
         $topic = $this->activeTopic($query->topic);
         $category = Category::tryFrom($query->intent) ?? Category::General;
         if ($query->select && (null !== $topic || [] === $topics)) {
-            return $this->redirect($this->submissionUrl('create', $mount, array_filter(['category' => $category->value, 'topic' => $query->topic])));
+            return $this->redirect($this->submissionUrl('create', $mount, self::parameters(['category' => $category->value, 'topic' => $query->topic])));
         }
 
         $view = $this->pages->present($mount, '@Cms89Classifieds/choose.html.twig', [
@@ -86,7 +86,7 @@ final class MemberController extends AbstractController
         $mount = $this->pages->mount($pageSlug);
         $this->board->settings();
         if (!$this->isGranted('ROLE_USER')) {
-            $parameters = array_filter(['category' => $category->value, 'topic' => $query->topic]);
+            $parameters = self::parameters(['category' => $category->value, 'topic' => $query->topic]);
 
             return $this->redirectToRoute('cms89_login', ['_target_path' => $this->submissionUrl('create', $mount, $parameters)], Response::HTTP_SEE_OTHER);
         }
@@ -196,6 +196,10 @@ final class MemberController extends AbstractController
         }
         if ($form->isSubmitted()) {
             $status = Response::HTTP_UNPROCESSABLE_ENTITY;
+            if ($form->isValid() && $form->has('currency') && $form->get('currency')->getData() !== $board['currency']) {
+                $status = Response::HTTP_CONFLICT;
+                $form->addError(new FormError($this->text('form.currency_changed', $board['locale'])));
+            }
             if ($form->isValid() && null !== $topic && (int) $form->get('topicVersion')->getData() !== $topic->getVersion()) {
                 $status = Response::HTTP_CONFLICT;
                 $form->addError(new FormError($this->text('form.topic_changed', $board['locale'])));
@@ -227,8 +231,8 @@ final class MemberController extends AbstractController
             'board' => $board, 'listing' => $listing, 'category' => $category, 'listing_form' => $form->createView(), 'withdraw_form' => $withdraw?->createView(),
             'topic' => $topic, 'topic_changed' => $topicChanged, 'type_changed' => $typeChanged,
             'topic_selection' => null === $listing
-                ? $this->submissionUrl('choose', $mount, array_filter(['intent' => $category->value, 'topic' => $topic?->getSlug()]))
-                : $this->generateUrl('cms89_classifieds_edit', array_filter([
+                ? $this->submissionUrl('choose', $mount, self::parameters(['intent' => $category->value, 'topic' => $topic?->getSlug()]))
+                : $this->generateUrl('cms89_classifieds_edit', self::parameters([
                     'id' => $listing->getId(), 'changeTopic' => 1,
                     'topic' => $topicChanged ? $topic?->getSlug() : null, 'intent' => $typeChanged ? $category->value : null,
                 ])),
@@ -237,7 +241,18 @@ final class MemberController extends AbstractController
         return $this->render($view->template, $view->parameters, new Response(status: $status, headers: self::PRIVATE_HEADERS));
     }
 
-    /** @param array<string, string|null> $parameters */
+    /** Keep numeric topic slugs, including "0".
+     *
+     * @param array<string, int|string|null> $parameters
+     *
+     * @return array<string, int|string>
+     */
+    private static function parameters(array $parameters): array
+    {
+        return array_filter($parameters, static fn ($value): bool => null !== $value && '' !== $value);
+    }
+
+    /** @param array<string, int|string|null> $parameters */
     private function submissionUrl(string $action, ?BlockPage $mount, array $parameters = []): string
     {
         return null === $mount

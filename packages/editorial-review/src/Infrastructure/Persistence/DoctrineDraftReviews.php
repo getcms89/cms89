@@ -26,9 +26,4 @@ final readonly class DoctrineDraftReviews implements DraftReviews
         $this->em->persist($review);
         $this->em->flush();
     }
-
-    public function transactional(callable $action): mixed
-    {
-        return $this->em->getConnection()->transactional(static fn () => $action());
-    }
 }

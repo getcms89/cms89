@@ -63,6 +63,20 @@ class Event
         $this->setStatus($status);
     }
 
+    /** An event without a confirmed time represents a calendar day, not an instant. */
+    public function changeCalendarTimezone(\DateTimeZone $from, \DateTimeZone $to): void
+    {
+        if (!$this->timeUnconfirmed) {
+            return;
+        }
+
+        $utc = new \DateTimeZone('UTC');
+        $start = new \DateTimeImmutable($this->startsAt->format('Y-m-d H:i:s'), $utc);
+        $day = $start->setTimezone($from)->format('Y-m-d');
+        $this->startsAt = (new \DateTimeImmutable($day, $to))->setTimezone($utc);
+        $this->updatedAt = new \DateTimeImmutable('now', $utc);
+    }
+
     public function setStatus(EventStatus $status): void
     {
         $this->status = $status;
@@ -98,6 +112,11 @@ class Event
     public function status(): EventStatus
     {
         return $this->status;
+    }
+
+    public function updatedAt(): \DateTimeImmutable
+    {
+        return $this->updatedAt;
     }
 
     public function version(): int

@@ -1,5 +1,5 @@
 // Shared gallery view data stays separate from transport and document editing.
-export const sharedGalleryLimit = 20;
+export { galleryLimit as sharedGalleryLimit } from '../editor/core/gallery-limit.js';
 export function galleryDraft(gallery = {}) {
     return {
         name: gallery.name || '',

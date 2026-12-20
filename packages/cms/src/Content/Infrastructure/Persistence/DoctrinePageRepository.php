@@ -15,11 +15,15 @@ use Cms89\Cms\Content\Domain\PageStatus;
 use Cms89\Cms\Content\Infrastructure\Media\PageMediaReferences;
 use Cms89\Cms\History\Contracts\RevisionRecorder;
 use Cms89\Cms\Identity\Contracts\CurrentIdentity;
+use Cms89\Cms\Shared\Persistence\SlugClaims;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Cms89\Cms\Site\Contracts\PublishedUrlHistory;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 #[AsAlias(PageRepository::class)]
@@ -32,6 +36,7 @@ final readonly class DoctrinePageRepository implements PageRepository
         private ?CurrentIdentity $identity = null,
         private ?PublishedUrlHistory $urls = null,
         private ?EventDispatcherInterface $events = null,
+        private LockFactory $locks = new LockFactory(new FlockStore()),
     ) {
     }
 
@@ -49,7 +54,7 @@ final readonly class DoctrinePageRepository implements PageRepository
     {
         return $this->em->createQueryBuilder()->select('p')->from(Page::class, 'p')
             ->where('p.slug = :slug OR p.publishedSlug = :slug')->setParameter('slug', $slug)
-            ->setMaxResults(1)->getQuery()->getOneOrNullResult();
+            ->orderBy('p.id', 'ASC')->setMaxResults(1)->getQuery()->getOneOrNullResult();
     }
 
     public function findPublishedBySlug(string $slug): ?Page
@@ -69,14 +74,20 @@ final readonly class DoctrinePageRepository implements PageRepository
 
     public function save(Page $page): void
     {
+        $claims = new SlugClaims('content_pages', $page->getSlug(), $page->getPublishedSlug());
         try {
-            $this->em->getConnection()->transactional(function () use ($page): void {
+            $claims->acquire($this->locks);
+            $this->em->getConnection()->transactional(function () use ($page, $claims): void {
+                if ($claims->belongsToAnother($this->em->getConnection(), $page->getId())) {
+                    throw new DuplicateSlug();
+                }
                 $original = $this->em->getUnitOfWork()->getOriginalEntityData($page);
                 $before = $original['publishedSlug'] ?? null;
                 $wasPublished = in_array($original['status'] ?? null, [PageStatus::Published, PageStatus::Published->value], true);
                 $publishedChanged = ($original['publishedUpdatedAt'] ?? null) !== $page->getPublishedUpdatedAt();
                 $previous = is_string($before) ? $before : null;
                 $current = PageStatus::Published === $page->getStatus() ? $page->getPublishedSlug() : null;
+                VersionedWrite::touch($this->em, $page, $page->getUpdatedAt());
                 $this->em->persist($page);
                 $this->em->flush();
                 if ($previous !== $current) {
@@ -101,6 +112,8 @@ final readonly class DoctrinePageRepository implements PageRepository
                 $error instanceof OptimisticLockException => new EditConflict(),
                 default => $error,
             };
+        } finally {
+            $claims->release();
         }
     }
 

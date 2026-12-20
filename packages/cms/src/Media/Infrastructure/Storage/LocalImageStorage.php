@@ -36,9 +36,10 @@ final readonly class LocalImageStorage implements ImageStorage
         }
         $blobKey = hash_file('sha256', $temporaryPath).'.'.$extension;
         $path = $this->directory.'/'.$blobKey;
+        $created = !is_file($path);
         $this->filesystem->dumpFile($path, file_get_contents($temporaryPath));
 
-        return new StoredImage($blobKey, $path, $size['mime'], $size[0], $size[1], $bytes, new \DateTimeImmutable());
+        return new StoredImage($blobKey, $path, $size['mime'], $size[0], $size[1], $bytes, new \DateTimeImmutable(), $created);
     }
 
     public function find(string $blobKey): ?StoredImage

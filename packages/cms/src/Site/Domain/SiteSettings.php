@@ -63,6 +63,7 @@ final class SiteSettings
     /** @return list<array<string, mixed>> */
     public function getItems(): array
     {
-        return $this->items;
+        // MySQL reorders JSON object keys. Preserve the same shape for strict no-op comparisons.
+        return MenuTree::validate($this->items);
     }
 }

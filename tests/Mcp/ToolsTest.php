@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Mcp;
 
+use App\Tests\Support\JsonValue;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -13,6 +14,7 @@ use Cms89\Cms\Identity\Application\UserView;
 use Cms89\Cms\Identity\Infrastructure\Security\UserProvider;
 use Cms89\Cms\Mcp\Application\ConnectionContext;
 use Cms89\Cms\Mcp\Application\Connections;
+use Cms89\Cms\Mcp\Domain\Action;
 use Cms89\Cms\Mcp\UI\Resources\EditorResources;
 use Cms89\Cms\Mcp\UI\Tools\ContentTools;
 use Cms89\Cms\Mcp\UI\Tools\MediaTools;
@@ -24,12 +26,16 @@ use Cms89\Cms\Media\Contracts\MediaLibrary;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\PrePersistEventArgs;
+use Doctrine\ORM\Events;
 use Mcp\Exception\ToolCallException;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -40,6 +46,13 @@ final class ToolsTest extends KernelTestCase
     private UserView $editor;
     private ClockInterface $previous;
     private MockClock $clock;
+
+    public function testRevisionComparisonIgnoresObjectOrderButPreservesTypesAndListOrder(): void
+    {
+        $draft = ['version' => 3, 'reading' => ['seriesId' => null, 'showToc' => true], 'taxonomyIds' => ['a', 'b'], 'showTitle' => true];
+        $snapshot = ['reading' => array_reverse($draft['reading']), 'taxonomyIds' => ['b', 'a'], 'showTitle' => 1];
+        self::assertSame(['taxonomyIds', 'showTitle'], \Cms89\Cms\Mcp\Application\Drafts::comparison($draft, $snapshot)['changedFields']);
+    }
 
     protected function setUp(): void
     {
@@ -55,6 +68,11 @@ final class ToolsTest extends KernelTestCase
     {
         parent::tearDown();
         Clock::set($this->previous);
+    }
+
+    private static function assertSameJsonObject(array $expected, array $actual, string $message = ''): void
+    {
+        self::assertSame(JsonValue::canonical($expected), JsonValue::canonical($actual), $message);
     }
 
     private function doc(string $text): array
@@ -84,13 +102,13 @@ final class ToolsTest extends KernelTestCase
         $connection = $this->connect();
         $tools = $this->tools();
         $created = $tools->create('page', 'Original title', $this->doc('Initial body'), 'mcp-original', requestId: 'create-one');
-        self::assertSame($created, $tools->create('page', 'Original title', $this->doc('Initial body'), 'mcp-original', requestId: 'create-one'));
+        self::assertSameJsonObject($created, $tools->create('page', 'Original title', $this->doc('Initial body'), 'mcp-original', requestId: 'create-one'));
         self::assertSame(1, $tools->search(type: 'page')['total']);
         $pages = self::getContainer()->get(PageEditor::class);
         $live = $pages->publish($created['id'], $created['version']);
         $before = $tools->get('page', $created['id']);
         $updated = $tools->update('page', $created['id'], $before['version'], ['title' => 'Private new title'], requestId: 'update-one');
-        self::assertSame($updated, $tools->update('page', $created['id'], $before['version'], ['title' => 'Private new title'], requestId: 'update-one'));
+        self::assertSameJsonObject($updated, $tools->update('page', $created['id'], $before['version'], ['title' => 'Private new title'], requestId: 'update-one'));
         self::assertSame($before['document'], $tools->get('page', $created['id'])['document']);
         self::assertSame('Original title', self::getContainer()->get(PublishedPages::class)->bySlug('mcp-original')->title);
         try {
@@ -112,6 +130,34 @@ final class ToolsTest extends KernelTestCase
         self::assertStringNotContainsString($connection['token'], json_encode($db->fetchAllAssociative('SELECT * FROM mcp_connections'), JSON_THROW_ON_ERROR));
     }
 
+    public function testFailedUploadReceiptRollsBackMetadataAndNewFile(): void
+    {
+        $this->connect(['read', 'upload']);
+        $media = self::getContainer()->get(MediaTools::class);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==').random_bytes(8);
+        $path = self::getContainer()->getParameter('kernel.project_dir').'/var/images_test/'.hash('sha256', $bytes).'.png';
+        $listener = new class {
+            public function prePersist(PrePersistEventArgs $event): void
+            {
+                if ($event->getObject() instanceof Action) {
+                    throw new \RuntimeException('Receipt unavailable');
+                }
+            }
+        };
+        $em->getEventManager()->addEventListener([Events::prePersist], $listener);
+        try {
+            $media->upload('Chart.png', base64_encode($bytes), 'New metadata', requestId: 'fail-receipt');
+            self::fail('A failed receipt must roll back the upload.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('Receipt unavailable', $error->getMessage());
+        } finally {
+            $em->getEventManager()->removeEventListener([Events::prePersist], $listener);
+        }
+        self::assertSame(0, (int) $em->getConnection()->fetchOne('SELECT COUNT(*) FROM media_assets'));
+        self::assertFileDoesNotExist($path);
+    }
+
     public function testCompleteDraftWithImagesAndTaxonomyIsReadyForReviewInOneVersion(): void
     {
         $this->connect(['read', 'draft', 'upload', 'organize', 'taxonomy']);
@@ -123,7 +169,7 @@ final class ToolsTest extends KernelTestCase
         $data = 'iVBORw0KGgoAAAANSUhEUgAAAA8AAAARCAIAAACNaGH2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAEElEQVQokWNgGAWjYBRAAAADDgABldX1DAAAAABJRU5ErkJggg==';
         $image = $media->upload('Chart.png', $data, 'Capacity by year', 'Source table', $folder['id'], 'chart');
         self::assertFalse($image['reused']);
-        self::assertSame($image, $media->upload('Chart.png', $data, 'Capacity by year', 'Source table', $folder['id'], 'chart'));
+        self::assertSameJsonObject($image, $media->upload('Chart.png', $data, 'Capacity by year', 'Source table', $folder['id'], 'chart'));
         $copy = $media->upload('Alias.png', $data, 'Different use');
         self::assertTrue($copy['reused']);
         self::assertSame('Different use', $copy['block']['attrs']['alt']);
@@ -136,8 +182,32 @@ final class ToolsTest extends KernelTestCase
         $moved = $media->move($image['id'], $image['version']);
         self::assertNull($moved['collectionId']);
         self::assertSame(1, $media->search(collectionId: 'unfiled')['total']);
-        $gallery = $media->createGallery('Charts', [$image['id']], requestId: 'charts');
-        self::assertSame($gallery, $media->createGallery('Charts', [$image['id']], requestId: 'charts'));
+        $deletion = self::getContainer()->get(LockFactory::class)->createLock('cms89.media.gallery-membership');
+        $listener = new class($deletion) {
+            public ?bool $couldDelete = null;
+
+            public function __construct(private LockInterface $lock)
+            {
+            }
+
+            public function prePersist(PrePersistEventArgs $event): void
+            {
+                if ($event->getObject() instanceof Action) {
+                    $this->couldDelete = $this->lock->acquire();
+                }
+            }
+        };
+        $events = self::getContainer()->get(EntityManagerInterface::class)->getEventManager();
+        $events->addEventListener([Events::prePersist], $listener);
+        try {
+            $gallery = $media->createGallery('Charts', [$image['id']], requestId: 'charts');
+            self::assertFalse($listener->couldDelete, 'Protect images until the receipt transaction commits.');
+        } finally {
+            $events->removeEventListener([Events::prePersist], $listener);
+        }
+        self::assertTrue($deletion->acquire());
+        $deletion->release();
+        self::assertSameJsonObject($gallery, $media->createGallery('Charts', [$image['id']], requestId: 'charts'));
         $doc = $this->doc('Research findings');
         $doc['content'][] = $image['block'];
         $doc['content'][] = $media->gallery($gallery['id'])['block'];
@@ -210,7 +280,7 @@ final class ToolsTest extends KernelTestCase
             $item = $this->tools()->update(...$edit);
             $state = $workflow->schedule($type, $id, $item['version'], $this->clock->now()->modify('+1 day'));
             self::assertTrue($review->check($type, $id)['scheduled']);
-            self::assertSame($item, $this->tools()->update(...$edit), 'Replaying a committed edit does not touch the scheduled draft.');
+            self::assertSameJsonObject($item, $this->tools()->update(...$edit), 'Replaying a committed edit does not touch the scheduled draft.');
             try {
                 $this->tools()->update($type, $id, $item['version'], ['title' => 'Unreviewed change']);
                 self::fail('Scheduled draft edits must be blocked.');
@@ -243,6 +313,7 @@ final class ToolsTest extends KernelTestCase
             self::assertEqualsCanonicalizing(['document', 'title'], $live['changedFields']);
             $revisions = $review->revisions($type, $id)['items'];
             self::assertArrayNotHasKey('actorId', $revisions[0]);
+            self::assertSame([], $review->revision($type, $id, $revisions[0]['revisionId'])['changedFields']);
             $first = $review->revision($type, $id, $revisions[array_key_last($revisions)]['revisionId']);
             self::assertSame('Energy '.$type, $first['snapshot']['title']);
             self::assertContains('title', $first['changedFields']);
@@ -321,7 +392,7 @@ final class ToolsTest extends KernelTestCase
         self::assertFalse($read['showDate']);
         self::assertSame('An intentional excerpt', $read['excerpt']);
         self::assertTrue($read['reading']['showToc']);
-        self::assertSame($p->seo, $read['seo']);
+        self::assertSameJsonObject($p->seo, $read['seo']);
         $result = $this->tools()->update('post', $p->id, $result['version'], ['seo' => ['title' => 'A better search title'], 'reading' => ['showToc' => false]], requestId: 'nested-post-edit');
         $nested = $this->tools()->get('post', $p->id);
         self::assertSame('Keep this description', $nested['seo']['description']);
@@ -400,10 +471,17 @@ final class ToolsTest extends KernelTestCase
         $this->connect();
         $one = $previews->share('post', $p['id'], $p['version'], requestId: 'share-one');
         $two = $previews->share('post', $p['id'], $p['version'], requestId: 'share-one');
-        self::assertSame($one, $two);
+        self::assertSameJsonObject($one, $two);
         self::assertStringContainsString('/preview/', $one['preview']['url']);
         self::assertSame($p['version'], $this->tools()->get('post', $p['id'])['version']);
-        $previews->revoke('post', $p['id'], requestId: 'revoke-one');
+        $replacement = $previews->share('post', $p['id'], $p['version'], previewId: $one['preview']['id'], requestId: 'replace');
+        try {
+            $previews->revoke('post', $p['id'], $one['preview']['id'], requestId: 'stale-revoke');
+            self::fail('The stale preview must not revoke its replacement.');
+        } catch (ToolCallException $e) {
+            self::assertStringContainsString('preview link changed', $e->getMessage());
+        }
+        $previews->revoke('post', $p['id'], $replacement['preview']['id'], requestId: 'revoke-one');
         self::assertSame(1, (int) self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM blog_posts'));
         self::assertSame(0, (int) self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM publishing_previews'));
     }

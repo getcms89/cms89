@@ -7,6 +7,9 @@ deptrac:
         - '#src/Migrations/.*#'
         - '#packages/[^/]+/(migrations|config|translations|public|templates)/.*#'
     layers:
+        - name: SharedJson
+          collectors:
+              - { type: classLike, value: '^Cms89\\Cms\\Shared\\JsonValue$' }
         - name: SharedHttp
           collectors:
               - { type: classLike, value: '^Cms89\\Cms\\Shared\\Http\\.*' }
@@ -34,6 +37,9 @@ deptrac:
         - name: McpSdk
           collectors:
               - { type: classLike, value: '^Mcp\\.*' }
+        - name: BackupsDomain
+          collectors:
+              - { type: classLike, value: '^Cms89\\Cms\\Backups\\Domain\\.*' }
         - name: BackupsContracts
           collectors:
               - { type: classLike, value: '^Cms89\\Cms\\Backups\\Contracts\\.*' }
@@ -307,17 +313,19 @@ deptrac:
           collectors:
               - { type: classLike, value: '^Doctrine\\Common\\Collections\\.*' }
     ruleset:
+        SharedJson: []
         SharedErrors: []
         SharedHttp: [Symfony, SymfonyValidatorString, SharedErrors]
-        SharedPersistence: [Doctrine, DoctrineCollections, SharedErrors]
+        SharedPersistence: [Doctrine, DoctrineCollections, Symfony, SharedErrors]
         McpContracts: [SharedErrors]
         McpDomain: [SharedErrors]
-        McpApplication: [McpContracts, PublishingContracts, MediaContracts, SiteContracts, McpDomain, IdentityContracts, ContentContracts, BlogContracts, Symfony, SymfonyValidatorString, SharedErrors]
+        McpApplication: [SharedJson, McpContracts, PublishingContracts, MediaContracts, SiteContracts, McpDomain, IdentityContracts, ContentContracts, BlogContracts, Symfony, SymfonyValidatorString, SharedErrors]
         McpInfrastructure: [McpDomain, McpApplication, IdentityContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         McpUI: [McpApplication, HistoryContracts, SearchContracts, McpDomain, FormsContracts, SiteContracts, ContentContracts, BlogContracts, MediaContracts, ThemesContracts, PatternsContracts, PublishingContracts, IdentityContracts, Symfony, SymfonyValidatorString, McpSdk, SharedErrors]
         BackupsContracts: [Symfony, SymfonyValidatorString, SharedErrors]
         BackupsApplication: [BackupsContracts, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
-        BackupsInfrastructure: [BackupsContracts, BackupsApplication, Symfony, SymfonyValidatorString, Doctrine, DoctrineCollections, SharedErrors]
+        BackupsDomain: []
+        BackupsInfrastructure: [SharedPersistence, BackupsDomain, ContentContracts, BlogContracts, BackupsContracts, BackupsApplication, Symfony, SymfonyValidatorString, Doctrine, DoctrineCollections, SharedErrors]
         BackupsUI: [BackupsApplication, BackupsContracts, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
         PublishingContracts: [SharedErrors]
         PublishingDomain: [SharedErrors]
@@ -327,7 +335,7 @@ deptrac:
         AdminContracts: [SharedErrors]
         AdminUI: [AdminContracts, BlogContracts, ContentContracts, MediaContracts, PatternsContracts, PluginsContracts, PublishingContracts, SiteContracts, ThemesContracts, Symfony, SymfonyValidatorString, Twig, PsrLog, SharedErrors]
         # AI settings belong to the core; plugins read them through AiContracts only.
-        AiContracts: [SharedErrors]
+        AiContracts: [SharedErrors, Symfony]
         AiDomain: [AiContracts, SharedErrors]
         AiApplication: [AiContracts, AiDomain, Symfony, SharedErrors]
         AiInfrastructure: [AiContracts, AiDomain, AiApplication, Doctrine, Symfony, SharedErrors]
@@ -346,12 +354,12 @@ deptrac:
         PluginsInfrastructure: [SharedHttp, PluginsContracts, PluginsDomain, ComposerRuntime, PsrLog, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         PluginsUI: [SharedHttp, AiContracts, PluginsContracts, Symfony, SymfonyValidatorString, Twig, SharedErrors]
         EditorContracts: [SharedErrors]
-        ContentContracts: [SharedErrors]
+        ContentContracts: [SharedJson, SharedErrors]
         # The CMS adapter reads current account identity to resume uploads safely after sign-in.
         EditorUI: [SharedHttp, EditorContracts, ContentContracts, BlogContracts, PublishingContracts, MediaContracts, ThemesContracts, SiteContracts, IdentityContracts, Symfony, SymfonyValidatorString, Twig, SharedErrors]
-        ContentDomain: [MediaContracts, SharedErrors]
+        ContentDomain: [ContentContracts, SharedJson, MediaContracts, SharedErrors]
         ContentApplication: [ContentDomain, ContentContracts, MediaContracts, SharedErrors]
-        ContentInfrastructure: [SharedPersistence, McpContracts, PublishingContracts, PluginsContracts, ContentDomain, ContentApplication, ContentContracts, MediaContracts, SiteContracts, HistoryContracts, IdentityContracts, ThemesContracts, SearchContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
+        ContentInfrastructure: [SharedJson, SharedPersistence, McpContracts, PublishingContracts, PluginsContracts, ContentDomain, ContentApplication, ContentContracts, MediaContracts, SiteContracts, HistoryContracts, IdentityContracts, ThemesContracts, SearchContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         ContentUI: [SharedHttp, ContentApplication, ContentContracts, PublishingContracts, MediaContracts, SiteContracts, Symfony, SymfonyValidatorString, Twig, SharedErrors]
         IdentityContracts: [SharedErrors]
         IdentityDomain: [SharedErrors]
@@ -370,15 +378,15 @@ deptrac:
         SiteUI: [SharedHttp, SiteContracts, SiteApplication, IdentityContracts, Symfony, SymfonyValidatorString, Twig, PsrLog, SharedErrors]
         # PostDiscussion and PostPages take HTTP requests; business contracts remain plain PHP.
         BlogContracts: [Symfony, SymfonyValidatorString, SharedErrors]
-        BlogDomain: [SharedErrors]
-        BlogApplication: [BlogDomain, BlogContracts, ContentContracts, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
-        BlogInfrastructure: [SharedPersistence, McpContracts, PublishingContracts, AdminContracts, BlogDomain, BlogApplication, BlogContracts, ContentContracts, MediaContracts, SiteContracts, HistoryContracts, IdentityContracts, ThemesContracts, SearchContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
+        BlogDomain: [SharedJson, SharedErrors]
+        BlogApplication: [SharedJson, BlogDomain, BlogContracts, ContentContracts, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
+        BlogInfrastructure: [SharedJson, SharedPersistence, McpContracts, PublishingContracts, AdminContracts, BlogDomain, BlogApplication, BlogContracts, ContentContracts, MediaContracts, SiteContracts, HistoryContracts, IdentityContracts, ThemesContracts, SearchContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
         BlogUI: [SharedHttp, Twig, BlogApplication, BlogContracts, ContentContracts, PublishingContracts, SiteContracts, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
         # Comments belong to blog posts and reach them through Blog's contracts only; Blog does not know comments exist.
         CommentsContracts: [SharedErrors]
         CommentsDomain: [SharedErrors]
         CommentsApplication: [CommentsDomain, CommentsContracts, BlogContracts, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
-        CommentsInfrastructure: [CommentsDomain, CommentsApplication, CommentsContracts, AdminContracts, BlogContracts, IdentityContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
+        CommentsInfrastructure: [SharedPersistence, CommentsDomain, CommentsApplication, CommentsContracts, AdminContracts, BlogContracts, IdentityContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, PsrLog, SharedErrors]
         CommentsUI: [SharedHttp, Twig, CommentsApplication, CommentsContracts, BlogContracts, FormsContracts, IdentityContracts, SiteContracts, Symfony, SymfonyValidatorString, SharedErrors]
         # Public forms: protections build Symfony Form fields, and the CMS adds them to every form marked public.
         # ClientNetwork keys per-visitor rate limits, for public forms and other anonymous requests alike.

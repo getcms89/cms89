@@ -18,7 +18,7 @@
         ondiscard,
         oncontinue,
         onsave,
-        onreviewsaved,
+        onback,
         onshowcopies,
     } = $props();
 
@@ -79,7 +79,7 @@
                 class="button button-secondary button-small"
                 type="button"
                 disabled={saving || conflict}
-                onclick={onreviewsaved}>Review saved version</button
+                onclick={onback}>{savedVersion ? 'Review saved version' : 'Back to browser drafts'}</button
             ></div
         >
     </section>

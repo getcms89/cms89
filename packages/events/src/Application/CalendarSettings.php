@@ -44,8 +44,16 @@ final readonly class CalendarSettings
         return mb_substr($this->site->get()->identity['name'], 0, 160);
     }
 
+    /** @return \Closure(string): string */
+    public function labels(): \Closure
+    {
+        $language = $this->language();
+
+        return fn (string $message): string => $this->translator->trans($message, domain: 'events', locale: $language);
+    }
+
     public function translate(string $message): string
     {
-        return $this->translator->trans($message, domain: 'events', locale: $this->language());
+        return ($this->labels())($message);
     }
 }

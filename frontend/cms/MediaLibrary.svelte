@@ -1,8 +1,11 @@
 <script>
+    import { galleryLimit } from '../editor/core/gallery-limit.js';
     import { onMount, tick, untrack } from 'svelte';
     import { insertImage, updateImage, updateImageAt } from '../editor/core/image-block.js';
     import { insertMedia, updateMedia, updateMediaAt } from '../editor/core/media-block.js';
     import MediaUpload from './MediaUpload.svelte';
+    import MediaCollectionTools from './MediaCollectionTools.svelte';
+    import { bulkLimit, toggleSelection, visibleSelection, submitBatch } from './media-batch.js';
     import MediaBulkPanel from './MediaBulkPanel.svelte';
     import MediaUsageList from './MediaUsageList.svelte';
     import MediaVideoLink from './MediaVideoLink.svelte';
@@ -13,7 +16,7 @@
     import {
         mediaItemUrl,
         assetIdFromSource,
-        mergeMediaPage,
+        mediaPage,
         formatImageSize,
         LatestMediaRequest,
         mediaKind,
@@ -34,7 +37,7 @@
         standalone = false,
         onSelectImage = null,
         onSelectImages = null,
-        maxSelection = 20,
+        maxSelection = galleryLimit,
         excludedIds = [],
         selectionLabel = 'Use featured image',
         initialImage = null,
@@ -135,7 +138,9 @@
     const folderRequest = new LatestMediaRequest();
     const multiple = $derived(typeof onSelectImages === 'function');
     const selecting = $derived(typeof onSelectImage === 'function' || multiple);
-    const selectionLimit = $derived(Math.max(1, Math.min(20, Number.isInteger(maxSelection) ? maxSelection : 20)));
+    const selectionLimit = $derived(
+        Math.max(1, Math.min(galleryLimit, Number.isInteger(maxSelection) ? maxSelection : galleryLimit)),
+    );
     let selectedImages = $state.raw([]);
     let sort = $state(location?.sort || 'newest');
     let usage = $state(location?.usage || 'all');
@@ -159,11 +164,11 @@
     let assetDetails = $state();
     let inspectorBusy = $state(false);
     let archivedCandidate = $state.raw(null);
-    const bulkLimit = 60;
     const canCreateGallery = $derived(
-        !!onCreateGallery &&
+        !bulkConflict &&
+            !!onCreateGallery &&
             bulkItems.length > 0 &&
-            bulkItems.length <= 20 &&
+            bulkItems.length <= galleryLimit &&
             bulkItems.every((item) => mediaKind(item) === 'image' && !item.archived),
     );
 
@@ -238,7 +243,6 @@
         oninspectorbusychange?.(value);
     }
     const activeFolder = $derived(filter.kind === 'folder' ? folders.find((folder) => folder.id === filter.id) : null);
-    const collectionFileCount = $derived((activeFolder?.count ?? 0) + (activeFolder?.archivedCount ?? 0));
     const allLabel = $derived(
         requestedKind === 'image'
             ? 'All images'
@@ -430,23 +434,24 @@
             const page = response.value;
             inventory = page.summary ?? null;
             if (reset && offset > 0 && !page.items.length) return loadImages(true);
-            const compatible = page.items.filter((item) => kindFilter === 'all' || mediaKind(item) === kindFilter);
-            items = reset
-                ? compatible
-                : earlier
-                  ? mergeMediaPage(compatible, items)
-                  : mergeMediaPage(items, compatible);
-            total = page.total;
-            if (reset || earlier) firstOffset = page.offset;
-            if (!earlier) nextOffset = page.offset + page.items.length;
-            if (selected && !metadataDirty) {
+            ({ items, total, firstOffset, nextOffset } = mediaPage(page, {
+                items,
+                firstOffset,
+                nextOffset,
+                kindFilter,
+                earlier,
+                reset,
+            }));
+            if (selected && !metadataDirty && !moving && !inspectorBusy) {
                 const updated = page.items.find((item) => item.id === selected.id);
                 if (
                     updated &&
                     (!Number.isInteger(selected.version) ||
                         (Number.isInteger(updated.version) && updated.version >= selected.version))
-                )
+                ) {
+                    if (moveFolder === (selected.folderId || '')) moveFolder = updated.folderId || '';
                     selected = updated;
+                }
             }
             loading = false;
         } catch (reason) {
@@ -499,6 +504,8 @@
         clearBulk();
         search = event.currentTarget.value;
         libraryRequest.cancel();
+        items = [];
+        total = 0;
         loading = true;
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => loadImages(true), 300);
@@ -614,53 +621,25 @@
         else apply();
     }
     function toggleBulkItem(item) {
-        if (bulkItems.some((selected) => selected.id === item.id))
-            bulkItems = bulkItems.filter((selected) => selected.id !== item.id);
-        else if (bulkItems.length >= bulkLimit) bulkError = 'Choose up to ' + bulkLimit + ' files for one action.';
-        else {
-            bulkItems = [...bulkItems, item];
-            bulkError = '';
-        }
+        ({ items: bulkItems, error: bulkError } = toggleSelection(bulkItems, item));
     }
     function selectVisible() {
-        bulkItems = items.slice(0, bulkLimit);
-        bulkError =
-            items.length > bulkLimit
-                ? 'Selected the first ' + bulkLimit + ' visible files. Run one batch, then select more.'
-                : '';
+        ({ items: bulkItems, error: bulkError } = visibleSelection(items));
     }
     async function runBatch(action) {
         if (busy || !bulkItems.length || bulkConflict) return;
         bulkBusy = true;
         bulkError = '';
         try {
-            const count = bulkItems.length;
-            await media.batch({
-                items: bulkItems.map(({ id, version }) => ({ id, version })),
-                action,
-                ...(action === 'move' ? { folderId: bulkFolder || null } : {}),
-            });
+            savedNotice = await submitBatch(media, bulkItems, action, bulkFolder);
             clearBulk();
             selected = null;
             source = '';
             metadataDirty = false;
-            savedNotice =
-                count +
-                ' ' +
-                (count === 1 ? 'file' : 'files') +
-                (action === 'move'
-                    ? ' organized.'
-                    : action === 'archive'
-                      ? ' archived. Existing content keeps working.'
-                      : action === 'delete'
-                        ? ' deleted permanently.'
-                        : ' restored.');
             await Promise.all([loadImages(true), loadFolders()]);
         } catch (reason) {
             bulkConflict = reason.status === 409;
-            bulkError = bulkConflict
-                ? 'Some selected files changed. Your selection is still here. Reload the library and review them before retrying.'
-                : reason.message || 'The selected files could not be updated.';
+            bulkError = reason.message || 'The selected files could not be updated.';
         } finally {
             bulkBusy = false;
         }
@@ -674,6 +653,7 @@
         onCreateGallery([...bulkItems]);
     }
     function updatedItem(item) {
+        if (destroyed || selected?.id !== item.id) return;
         const wasArchived = selected?.archived;
         selected = item;
         source = item.src;
@@ -690,6 +670,7 @@
         loadFolders();
     }
     function deletedItem(item) {
+        if (destroyed || selected?.id !== item.id) return;
         const previousOffset = selectedOffset;
         selected = null;
         source = '';
@@ -719,19 +700,24 @@
     }
     async function reloadSelected() {
         if (!selected) return;
+        const current = selected;
         try {
-            const result = await media.item(selected.id);
-            updatedItem(result);
+            const response = await detailRequest.run((signal) => media.item(current.id, { signal }));
+            if (response.stale || destroyed || selected !== current) return;
+            moveFolder = response.value.folderId || '';
+            updatedItem(response.value);
         } catch (reason) {
-            error = reason.message || 'The latest details could not be loaded.';
+            if (!destroyed && selected === current) error = reason.message || 'The latest details could not be loaded.';
         }
     }
     async function restoreCandidate() {
         if (!archivedCandidate || busy) return;
+        const current = archivedCandidate;
         moving = true;
         error = '';
         try {
-            const item = await media.restoreItem(archivedCandidate.id, archivedCandidate.version);
+            const item = await media.restoreItem(current.id, current.version);
+            if (destroyed || archivedCandidate !== current) return;
             archivedCandidate = null;
             selectImage(item);
             savedNotice = 'Media restored. It is ready to reuse.';
@@ -813,11 +799,14 @@
     }
 
     async function moveImage() {
-        if (busy || !selected) return;
+        if (busy || !selected || metadataDirty) return;
+        const current = selected;
         moving = true;
         error = '';
         try {
-            selected = await media.move(selected.id, moveFolder || null, selected.version);
+            const item = await media.move(current.id, moveFolder || null, current.version);
+            if (destroyed || selected !== current) return;
+            selected = item;
             savedNotice = 'Collection updated. Existing placements keep working.';
             loadFolders();
             loadImages(true, selectedOffset, selected.id);
@@ -1320,85 +1309,20 @@
                                     ></button
                                 >
                             {/each}
-                            <details class="media-collection-tools">
-                                <summary>New collection</summary>
-                                <div class="media-folder-create">
-                                    <label for={instanceId + '-media-new-folder'}>Collection name</label>
-                                    <input
-                                        id={instanceId + '-media-new-folder'}
-                                        type="text"
-                                        maxlength="80"
-                                        placeholder="For example, Brand assets"
-                                        bind:value={newFolderName}
-                                        disabled={busy}
-                                        onkeydown={(event) => {
-                                            if (event.key === 'Enter') {
-                                                event.preventDefault();
-                                                folderAction();
-                                            }
-                                        }}
-                                    />
-                                    <button
-                                        type="button"
-                                        class="media-outline-button"
-                                        disabled={busy || !newFolderName.trim()}
-                                        onclick={() => folderAction()}
-                                        >{folderBusy ? 'Saving…' : 'Create collection'}</button
-                                    >
-                                </div>
-                            </details>
-                            {#if activeFolder}
-                                <details class="media-collection-tools"
-                                    ><summary>Rename collection</summary>
-                                    <div class="media-folder-create">
-                                        <label for={instanceId + '-media-rename-folder'}>Collection name</label>
-                                        <input
-                                            id={instanceId + '-media-rename-folder'}
-                                            type="text"
-                                            maxlength="80"
-                                            bind:value={renameFolderName}
-                                            disabled={busy}
-                                            onkeydown={(event) => {
-                                                if (event.key === 'Enter') {
-                                                    event.preventDefault();
-                                                    folderAction(true);
-                                                }
-                                            }}
-                                        />
-                                        <button
-                                            type="button"
-                                            class="media-outline-button"
-                                            disabled={busy ||
-                                                !renameFolderName.trim() ||
-                                                renameFolderName.trim() === activeFolder.name}
-                                            onclick={() => folderAction(true)}>Save name</button
-                                        >
-                                    </div>
-                                </details>
-                                {#if standalone && typeof media.deleteFolder === 'function'}
-                                    <details class="media-collection-tools media-collection-delete"
-                                        ><summary>Delete collection</summary>
-                                        <div class="media-folder-create">
-                                            <p
-                                                >Deletes “{activeFolder.name}”. {collectionFileCount === 1
-                                                    ? 'Its file stays in the library and keeps working.'
-                                                    : 'Its files stay in the library and keep working.'}</p
-                                            >
-                                            <button
-                                                type="button"
-                                                class="media-danger-button"
-                                                disabled={busy}
-                                                onclick={deleteCollection}>{folderBusy ? 'Deleting…' : 'Delete'}</button
-                                            >
-                                        </div>
-                                    </details>
-                                {/if}
-                            {/if}
-                            {#if folderError}<p class="media-inline-error" role="alert">{folderError}</p><button
-                                    type="button"
-                                    class="media-text-button"
-                                    onclick={loadFolders}>Reload collections</button
-                                >{/if}
+                            <MediaCollectionTools
+                                {standalone}
+                                {media}
+                                {instanceId}
+                                {activeFolder}
+                                {busy}
+                                {folderBusy}
+                                {folderError}
+                                {loadFolders}
+                                {folderAction}
+                                {deleteCollection}
+                                bind:newFolderName
+                                bind:renameFolderName
+                            />
                         </aside>
                         <section
                             class="media-image-browser"
@@ -1687,7 +1611,9 @@
                     {folders}
                     {busy}
                     conflict={bulkConflict}
-                    error={bulkError}
+                    error={bulkConflict
+                        ? 'Some selected files changed. Your selection is still here. Reload the library and review them before retrying.'
+                        : bulkError}
                     archived={status === 'archived'}
                     galleryAvailable={!!onCreateGallery}
                     {canCreateGallery}
@@ -1917,6 +1843,7 @@
                         {:else if selected && typeof media.updateItem === 'function'}
                             {#key selected.id + ':' + selected.version}
                                 <MediaAssetDetails
+                                    {moving}
                                     bind:this={assetDetails}
                                     item={selected}
                                     {media}

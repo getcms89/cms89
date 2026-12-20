@@ -8,6 +8,7 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Table;
@@ -41,13 +42,29 @@ final class TestDatabase
         }
 
         $tool = new SchemaTool($em);
-        $tool->dropSchema($metadata);
-        $tool->createSchema($metadata);
         $platform = $connection->getDatabasePlatform();
         self::$tables = array_map(
             static fn (Table $table): string => $table->getObjectName()->toSQL($platform),
             $tool->getSchemaFromMetadata($metadata)->getTables(),
         );
+        if ($platform instanceof AbstractMySQLPlatform || $platform instanceof PostgreSQLPlatform) {
+            // The schema editor leaves unnamed foreign keys to the server. SchemaTool
+            // cannot drop those by name from the mapping on a second test run.
+            $manager = $connection->createSchemaManager();
+            foreach ($manager->introspectSchema()->getTables() as $table) {
+                $name = $table->getObjectName()->toSQL($platform);
+                if (!in_array($name, self::$tables, true)) {
+                    continue;
+                }
+                foreach ($table->getForeignKeys() as $key) {
+                    if (null !== $constraint = $key->getObjectName()) {
+                        $manager->dropForeignKey($constraint->toSQL($platform), $name);
+                    }
+                }
+            }
+        }
+        $tool->dropSchema($metadata);
+        $tool->createSchema($metadata);
         self::$rebuilt = $schema;
     }
 
@@ -79,11 +96,33 @@ final class TestDatabase
         }
     }
 
+    private static function withoutForeignKeys(Connection $connection, callable $action): void
+    {
+        $checks = (int) $connection->fetchOne('SELECT @@SESSION.foreign_key_checks');
+        $connection->executeStatement('SET SESSION foreign_key_checks = 0');
+        try {
+            $action();
+        } finally {
+            $connection->executeStatement('SET SESSION foreign_key_checks = '.$checks);
+        }
+    }
+
     /** Empties the rebuilt tables; false when the platform has no fast path or a table went missing. */
     private static function deleteRows(Connection $connection): bool
     {
         $platform = $connection->getDatabasePlatform();
         try {
+            if ($platform instanceof AbstractMySQLPlatform) {
+                self::withoutForeignKeys($connection, static function () use ($connection): void {
+                    $connection->transactional(static function (Connection $connection): void {
+                        foreach (self::$tables as $table) {
+                            $connection->executeStatement('DELETE FROM '.$table);
+                        }
+                    });
+                });
+
+                return true;
+            }
             if ($platform instanceof PostgreSQLPlatform) {
                 $connection->executeStatement('TRUNCATE '.implode(', ', self::$tables).' RESTART IDENTITY CASCADE');
 

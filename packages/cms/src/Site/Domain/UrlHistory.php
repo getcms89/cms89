@@ -22,6 +22,17 @@ final readonly class UrlHistory
 
     public static function validPath(string $path): bool
     {
-        return strlen($path) <= 255 && (bool) preg_match('~^/(?:blog/)?[a-z0-9]+(?:-[a-z0-9]+)*$~D', $path);
+        // A page slug, optionally followed by a post slug under the site's chosen blog address.
+        $segments = explode('/', $path);
+        if ('' !== array_shift($segments) || count($segments) > 2) {
+            return false;
+        }
+        foreach ($segments as $slug) {
+            if (strlen($slug) > 160 || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

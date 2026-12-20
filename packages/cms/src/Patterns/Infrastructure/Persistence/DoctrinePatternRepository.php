@@ -9,6 +9,8 @@ use Cms89\Cms\Patterns\Contracts\PatternConflict;
 use Cms89\Cms\Patterns\Domain\Pattern;
 use Cms89\Cms\Patterns\Domain\PatternRepository;
 use Cms89\Cms\Shared\Persistence\LikePattern;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\QueryBuilder;
@@ -17,7 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 #[AsAlias(PatternRepository::class)]
 final readonly class DoctrinePatternRepository implements PatternRepository
 {
-    public function __construct(private EntityManagerInterface $em, private DocumentFormat $documents)
+    public function __construct(private EntityManagerInterface $em, private DocumentFormat $documents, private ?RetiredVersions $retired = null)
     {
     }
 
@@ -40,6 +42,7 @@ final readonly class DoctrinePatternRepository implements PatternRepository
     {
         try {
             $this->em->getConnection()->transactional(function () use ($p): void {
+                VersionedWrite::touch($this->em, $p, $p->getUpdatedAt());
                 $this->em->persist($p);
                 $this->em->flush();
                 $this->em->getConnection()->delete('pattern_media_references', ['pattern_id' => $p->getId()]);
@@ -59,6 +62,7 @@ final readonly class DoctrinePatternRepository implements PatternRepository
             if (1 !== $n) {
                 throw new PatternConflict();
             }
+            $this->retired?->remember('content_patterns', $p->getVersion());
             $this->em->getConnection()->delete('pattern_media_references', ['pattern_id' => $p->getId()]);
         });
         $this->em->detach($p);

@@ -9,6 +9,7 @@ use Cms89\Cms\Blog\Domain\TagName;
 use Cms89\Cms\Blog\Domain\TaxonomyRepository;
 use Cms89\Cms\Blog\Domain\TaxonomyTerm;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
@@ -17,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 #[AsAlias(TaxonomyRepository::class)]
 final readonly class DoctrineTaxonomyRepository implements TaxonomyRepository
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private ?RetiredVersions $retired = null)
     {
     }
 
@@ -99,20 +100,28 @@ final readonly class DoctrineTaxonomyRepository implements TaxonomyRepository
 
     public function isUsed(string $id): bool
     {
-        return false !== $this->em->getConnection()->executeQuery('SELECT 1 FROM blog_post_taxonomies WHERE term_id = ? LIMIT 1', [$id])->fetchOne();
+        $db = $this->em->getConnection();
+        $query = $db->createQueryBuilder()->select('1')->from('blog_post_taxonomies')
+            ->where('term_id = :id')->setParameter('id', $id)->setMaxResults(1);
+        if ($db->isTransactionActive() && $db->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\AbstractMySQLPlatform) {
+            $query->forUpdate();
+        }
+
+        return false !== $query->fetchOne();
     }
 
     public function remove(TaxonomyTerm $term): void
     {
         $this->em->getConnection()->transactional(function () use ($term): void {
-            if ($this->isUsed($term->getId())) {
-                throw new UserFacingError('This term is used by a draft or published post. Remove those assignments first.');
-            }
             $deleted = $this->em->createQueryBuilder()->delete(TaxonomyTerm::class, 't')
                 ->where('t.id = :id AND t.version = :version')->setParameter('id', $term->getId())->setParameter('version', $term->getVersion())->getQuery()->execute();
             if (1 !== $deleted) {
                 throw new TaxonomyConflict();
             }
+            if ($this->isUsed($term->getId())) {
+                throw new UserFacingError('This term is used by a draft or published post. Remove those assignments first.');
+            }
+            $this->retired?->remember('blog_taxonomy_terms', $term->getVersion());
         });
         $this->em->detach($term);
     }

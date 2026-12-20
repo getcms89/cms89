@@ -119,6 +119,7 @@ final class MediaDocumentTest extends KernelTestCase
     public function testDraftAndPublishedFileVideoReferencesRemainIndependent(): void
     {
         $configuration = ORMSetup::createConfig(true);
+        $configuration->setUseSchemaEditorApi(true);
         $configuration->enableNativeLazyObjects(true);
         $configuration->setMetadataDriverImpl(new SimplifiedXmlDriver([
             dirname(__DIR__, 3).'/packages/cms/src/Content/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Content\Domain',

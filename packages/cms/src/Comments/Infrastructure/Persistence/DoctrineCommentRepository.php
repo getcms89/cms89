@@ -11,6 +11,7 @@ use Cms89\Cms\Comments\Contracts\Event\CommentSubmitted;
 use Cms89\Cms\Comments\Domain\Comment;
 use Cms89\Cms\Comments\Domain\CommentRepository;
 use Cms89\Cms\Comments\Domain\CommentStatus;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\QueryBuilder;
@@ -180,6 +181,7 @@ final readonly class DoctrineCommentRepository implements CommentRepository
             $this->em->getConnection()->transactional(function () use ($comment, $new): void {
                 $before = $this->em->getUnitOfWork()->getOriginalEntityData($comment)['status'] ?? null;
                 $previous = $before instanceof CommentStatus ? $before->value : (is_string($before) ? $before : null);
+                VersionedWrite::touch($this->em, $comment, $comment->getUpdatedAt());
                 $this->em->persist($comment);
                 $this->em->flush();
                 if ($new) {

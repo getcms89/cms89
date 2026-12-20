@@ -237,6 +237,21 @@ final class SignInHttpTest extends WebTestCase
         self::assertSelectorTextContains('[role="alert"]', 'Only editors');
     }
 
+    public function testTokenExchangesAreLimitedPerNetwork(): void
+    {
+        $browser = self::createClient();
+        $network = TestNetwork::prefix();
+        $limiter = self::getContainer()->get('limiter.mcp_token_exchange');
+        $limiter->create(\Cms89\Cms\Forms\Contracts\ClientNetwork::ofAddress($network.'1'))->consume(120);
+        $browser->setServerParameter('REMOTE_ADDR', $network.'2');
+        $browser->request('POST', '/oauth/token', ['grant_type' => 'unknown']);
+        self::assertResponseStatusCodeSame(429);
+        self::assertResponseHasHeader('Retry-After');
+        $browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
+        $browser->request('POST', '/oauth/token', ['grant_type' => 'unknown']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
     public function testAppRegistrationsAreLimitedPerIpv6Slash64(): void
     {
         $browser = self::createClient();

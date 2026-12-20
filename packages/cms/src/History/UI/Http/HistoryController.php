@@ -11,6 +11,7 @@ use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
 use Cms89\Cms\History\Contracts\RevisionDocument;
 use Cms89\Cms\History\Contracts\RevisionMissing;
+use Cms89\Cms\History\Contracts\RevisionView;
 use Cms89\Cms\History\UI\Form\RestoreRevisionType;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Http\EditorOriginQuery;
@@ -57,14 +58,14 @@ final class HistoryController extends AbstractController
     ): Response {
         try {
             $current = $this->revisions->current($type, $id);
-            $this->revisions->get($type, $id, $revisionId);
-            $form = $this->restoreForm($type, $id, $revisionId, $current->version, $back);
+            $selected = $this->revisions->get($type, $id, $revisionId);
+            $form = $this->restoreForm($type, $current, $selected, $back);
             $form->handleRequest($request);
             if (!$form->isSubmitted() || !$form->isValid()) {
                 return $this->screen($type, $id, new HistoryQuery($revisionId), $back, $form, 'This revision could not be restored. Check the form and reload if your session expired.', 422);
             }
             try {
-                $document = $restore($type, $id, $revisionId, (int) $form->get('version')->getData());
+                $document = $restore($type, $id, $revisionId, (int) $form->get('version')->getData(), $form->has('skipUnavailable') && $form->get('skipUnavailable')->getData());
                 $this->addFlash('success', 'Revision restored to the draft. Review it and publish when ready.');
 
                 return $this->redirect($this->editorUrl($type, $document, $back), Response::HTTP_SEE_OTHER);
@@ -87,12 +88,12 @@ final class HistoryController extends AbstractController
         ?string $error = null,
         int $status = 200,
     ): Response {
-        $current = $this->revisions->current($type, $id);
-        $revisions = $this->revisions->list($type, $id);
-        $selected = !$query->revision ? ($revisions[0] ?? null) : $this->revisions->get($type, $id, $query->revision);
-        $baseline = !$query->compare ? null : $this->revisions->get($type, $id, $query->compare);
+        [$current, $revisions] = $this->revisions->overview($type, $id);
+        $byId = array_column($revisions, null, 'id');
+        $selected = $query->revision ? ($byId[$query->revision] ?? throw new RevisionMissing()) : ($revisions[0] ?? null);
+        $baseline = $query->compare ? ($byId[$query->compare] ?? throw new RevisionMissing()) : null;
         if (null !== $selected && null === $form) {
-            $form = $this->restoreForm($type, $id, $selected->id, $current->version, $back);
+            $form = $this->restoreForm($type, $current, $selected, $back);
         }
 
         return $this->render('@history/index.html.twig', [
@@ -105,12 +106,15 @@ final class HistoryController extends AbstractController
 
     private function restoreForm(
         string $type,
-        string $id,
-        string $revisionId,
-        int $version,
+        RevisionDocument $current,
+        RevisionView $selected,
         EditorOriginQuery $back,
     ): FormInterface {
-        return $this->createForm(RestoreRevisionType::class, ['version' => (string) $version], [
+        $id = $current->id;
+        $revisionId = $selected->id;
+
+        return $this->createForm(RestoreRevisionType::class, ['version' => (string) $current->version], [
+            'missing_assignments' => $selected->snapshot !== $current->withoutUnavailableAssignments($selected->snapshot),
             'action' => $this->generateUrl('admin_history_restore', ['type' => $type, 'id' => $id, 'revisionId' => $revisionId, ...$back->parameters()]),
             'csrf_token_id' => 'restore_revision_'.$revisionId,
         ]);

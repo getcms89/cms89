@@ -48,6 +48,7 @@ final readonly class ListingWorkflow
         ?Topic $topic = null,
         ?Category $category = null,
     ): void {
+        $topicVersion = $topic?->getVersion();
         $old = $listing->getPhotos();
         if ([] !== array_diff($remove, $old)) {
             throw new UserFacingError('A photo was already removed.');
@@ -66,7 +67,7 @@ final readonly class ListingWorkflow
                 $added[] = $this->photos->store($file);
             }
             $listing->revise($content, [...$remaining, ...$added], $now, $topic, $category);
-            $this->listings->save($listing, $version);
+            $this->listings->save($listing, $version, $topicVersion);
         } catch (\Throwable $error) {
             foreach ($added as $key) {
                 $this->photos->remove($key);

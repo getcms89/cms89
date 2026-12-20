@@ -38,6 +38,7 @@ final class RestoreReviewArchivesTest extends KernelTestCase
         $logger = new NullLogger();
         $data = $this->createStub(BackupData::class);
         $data->method('schema')->willReturn('test');
+        $data->method('acceptsSchema')->willReturnCallback(static fn (string $hash): bool => 'test' === $hash);
         $data->method('validate')->willReturn(['content_pages' => 0]);
         $data->method('fingerprint')->willReturn('original');
         $service = new SiteBackups($data, new ArchiveReader($this->files, $logger), $this->files, $this->locks, [], $backups);

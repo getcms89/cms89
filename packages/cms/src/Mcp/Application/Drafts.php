@@ -15,6 +15,7 @@ use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Content\Contracts\PageMissing;
 use Cms89\Cms\Mcp\Contracts\DraftCatalog;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\JsonValue;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
 use function Symfony\Component\String\u;
@@ -144,7 +145,7 @@ final readonly class Drafts
     {
         $changed = [];
         foreach ($snapshot as $field => $value) {
-            if (array_key_exists($field, $draft) && $draft[$field] !== $value) {
+            if (array_key_exists($field, $draft) && !JsonValue::equals($draft[$field], $value)) {
                 $changed[] = $field;
             }
         }

@@ -113,7 +113,14 @@ test('scheduling flushes pending saves and sends the latest saved version', asyn
     await settle();
     assert.deepEqual(calls, [
         'save',
-        { action: 'schedule', version: 3, at: '2030-06-01T10:00', days: 7, scheduleRevision: null },
+        {
+            action: 'schedule',
+            timezone: 'Europe/Paris',
+            version: 3,
+            at: '2030-06-01T10:00',
+            days: 7,
+            scheduleRevision: null,
+        },
     ]);
     assert.deepEqual(busy, [true, false]);
     assert.match(target.textContent, /Scheduled\. Your latest saved draft goes live at that time/);
@@ -140,7 +147,7 @@ test('a failed save prevents scheduling and leaves a useful error', async () => 
 test('a conflicted draft can cancel its schedule and revoke its preview without saving', async () => {
     const calls = [];
     const state = {
-        preview: { url: 'https://cms.test/preview/one', expiresAt: '2030-06-01T08:00:00Z', version: 2 },
+        preview: { id: 'one', url: 'https://cms.test/preview/one', expiresAt: '2030-06-01T08:00:00Z', version: 2 },
         schedule: queued('rev-one'),
     };
     const target = mount(mountPublication, {
@@ -167,7 +174,7 @@ test('a conflicted draft can cancel its schedule and revoke its preview without 
     await settle();
     assert.deepEqual(calls, [
         { action: 'cancel', version: 3, scheduleRevision: 'rev-one' },
-        { action: 'revoke', version: 3 },
+        { action: 'revoke', version: 3, previewId: 'one' },
     ]);
     assert.equal(target.querySelector('input[type=url]'), null);
     assert.equal(target.querySelector('.publication-summary'), null);
@@ -202,7 +209,14 @@ test('paused schedules keep their original title and date while the latest draft
     await settle();
     assert.deepEqual(calls, [
         'save',
-        { action: 'schedule', version: 4, at: '2030-06-01T10:00', days: 7, scheduleRevision: 'rev-paused' },
+        {
+            action: 'schedule',
+            timezone: 'Europe/Paris',
+            version: 4,
+            at: '2030-06-01T10:00',
+            days: 7,
+            scheduleRevision: 'rev-paused',
+        },
     ]);
     assert.match(target.querySelector('.publication-summary').textContent, /Current draft/);
 });
@@ -387,6 +401,7 @@ test('scheduling a new page saves it before scheduling it', async () => {
     );
     assert.deepEqual(requests.at(-1)[2], {
         action: 'schedule',
+        timezone: 'Europe/Paris',
         version: 1,
         at: '2030-06-01T10:00',
         days: 7,
@@ -426,4 +441,44 @@ test('reading settings support inline series creation and an independent table o
     assert.deepEqual(busy, [true, false]);
     assert.equal(target.querySelector('dialog').open, false);
     assert.equal(target.querySelector('a').getAttribute('href'), '/admin/posts/series');
+});
+
+test('unpublish confirms the latest schedule and never switches to publishing after a conflict', async () => {
+    const config = editorConfig('post', { status: 'published', publishedSlug: 'latest-draft' });
+    const requests = [];
+    let schedule = queued('initial');
+    dom.install('fetch', async (url, options) => {
+        if (options.method === 'GET') return response({ schedule, preview: null });
+        requests.push({ url, ...JSON.parse(options.body) });
+        if (requests.length === 1) {
+            schedule = queued('new', 'Newer scheduled draft');
+            return response({ code: 'schedule_conflict', schedule, message: 'Schedule changed.' }, 409);
+        }
+        schedule = null;
+        return response({ ...config.page, status: 'draft', publishedSlug: null, version: 4 });
+    });
+    const target = mount(mountEditor, { config });
+    await settle();
+    button(target, 'Unpublish post').click();
+    await settle();
+    const dialog = target.querySelector('.publish-now-dialog');
+    assert.equal(dialog.open, true);
+    assert.match(dialog.textContent, /Unpublish this post/);
+    assert.equal(requests.length, 0);
+    button(dialog, 'Unpublish and cancel schedule').click();
+    await settle();
+    assert.equal(dialog.open, true);
+    assert.match(dialog.textContent, /Newer scheduled draft/);
+    button(dialog, 'Unpublish and cancel schedule').click();
+    await settle();
+    assert.deepEqual(
+        requests,
+        ['initial', 'new'].map((scheduleRevision) => ({
+            url: config.saveUrl + '/unpublish',
+            version: 3,
+            scheduleRevision,
+        })),
+    );
+    assert.equal(dialog.open, false);
+    assert.match(target.querySelector('.editor-save-status').textContent, /Unpublished/);
 });

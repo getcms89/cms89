@@ -30,7 +30,8 @@
     let linkedGallery = $state(untrack(() => initialGalleryId));
     let failedGallery = $state(null);
     let loading = $state(false);
-    let opening = $state(false);
+    let activeDetail = $state.raw(null);
+    const opening = $derived(activeDetail !== null);
     let error = $state('');
     let editing = $state.raw(null);
     let creating = $state(!!seedDraft);
@@ -54,7 +55,7 @@
     export function requestClose(after = onclose) {
         if (opening) {
             detailRequest.cancel();
-            opening = false;
+            activeDetail = null;
         }
         if (inEditor && editor) editor.requestCancel(after);
         else after?.();
@@ -89,18 +90,22 @@
             }
         }
     }
+    function readGallery(id) {
+        activeDetail = detailRequest.run((signal) => media.gallery(id, { signal }));
+        return activeDetail;
+    }
     async function open(item, forceEdit = false) {
         if (opening) return;
         if (selecting && !forceEdit) {
             selected = item;
             return;
         }
-        opening = true;
+        const pending = readGallery(item.id);
         error = '';
         notice = '';
         failedGallery = null;
         try {
-            const result = await detailRequest.run((signal) => media.gallery(item.id, { signal }));
+            const result = await pending;
             if (result.stale || destroyed) return;
             editing = result.value;
             creating = false;
@@ -116,10 +121,12 @@
                         : 'This gallery could not be opened.';
             }
         } finally {
-            if (!destroyed) opening = false;
+            if (activeDetail === pending) activeDetail = null;
         }
     }
     async function back() {
+        detailRequest.cancel();
+        activeDetail = null;
         editing = null;
         creating = false;
         draft = null;
@@ -130,8 +137,9 @@
         heading?.focus();
     }
     async function save(data) {
+        const current = editing;
         const result = editing?.id ? await media.updateGallery(editing.id, data) : await media.createGallery(data);
-        if (destroyed) return;
+        if (destroyed || !inEditor || editing !== current) return;
         editing = result;
         creating = false;
         selected = result;
@@ -143,23 +151,26 @@
         const result = restore
             ? await media.restoreGallery(item.id, item.version)
             : await media.archiveGallery(item.id, item.version);
-        if (destroyed) return;
+        if (destroyed || editing !== item) return;
         editing = result;
         notice = restore ? 'Gallery restored.' : 'Gallery archived. Existing pages keep displaying it.';
         return result;
     }
     async function reload() {
-        if (!editing?.id) return;
+        if (!editing?.id || opening) return;
+        const current = editing;
+        const pending = readGallery(current.id);
         error = '';
         try {
-            const result = await media.gallery(editing.id);
-            if (!destroyed) {
-                editing = result;
-                notice = 'Latest gallery loaded.';
-            }
+            const result = await pending;
+            if (result.stale || destroyed || editing !== current) return;
+            editing = result.value;
+            notice = 'Latest gallery loaded.';
         } catch (reason) {
-            if (!destroyed)
+            if (!destroyed && editing === current)
                 error = reason.message || 'The latest gallery could not be loaded. Your edits are still here.';
+        } finally {
+            if (activeDetail === pending) activeDetail = null;
         }
     }
     async function useSaved(linked) {
@@ -176,11 +187,12 @@
     }
     async function useSelected(linked = true) {
         if (!selected || opening) return;
-        opening = true;
+        const current = selected;
+        const pending = readGallery(current.id);
         error = '';
         try {
-            const result = await detailRequest.run((signal) => media.gallery(selected.id, { signal }));
-            if (result.stale || destroyed) return;
+            const result = await pending;
+            if (result.stale || destroyed || current !== selected || (inEditor && editorDirty)) return;
             if (linked && result.value.archived) {
                 selected = null;
                 await load(true);
@@ -191,7 +203,7 @@
         } catch (reason) {
             if (!destroyed) error = reason.message || 'This gallery could not be selected.';
         } finally {
-            if (!destroyed) opening = false;
+            if (activeDetail === pending) activeDetail = null;
         }
     }
     function newGallery() {
@@ -222,6 +234,7 @@
             <GalleryEditor
                 bind:this={editor}
                 gallery={editing || draft}
+                pending={opening}
                 {media}
                 {config}
                 headingLevel={selecting ? 2 : 1}

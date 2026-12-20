@@ -1,11 +1,12 @@
 <script>
     import { onMount, untrack } from 'svelte';
     import MediaLibrary from './MediaLibrary.svelte';
-    import { imageDefaults, imageThumbnail } from './media-defaults.js';
+    import { galleryAdditions, reorderImages, imageDefaults, imageThumbnail } from './media-defaults.js';
     import { galleryDraft, sharedGalleryLimit, galleryUsageUrl, galleryUsageLabel } from './gallery-workspace.js';
 
     let {
         gallery = null,
+        pending = false,
         media,
         config,
         onsave,
@@ -28,6 +29,7 @@
     let selectedKey = $state(initial.images.length ? '0' : null);
     let pickerOpen = $state(false);
     let saving = $state(false);
+    const busy = $derived(saving || pending);
     let error = $state('');
     let conflict = $state(false);
     let dragged = $state(null);
@@ -37,7 +39,7 @@
     const archived = $derived(gallery?.archived === true);
     const current = $derived({
         name,
-        images: images.map(({ src, alt, caption }) => ({ src, alt, caption })),
+        images: images.map(imageDefaults),
         layout,
         columns,
         lightbox,
@@ -72,22 +74,15 @@
         return true;
     }
     function addImages(items) {
-        const existing = new Set(images.map((image) => image.src));
-        const added = items
-            .filter((item) => !existing.has(item.src))
-            .slice(0, sharedGalleryLimit - images.length)
-            .map((item) => ({ ...imageDefaults(item), key: String(key++) }));
+        const added = galleryAdditions(images, items, () => key++);
         images = [...images, ...added];
         selectedKey = added[0]?.key ?? selectedKey;
         pickerOpen = false;
         error = '';
     }
     function move(from, to) {
-        if (saving || archived || from === to || to < 0 || to >= images.length) return;
-        const next = [...images],
-            [image] = next.splice(from, 1);
-        next.splice(to, 0, image);
-        images = next;
+        if (busy || archived) return;
+        images = reorderImages(images, from, to);
     }
     function remove(image) {
         const index = images.findIndex((item) => item.key === image.key);
@@ -96,7 +91,7 @@
     }
     async function save(event) {
         event.preventDefault();
-        if (saving || archived || conflict) return;
+        if (busy || archived || conflict) return;
         if (!name.trim()) {
             error = 'Give this gallery a name.';
             return;
@@ -105,6 +100,7 @@
             error = 'Add at least one image.';
             return;
         }
+        discard = null;
         saving = true;
         error = '';
         try {
@@ -119,7 +115,8 @@
         }
     }
     async function changeAvailability() {
-        if (saving || dirty) return;
+        if (busy || dirty) return;
+        discard = null;
         saving = true;
         error = '';
         try {
@@ -158,7 +155,7 @@
             ><span>This gallery is archived. Existing pages keep displaying it.</span>{#if onrestore}<button
                     class="button button-small button-secondary"
                     type="button"
-                    disabled={saving}
+                    disabled={busy}
                     onclick={changeAvailability}>{saving ? 'Restoring…' : 'Restore gallery'}</button
                 >{/if}</div
         >
@@ -173,8 +170,8 @@
             >Save a named gallery to reuse across pages and posts. Its images stay in your media library.</p
         >
     {/if}
-    <form onsubmit={save} aria-busy={saving}>
-        <fieldset disabled={saving || archived} class="gallery-fields">
+    <form onsubmit={save} aria-busy={busy}>
+        <fieldset disabled={busy || archived} class="gallery-fields">
             <div class="gallery-editor-basics">
                 <label class="gallery-name" for={id + '-name'}
                     >Gallery name<input
@@ -232,7 +229,7 @@
                                 class:is-dragging={dragged === index}
                                 class:is-selected={selectedKey === image.key}
                                 ondragover={(event) => {
-                                    if (!archived && !saving) event.preventDefault();
+                                    if (!archived && !busy) event.preventDefault();
                                 }}
                                 ondrop={(event) => {
                                     event.preventDefault();
@@ -263,7 +260,7 @@
                                     <button
                                         type="button"
                                         class="gallery-drag"
-                                        draggable={!saving && !archived}
+                                        draggable={!busy && !archived}
                                         aria-label={'Drag image ' + (index + 1) + ' to reorder'}
                                         ondragstart={(event) => {
                                             dragged = index;
@@ -357,7 +354,7 @@
                         >{#if onreload}<button
                                 class="button button-secondary button-small"
                                 type="button"
-                                disabled={saving}
+                                disabled={busy}
                                 onclick={() => requestCancel(onreload)}>Reload latest</button
                             >{/if}</div
                     >{/if}</div
@@ -374,6 +371,7 @@
                         class="button button-small"
                         type="button"
                         onclick={() => {
+                            if (saving || !discard) return;
                             const next = discard;
                             discard = null;
                             next?.();
@@ -400,7 +398,7 @@
             {#if gallery?.id && !archived && onarchive}<button
                     class="gallery-text-button"
                     type="button"
-                    disabled={saving || dirty}
+                    disabled={busy || dirty}
                     title={dirty ? 'Save or discard changes before archiving' : undefined}
                     onclick={() => {
                         archivePrompt = true;
@@ -413,7 +411,7 @@
             {#if !archived}<button
                     class="button"
                     type="submit"
-                    disabled={saving || conflict || !name.trim() || !images.length || (!!gallery?.id && !dirty)}
+                    disabled={busy || conflict || !name.trim() || !images.length || (!!gallery?.id && !dirty)}
                     >{saving ? 'Saving…' : gallery?.id ? 'Save gallery' : 'Create gallery'}</button
                 >{/if}
         </footer>

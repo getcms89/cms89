@@ -9,6 +9,7 @@ use Cms89\Cms\Blog\Domain\PostStatus;
 use Cms89\Cms\Blog\Domain\Series;
 use Cms89\Cms\Blog\Domain\SeriesRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
@@ -17,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 #[AsAlias(SeriesRepository::class)]
 final readonly class DoctrineSeries implements SeriesRepository
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private RetiredVersions $retired)
     {
     }
 
@@ -61,7 +62,17 @@ final readonly class DoctrineSeries implements SeriesRepository
 
     public function remove(Series $series): void
     {
-        $this->em->remove($series);
-        $this->em->flush();
+        $this->em->getConnection()->transactional(function () use ($series): void {
+            $id = $series->getId();
+            $deleted = $this->em->getConnection()->delete('blog_series', ['id' => $id, 'version' => $series->getVersion()]);
+            if (1 !== $deleted) {
+                throw new UserFacingError('This series changed. Reload it before deleting.');
+            }
+            if ($this->members($id, false)) {
+                throw new UserFacingError('Remove this series from its posts before deleting it.');
+            }
+            $this->retired->remember('blog_series', $series->getVersion());
+        });
+        $this->em->detach($series);
     }
 }

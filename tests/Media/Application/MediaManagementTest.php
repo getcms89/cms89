@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Media\Application;
 
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Backups\Domain\RetiredVersion;
+use Cms89\Cms\Media\Application\SiteGalleryLibrary;
 use Cms89\Cms\Media\Application\SiteMediaLibrary;
+use Cms89\Cms\Media\Application\UploadScope;
+use Cms89\Cms\Media\Contracts\Event\MediaCreated;
 use Cms89\Cms\Media\Contracts\Event\MediaMoved;
 use Cms89\Cms\Media\Contracts\ImageVariants;
 use Cms89\Cms\Media\Contracts\MediaConflict;
@@ -19,6 +23,7 @@ use Cms89\Cms\Media\Infrastructure\Persistence\DoctrineMediaRepository;
 use Cms89\Cms\Media\Infrastructure\Storage\LocalDocumentStorage;
 use Cms89\Cms\Media\Infrastructure\Storage\LocalImageStorage;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\ORM\ORMSetup;
@@ -26,6 +31,8 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class MediaManagementTest extends KernelTestCase
 {
@@ -34,6 +41,8 @@ final class MediaManagementTest extends KernelTestCase
     private string $directory;
     private string $image;
     private EventDispatcher $events;
+    private LockFactory $locks;
+    private UploadScope $uploads;
     /** @var list<MediaUse> */
     private array $uses = [];
     /** @var list<string> */
@@ -47,12 +56,14 @@ final class MediaManagementTest extends KernelTestCase
         $this->image = $this->directory.'/fixture.png';
         file_put_contents($this->image, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII='));
         $config = ORMSetup::createConfig(isDevMode: true);
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([
+            dirname(__DIR__, 3).'/packages/cms/src/Backups/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Backups\Domain',
             dirname(__DIR__, 3).'/packages/cms/src/Media/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Media\Domain',
         ]));
         $config->enableNativeLazyObjects(true);
         $this->em = new EntityManager(TestDatabase::isolatedSqlite($this->directory.'/media.db'), $config);
-        (new SchemaTool($this->em))->createSchema([$this->em->getClassMetadata(Asset::class), $this->em->getClassMetadata(Folder::class)]);
+        (new SchemaTool($this->em))->createSchema([$this->em->getClassMetadata(Asset::class), $this->em->getClassMetadata(Folder::class), $this->em->getClassMetadata(RetiredVersion::class)]);
         $usage = $this->createStub(MediaUsageLookup::class);
         $usage->method('all')->willReturnCallback(fn (): array => $this->uses);
         $usage->method('forAssets')->willReturnCallback(fn (array $ids): array => array_values(array_filter($this->uses, static fn (MediaUse $use): bool => in_array($use->assetId, $ids, true))));
@@ -75,7 +86,9 @@ final class MediaManagementTest extends KernelTestCase
                 $this->forgotten[] = $id;
             }
         };
-        $this->library = new SiteMediaLibrary(new DoctrineMediaRepository($this->em, $this->events), new LocalImageStorage($filesystem, $this->directory.'/images'), $usage, new LocalDocumentStorage($filesystem, $this->directory.'/files'), $variants);
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->uploads = new UploadScope($this->locks);
+        $this->library = new SiteMediaLibrary(new DoctrineMediaRepository($this->em, $this->events, new RetiredVersions($this->em->getConnection())), new LocalImageStorage($filesystem, $this->directory.'/images'), $usage, new LocalDocumentStorage($filesystem, $this->directory.'/files'), $this->locks, $this->uploads, $variants);
     }
 
     protected function tearDown(): void
@@ -219,6 +232,29 @@ final class MediaManagementTest extends KernelTestCase
         self::assertSame(2, $this->library->list()->total);
     }
 
+    public function testAnOldTabCannotDeleteRecreatedVideosOrRetriedUploads(): void
+    {
+        foreach ([
+            fn () => $this->library->addVideo('https://vimeo.com/76979871'),
+            fn () => $this->library->upload($this->image, 'Photo.png', uploadKey: str_repeat('b', 32)),
+        ] as $create) {
+            $first = $create();
+            $old = $this->library->update($first->id, $first->version, 'Old name');
+            $this->library->delete($old->id, $old->version);
+            $this->em->clear();
+            $replacement = $create();
+            self::assertSame($old->id, $replacement->id);
+            self::assertGreaterThan($old->version, $replacement->version);
+            $this->em->clear();
+            try {
+                $this->library->delete($old->id, $old->version);
+                self::fail('An old version must never delete its replacement.');
+            } catch (MediaConflict) {
+                self::assertSame($replacement->version, $this->library->find($old->id)?->version);
+            }
+        }
+    }
+
     public function testRepeatedUploadKeyRecoversTheSameItemWithoutResettingSavedMetadata(): void
     {
         $key = str_repeat('a', 32);
@@ -240,6 +276,136 @@ final class MediaManagementTest extends KernelTestCase
             self::fail('A retry key cannot be reused for different bytes.');
         } catch (UserFacingError) {
             self::assertSame(1, $this->library->list()->total);
+            self::assertFileDoesNotExist($this->directory.'/images/'.hash_file('sha256', $this->image).'.png');
+        }
+    }
+
+    public function testFailedUploadsDiscardOnlyNewUnreferencedFiles(): void
+    {
+        $saved = $this->library->upload($this->image, 'Shared.png');
+        $this->events->addListener(MediaCreated::class, static fn () => throw new \RuntimeException('Failed after insert'));
+        $pdf = $this->directory.'/fixture.pdf';
+        file_put_contents($pdf, "%PDF-1.4\n%%EOF\n");
+        foreach ([$this->image, $pdf] as $path) {
+            try {
+                $this->library->upload($path, basename($path));
+                self::fail('The failed insert must propagate.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('Failed after insert', $error->getMessage());
+            }
+        }
+        self::assertNotNull($this->library->binary($saved->id));
+        self::assertFileDoesNotExist($this->directory.'/files/'.hash_file('sha256', $pdf).'.pdf');
+        self::assertSame(1, $this->library->list()->total);
+    }
+
+    public function testUploadLocksAndCleanupFollowTheOuterTransaction(): void
+    {
+        $digest = hash_file('sha256', $this->image);
+        $path = $this->directory.'/images/'.$digest.'.png';
+        $competingUpload = $this->locks->createLock('cms89.media.'.$digest);
+        $backup = $this->locks->createLock('cms89.content-backup');
+        try {
+            $this->uploads->run(fn () => $this->em->getConnection()->transactional(function () use ($competingUpload, $backup, $path): void {
+                $saved = $this->library->upload($this->image, 'Shared.png');
+                $this->library->update($saved->id, $saved->version, 'Changed');
+                self::assertFileExists($path);
+                self::assertFalse($competingUpload->acquire());
+                self::assertFalse($backup->acquire());
+                throw new \RuntimeException('Receipt failed');
+            }));
+            self::fail('The failed receipt must roll back the file and its record.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('Receipt failed', $error->getMessage());
+        }
+        self::assertFileDoesNotExist($path);
+        self::assertSame(0, $this->library->list()->total);
+        self::assertTrue($competingUpload->acquire());
+        self::assertTrue($backup->acquire());
+        $competingUpload->release();
+        $backup->release();
+    }
+
+    public function testSelectingExistingMediaExcludesDeletionUntilCommit(): void
+    {
+        $asset = $this->library->upload($this->image, 'Cover.png');
+        $this->uploads->run(function () use ($asset): void {
+            self::assertNotNull($this->library->find($asset->id));
+            try {
+                $this->library->delete($asset->id, $asset->version);
+                self::fail('An in-flight attachment must prevent deletion.');
+            } catch (UserFacingError) {
+                self::assertNotNull($this->library->binary($asset->id));
+            }
+        });
+        $this->library->delete($asset->id, $asset->version);
+        self::assertNull($this->library->find($asset->id));
+    }
+
+    public function testBackupExcludesFileCreationAndRemoval(): void
+    {
+        $saved = $this->library->upload($this->image, 'Shared.png');
+        $lock = $this->locks->createLock('cms89.content-backup');
+        self::assertTrue($lock->acquire());
+        foreach ([fn () => $this->library->importLegacy(), fn () => $this->library->upload($this->image, 'Second.png'), fn () => $this->library->delete($saved->id, $saved->version)] as $write) {
+            try {
+                $write();
+                self::fail('Do not mutate files while a backup is running.');
+            } catch (UserFacingError $error) {
+                self::assertStringContainsString('backup', $error->getMessage());
+            }
+        }
+        $lock->release();
+        self::assertNotNull($this->library->binary($saved->id));
+        self::assertSame(1, $this->library->list()->total);
+    }
+
+    public function testImageCannotBeDeletedDuringGallerySave(): void
+    {
+        $image = $this->library->upload($this->image, 'Gallery.png');
+        $lock = $this->locks->createLock(SiteGalleryLibrary::MEMBERSHIP_LOCK);
+        self::assertTrue($lock->acquireRead());
+        try {
+            $this->library->delete($image->id, $image->version);
+            self::fail('A gallery is still validating its images.');
+        } catch (UserFacingError $error) {
+            self::assertStringContainsString('gallery', $error->getMessage());
+        }
+        self::assertNotNull($this->library->binary($image->id));
+        $lock->release();
+        $this->library->delete($image->id, $image->version);
+        self::assertNull($this->library->find($image->id));
+    }
+
+    public function testABusyFileStopsTheWholeBatchBeforeAnythingIsDeleted(): void
+    {
+        $first = $this->library->upload($this->image, 'First.png');
+        file_put_contents($this->image, 'different', FILE_APPEND);
+        $second = $this->library->upload($this->image, 'Second.png');
+        $lock = $this->locks->createLock('cms89.media.'.hash_file('sha256', $this->image));
+        self::assertTrue($lock->acquire());
+        try {
+            $this->library->batch([['id' => $first->id, 'version' => 1], ['id' => $second->id, 'version' => 1]], 'delete');
+            self::fail('A busy blob must abort the deletion.');
+        } catch (UserFacingError $error) {
+            self::assertStringContainsString('being updated', $error->getMessage());
+        }
+        $lock->release();
+        self::assertSame(2, $this->library->list()->total);
+        self::assertNotNull($this->library->binary($first->id));
+        self::assertNotNull($this->library->binary($second->id));
+    }
+
+    public function testStaleDeletionCannotDiscardAConcurrentEdit(): void
+    {
+        $image = $this->library->upload($this->image, 'Original.png');
+        $this->em->getConnection()->update('media_assets', ['version' => 2, 'title' => 'Concurrent edit'], ['id' => $image->id]);
+        try {
+            $this->library->delete($image->id, 1);
+            self::fail('The deletion must verify the persisted version.');
+        } catch (MediaConflict) {
+            self::assertSame('Concurrent edit', $this->library->find($image->id)?->name);
+            self::assertNotNull($this->library->binary($image->id));
         }
     }
 

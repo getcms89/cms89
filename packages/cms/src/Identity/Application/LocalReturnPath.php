@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Identity\Application;
 
-/** Only public paths inside this installation may be used as visitor return URLs. */
+/** Return URLs must stay inside this installation. Only editors may return to the workspace. */
 final class LocalReturnPath
 {
-    public static function validate(?string $target, string $basePath = ''): ?string
+    public static function validate(?string $target, string $basePath = '', bool $allowWorkspace = false): ?string
     {
         if (null === $target || strlen($target) > 2000 || !str_starts_with($target, '/')
             || str_starts_with($target, '//') || preg_match('/[\x00-\x20\x7f\\\\]/', $target)) {
@@ -38,7 +38,7 @@ final class LocalReturnPath
                 $segments[] = $segment;
             }
         }
-        if (in_array(strtolower($segments[0] ?? ''), ['admin', 'login', 'logout'], true)) {
+        if (in_array(strtolower($segments[0] ?? ''), $allowWorkspace ? ['login', 'logout'] : ['admin', 'login', 'logout'], true)) {
             return null;
         }
 

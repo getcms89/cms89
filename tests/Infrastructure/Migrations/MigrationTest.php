@@ -41,7 +41,7 @@ final class MigrationTest extends KernelTestCase
     {
         $this->migrate();
         $tables = $this->connection->createSchemaManager()->listTableNames();
-        foreach (['content_pages', 'identity_users', 'media_assets', 'media_folders', 'content_media_references', 'blog_posts', 'blog_media_references', 'blog_comments', 'blog_taxonomy_terms', 'blog_post_taxonomies', 'content_patterns', 'pattern_media_references', 'history_revisions', 'identity_account_settings', 'identity_account_tokens', 'theme_settings', 'theme_area_media_references'] as $table) {
+        foreach (['backup_retired_versions', 'content_pages', 'identity_users', 'media_assets', 'media_folders', 'content_media_references', 'blog_posts', 'blog_media_references', 'blog_comments', 'blog_taxonomy_terms', 'blog_post_taxonomies', 'content_patterns', 'pattern_media_references', 'history_revisions', 'identity_account_settings', 'identity_account_tokens', 'theme_settings', 'theme_area_media_references'] as $table) {
             self::assertContains($table, $tables);
         }
         $this->console('doctrine:schema:validate');

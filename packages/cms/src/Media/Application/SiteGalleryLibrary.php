@@ -16,14 +16,20 @@ use Cms89\Cms\Media\Domain\GalleryRepository;
 use Cms89\Cms\Media\Domain\MediaRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(GalleryLibrary::class)]
-final readonly class SiteGalleryLibrary implements GalleryLibrary
+final class SiteGalleryLibrary implements GalleryLibrary
 {
+    public const MEMBERSHIP_LOCK = 'cms89.media.gallery-membership';
+
+    private bool $writing = false;
+
     public function __construct(
-        private GalleryRepository $galleries,
-        private MediaRepository $media,
-        private MediaUsageLookup $usage,
+        private readonly GalleryRepository $galleries,
+        private readonly MediaRepository $media,
+        private readonly MediaUsageLookup $usage,
+        private readonly LockFactory $locks,
     ) {
     }
 
@@ -67,11 +73,7 @@ final readonly class SiteGalleryLibrary implements GalleryLibrary
         int $columns = 3,
         bool $lightbox = true,
     ): GalleryItem {
-        $images = $this->images($images);
-        $gallery = new Gallery($name, $images, $layout, $columns, $lightbox);
-        $this->galleries->save($gallery);
-
-        return $this->view($gallery);
+        return $this->save(null, $name, $images, $layout, $columns, $lightbox);
     }
 
     public function update(
@@ -87,11 +89,49 @@ final readonly class SiteGalleryLibrary implements GalleryLibrary
         if ($gallery->isArchived()) {
             throw new UserFacingError('Restore this gallery before changing it.');
         }
-        $images = $this->images($images);
-        $gallery->replace($name, $images, $layout, $columns, $lightbox);
-        $this->galleries->save($gallery);
+
+        return $this->save($gallery, $name, $images, $layout, $columns, $lightbox);
+    }
+
+    /** @param list<array{src: string, alt?: string, caption?: string}> $images */
+    private function save(?Gallery $gallery, string $name, array $images, string $layout, int $columns, bool $lightbox): GalleryItem
+    {
+        $images = Gallery::normalizeImages($images);
+        $ids = array_map(static fn (array $image): string => basename($image['src']), $images);
+        $gallery = $this->withImages(function () use ($gallery, $name, $images, $layout, $columns, $lightbox, $ids): Gallery {
+            // A previously loaded image may have been deleted. Check all IDs in one fresh query.
+            if (count($ids) !== $this->media->count(assetIds: $ids, kind: 'image', archived: null)) {
+                throw new UserFacingError('Choose images already saved in this site’s media library.');
+            }
+            if (null === $gallery) {
+                $gallery = new Gallery($name, $images, $layout, $columns, $lightbox);
+            } else {
+                $gallery->replace($name, $images, $layout, $columns, $lightbox);
+            }
+            $this->galleries->save($gallery);
+
+            return $gallery;
+        });
 
         return $this->view($gallery);
+    }
+
+    public function withImages(callable $write): mixed
+    {
+        if ($this->writing) {
+            return $write();
+        }
+        $lock = $this->locks->createLock(self::MEMBERSHIP_LOCK);
+        if (!$lock->acquireRead()) {
+            throw new UserFacingError('Media is being deleted. Try saving this gallery again shortly.');
+        }
+        $this->writing = true;
+        try {
+            return $write();
+        } finally {
+            $this->writing = false;
+            $lock->release();
+        }
     }
 
     public function archive(string $id, int $version): GalleryItem
@@ -124,19 +164,6 @@ final readonly class SiteGalleryLibrary implements GalleryLibrary
         }
 
         return $gallery;
-    }
-
-    private function images(array $images): array
-    {
-        $images = Gallery::normalizeImages($images);
-        foreach ($images as $image) {
-            $asset = $this->media->find(basename($image['src']));
-            if (null === $asset || 'site' !== $asset->getScope() || 'image' !== $asset->getKind()) {
-                throw new UserFacingError('Choose images already saved in this site’s media library.');
-            }
-        }
-
-        return $images;
     }
 
     private function view(Gallery $gallery, ?array $uses = null): GalleryItem

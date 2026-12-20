@@ -22,6 +22,9 @@ interface Entries
      */
     public function lock(Entry $entry, ?int $version = null): void;
 
+    /** Include photo and ownership changes in the locked entry's version. */
+    public function recordChange(Entry $entry): void;
+
     public function hasOwner(string $ownerId): bool;
 
     public function countIn(Category $category): int;

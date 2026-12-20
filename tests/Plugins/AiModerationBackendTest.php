@@ -65,6 +65,7 @@ final class AiModerationBackendTest extends KernelTestCase
     protected function setUp(): void
     {
         $config = ORMSetup::createConfig(isDevMode: true);
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([dirname(__DIR__, 2).'/packages/ai-moderation/config/doctrine' => 'Cms89\\AiModeration\\Domain']));
         $config->enableNativeLazyObjects(true);
         $this->em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), $config);

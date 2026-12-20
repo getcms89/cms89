@@ -75,6 +75,9 @@ final class ListingType extends AbstractType implements DataMapperInterface
             ]),
         };
 
+        if (null === $options['version'] && ($builder->has('price') || $builder->has('maxBudget'))) {
+            $builder->add('currency', HiddenType::class, ['mapped' => false, 'data' => $options['currency']]);
+        }
         if (null !== $options['topic']) {
             $this->addTopicFields($builder, $options['topic'], $options['previous_topic_values'], $label('form.topic_details'), $label('form.choose'));
         }

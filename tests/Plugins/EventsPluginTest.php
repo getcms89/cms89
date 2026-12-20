@@ -24,6 +24,7 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\Lock\LockFactory;
 
 final class EventsPluginTest extends WebTestCase
 {
@@ -64,6 +65,20 @@ final class EventsPluginTest extends WebTestCase
         }
     }
 
+    public function testUpcomingKeepsDateOnlyEventsUntilTheNextLocalMidnight(): void
+    {
+        $day = new \DateTimeImmutable('2031-12-05', new \DateTimeZone('Europe/Paris'));
+        $events = self::getContainer()->get(Events::class);
+        $event = new Event(new EventDetails('Market', 'Winter market', 'Square', $day, timeUnconfirmed: true), null, 'City', EventStatus::Published);
+        $events->save($event, null, static function (): void {});
+        $end = $day->modify('+90 days');
+        self::assertSame([$event], $events->forMonth($day->modify('+12 hours'), $end));
+        self::assertSame([], $events->forMonth($day->modify('+1 day'), $end));
+
+        $events->save($event, 1, static fn () => $event->setStatus(EventStatus::Published));
+        self::assertSame(2, $event->version());
+    }
+
     public function testAnUnconfirmedTimePublishesTheLocalDateWithoutMidnight(): void
     {
         $plugins = self::getContainer()->get(PluginManager::class);
@@ -96,6 +111,78 @@ final class EventsPluginTest extends WebTestCase
         self::assertSelectorExists('.events-detail time[datetime="2031-12-05"]');
         self::assertSelectorCount(1, '.events-detail time');
         self::assertSelectorTextContains('.events-detail-info', 'Horaire à confirmer');
+    }
+
+    public function testEventSubmissionWaitsForTimezoneChanges(): void
+    {
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->enable('events', $plugins->get('events')->version);
+        self::getContainer()->get(ManageUsers::class)->create('events-admin@example.test', 'test-password-123', 'admin');
+        $this->login('events-admin@example.test');
+        $this->browser->request('GET', '/admin/plugins/events/new');
+        $lock = self::getContainer()->get(LockFactory::class)->createLock('cms89.events.timezone');
+        self::assertTrue($lock->acquire());
+        try {
+            $this->browser->submitForm('Save event', $this->eventFields('Festival') + ['event_form[timeUnconfirmed]' => '1']);
+            self::assertResponseStatusCodeSame(409);
+            self::assertSame([], self::getContainer()->get(Events::class)->forManagement());
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function testCalendarRejectsAnOldZoneAndHandlesSkippedMidnight(): void
+    {
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->enable('events', $plugins->get('events')->version);
+        self::getContainer()->get(ManageUsers::class)->create('events-admin@example.test', 'test-password-123', 'admin');
+        $this->login('events-admin@example.test');
+        $this->browser->request('GET', '/admin/plugins/events/new');
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->configure('events', $plugins->get('events')->version, ['timezone' => 'America/Santiago']);
+        $fields = $this->eventFields('Festival', '2031-09-06T18:00', '2031-09-08T17:00');
+        $this->browser->submitForm('Save event', $fields);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame([], self::getContainer()->get(Events::class)->forManagement());
+
+        $this->browser->request('GET', '/admin/plugins/events/new');
+        $this->browser->submitForm('Save event', $fields);
+        self::assertResponseRedirects();
+        $this->browser->request('GET', '/admin/plugins/events/new');
+        $this->browser->submitForm('Save event', $this->eventFields('Market', '2031-09-07T12:00') + ['event_form[timeUnconfirmed]' => '1']);
+        self::assertResponseRedirects();
+        $calendar = self::getContainer()->get(\Cms89\Events\Application\Calendar::class);
+        $days = $calendar->present(new \Cms89\Events\Application\MonthQuery('2031-09'), '/events')['days'];
+        self::assertSame([6 => 1, 7 => 2, 8 => 1], array_map(count(...), $days));
+    }
+
+    public function testChangingTimezonePreservesCalendarDaysAndTimedInstants(): void
+    {
+        $plugins = self::getContainer()->get(PluginManager::class);
+        $plugins->enable('events', $plugins->get('events')->version);
+        $plugins->configure('events', $plugins->get('events')->version, ['timezone' => 'Europe/Paris']);
+        self::getContainer()->get(ManageUsers::class)->create('events-admin@example.test', 'test-password-123', 'admin');
+
+        $day = new \DateTimeImmutable('2031-12-01', new \DateTimeZone('Europe/Paris'));
+        $events = self::getContainer()->get(Events::class);
+        $market = new Event(new EventDetails('Market', 'Winter market', 'Square', $day, timeUnconfirmed: true), null, 'City', EventStatus::Published);
+        $concert = new Event(new EventDetails('Concert', 'Winter concert', 'Square', $day), null, 'City', EventStatus::Published);
+        $events->save($market, null, static function (): void {});
+        $events->save($concert, null, static function (): void {});
+
+        $this->login('events-admin@example.test');
+        $this->browser->request('GET', '/admin/plugins/events');
+        $this->browser->submitForm('Save settings', ['calendar_settings_form[timezone]' => 'America/New_York']);
+        self::assertResponseRedirects('/admin/plugins/events', 303);
+        $this->browser->followRedirect();
+
+        $events = self::getContainer()->get(Events::class);
+        $start = new \DateTimeImmutable('2031-12-01', new \DateTimeZone('America/New_York'));
+        $december = $events->forMonth($start, $start->modify('+1 month'));
+        self::assertCount(1, $december);
+        self::assertSame($market->id(), $december[0]->id());
+        self::assertEquals($start, $december[0]->details()->startsAt);
+        self::assertEquals($day, $events->find($concert->id())?->details()->startsAt);
     }
 
     public function testAdministratorSavesCalendarSettings(): void
@@ -331,7 +418,7 @@ final class EventsPluginTest extends WebTestCase
         self::assertResponseRedirects();
 
         $editor = self::getContainer()->get(PageEditor::class);
-        $page = $editor->save(bin2hex(random_bytes(16)), 0, 'Market calendar', 'market-agenda', [
+        $page = $editor->save(bin2hex(random_bytes(16)), 0, 'Market calendar', '0', [
             'version' => 1, 'type' => 'doc', 'content' => [
                 ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Editorial introduction to the market calendar.']]],
                 ['type' => 'dynamicBlock', 'attrs' => ['name' => 'events.calendar', 'settings' => ['showGrid' => true]]],
@@ -339,13 +426,13 @@ final class EventsPluginTest extends WebTestCase
         ]);
         $editor->publish($page->id, $page->version);
         $this->login('event-shop@example.test');
-        $this->browser->request('GET', '/market-agenda');
-        self::assertSelectorExists('a.events-submit[href="/market-agenda/events/new"]');
+        $this->browser->request('GET', '/0');
+        self::assertSelectorExists('a.events-submit[href="/0/events/new"]');
         $this->browser->clickLink('Propose an event');
         self::assertSelectorTextSame('main h1', 'Propose an event');
         self::assertSelectorTextNotContains('main', 'Editorial introduction to the market calendar.');
-        self::assertSelectorExists('.public-breadcrumbs a[href="/market-agenda"]');
-        self::assertSelectorExists('main a[href="/market-agenda#events-calendar"]');
+        self::assertSelectorExists('.public-breadcrumbs a[href="/0"]');
+        self::assertSelectorExists('main a[href="/0#events-calendar"]');
         self::assertSelectorTextContains('#event_form_organizer', 'The Market');
         self::assertSelectorTextNotContains('#event_form_organizer', 'Another Market');
         self::assertSelectorNotExists('#event_form_status');

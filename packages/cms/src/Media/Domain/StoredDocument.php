@@ -12,6 +12,7 @@ final readonly class StoredDocument
         public string $mimeType,
         public int $bytes,
         public \DateTimeImmutable $createdAt,
+        public bool $created = false,
     ) {
     }
 }

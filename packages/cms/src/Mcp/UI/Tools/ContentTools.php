@@ -7,6 +7,7 @@ namespace Cms89\Cms\Mcp\UI\Tools;
 use Cms89\Cms\Mcp\Application\Drafts;
 use Cms89\Cms\Mcp\UI\EditLinks;
 use Cms89\Cms\Mcp\UI\ToolCalls;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Mcp\Capability\Attribute\McpTool;
 use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\ToolAnnotations;
@@ -16,7 +17,7 @@ final readonly class ContentTools
     public const string REQUEST_ID = 'Optional. Send a new value per intended change, and the same value only to retry that exact call: a retry then returns the first result instead of saving twice.';
     private const string DOCUMENT = 'A CMS89 block document: {"version": 1, "type": "doc", "content": [...]}. "version" and "type" can be left out. See cms://editor-guide.';
 
-    public function __construct(private ToolCalls $runner, private Drafts $drafts, private EditLinks $links)
+    public function __construct(private ToolCalls $runner, private Drafts $drafts, private EditLinks $links, private PublicationWorkflow $workflow)
     {
     }
 
@@ -35,7 +36,14 @@ final readonly class ContentTools
         #[Schema(enum: ['page', 'post'])] string $type,
         #[Schema(pattern: '^[a-f0-9]{32}$')] string $id,
     ): array {
-        return $this->links->item($this->runner->read(fn (): array => $this->drafts->get($type, $id)));
+        return $this->links->item($this->runner->read(function (array $scopes) use ($type, $id): array {
+            $draft = $this->drafts->get($type, $id);
+            if (in_array('preview', $scopes, true)) {
+                $draft['previewId'] = $this->workflow->state($type, $id)['preview']['id'] ?? null;
+            }
+
+            return $draft;
+        }));
     }
 
     #[McpTool(name: 'validate_document', description: 'Validate and normalize a CMS89 block document without saving. Read cms://editor-guide for examples. Returns the exact normalized document, or an error naming the block to fix.', annotations: new ToolAnnotations(readOnlyHint: true, openWorldHint: false))]

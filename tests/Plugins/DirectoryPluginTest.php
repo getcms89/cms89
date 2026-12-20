@@ -28,6 +28,8 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\MailerAssertionsTrait;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Mailer\Event\MessageEvent;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mime\Email;
 
 final class DirectoryPluginTest extends WebTestCase
@@ -41,7 +43,8 @@ final class DirectoryPluginTest extends WebTestCase
     protected function setUp(): void
     {
         $this->database = tempnam(sys_get_temp_dir(), 'cms89-directory-db-');
-        $this->environment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null];
+        $this->environment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null, $_SERVER['MAILER_DSN'] ?? null, $_ENV['MAILER_DSN'] ?? null];
+        // The test framework always captures mail with its own null transport.
         $_SERVER['DATABASE_URL'] = $_ENV['DATABASE_URL'] = 'sqlite:///'.$this->database;
         $this->browser = self::createClient();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
@@ -54,7 +57,14 @@ final class DirectoryPluginTest extends WebTestCase
     {
         parent::tearDown();
         unlink($this->database);
-        [$server, $env] = $this->environment;
+        [$server, $env, $mailServer, $mailEnv] = $this->environment;
+        unset($_SERVER['MAILER_DSN'], $_ENV['MAILER_DSN']);
+        if (null !== $mailServer) {
+            $_SERVER['MAILER_DSN'] = $mailServer;
+        }
+        if (null !== $mailEnv) {
+            $_ENV['MAILER_DSN'] = $mailEnv;
+        }
         unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);
         if (null !== $server) {
             $_SERVER['DATABASE_URL'] = $server;
@@ -96,7 +106,7 @@ final class DirectoryPluginTest extends WebTestCase
     {
         $this->createEntry('market', 'Market', 'Food', true);
         $editor = self::getContainer()->get(PageEditor::class);
-        $page = $editor->save(bin2hex(random_bytes(16)), 0, 'Our directory', 'directory', [
+        $page = $editor->save(bin2hex(random_bytes(16)), 0, 'Our directory', '0', [
             'version' => 1,
             'type' => 'doc',
             'content' => [
@@ -111,29 +121,29 @@ final class DirectoryPluginTest extends WebTestCase
             ['id' => str_repeat('b', 32), 'type' => 'page', 'target' => $page->id, 'label' => 'Our directory', 'children' => []],
         ]);
 
-        $this->browser->request('GET', '/directory');
+        $this->browser->request('GET', '/0');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('h1', 'Our directory');
         self::assertSelectorNotExists('[data-directory-filters]');
 
         $this->enable();
-        $this->browser->request('GET', '/directory');
+        $this->browser->request('GET', '/0');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-directory-filters][action="/directory"]');
-        self::assertSelectorExists('a[href="/directory/entries/market"]');
+        self::assertSelectorExists('[data-directory-filters][action="/0"]');
+        self::assertSelectorExists('a[href="/0/entries/market"]');
         self::assertSelectorNotExists('[data-directory-map-toggle]');
-        $this->browser->request('GET', '/directory/entries/market?ref=list');
+        $this->browser->request('GET', '/0/entries/market?ref=list');
         self::assertResponseIsSuccessful();
         self::assertSelectorCount(1, 'main h1');
         self::assertSelectorTextContains('main .directory-profile-heading h1', 'Market');
         self::assertSelectorTextNotContains('main', 'Introductory directory content.');
         self::assertSelectorTextNotContains('main', 'Related category links and instructions.');
         self::assertSelectorNotExists('.embedded-block, [data-directory-filters], [data-directory-map-url]');
-        self::assertSelectorExists('.directory-profile[data-layout="compact"] .directory-profile-back[href="/directory"]');
-        self::assertSelectorExists('link[rel="canonical"][href="http://localhost/directory/entries/market"]');
-        self::assertSelectorTextContains('.public-breadcrumbs a[href="/directory"]', 'Our directory');
+        self::assertSelectorExists('.directory-profile[data-layout="compact"] .directory-profile-back[href="/0"]');
+        self::assertSelectorExists('link[rel="canonical"][href="http://localhost/0/entries/market"]');
+        self::assertSelectorTextContains('.public-breadcrumbs a[href="/0"]', 'Our directory');
         self::assertSelectorTextContains('.public-breadcrumbs [aria-current="page"]', 'Market');
-        self::assertSelectorExists('.site-menu a[href="/directory"][aria-current="location"]');
+        self::assertSelectorExists('.site-menu a[href="/0"][aria-current="location"]');
         $this->browser->request('GET', '/directory/market');
         self::assertSelectorTextContains('main h1', 'Market');
         self::assertSelectorCount(1, 'main h1');
@@ -143,7 +153,7 @@ final class DirectoryPluginTest extends WebTestCase
         $original = $editor->get($page->id);
         $renamed = $editor->save($original->id, $original->version, $original->title, 'shop-guide', $original->document);
         $editor->publish($renamed->id, $renamed->version);
-        $this->browser->request('GET', '/directory/entries/market');
+        $this->browser->request('GET', '/0/entries/market');
         self::assertResponseRedirects('/shop-guide/entries/market', 301);
         $this->browser->followRedirect();
         self::assertSelectorTextContains('main h1', 'Market');
@@ -354,6 +364,80 @@ final class DirectoryPluginTest extends WebTestCase
         self::assertSelectorTextContains('main', 'Private preview');
     }
 
+    public function testDisabledMailPreservesPendingInvitationsAndAllowsExistingAccounts(): void
+    {
+        $this->enable();
+        self::getContainer()->get(ManageUsers::class)->create('directory-admin@example.test', 'test-password-123', 'admin');
+        $this->createEntry('market', 'Market', 'Food', true);
+        $this->login('directory-admin@example.test');
+        $url = '/admin/plugins/directory/market/invite-owner';
+        $this->browser->request('GET', $url);
+        $this->browser->submitForm('Send invitation', ['form[email]' => 'owner@example.test']);
+        $invite = $this->mailLink('/directory/owner-invitation/', 'owner@example.test');
+
+        $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = 'null://null';
+        $this->browser->request('GET', $url);
+        $this->browser->submitForm('Send invitation', ['form[email]' => 'replacement@example.test']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('body', 'Configure email delivery');
+        self::assertEmailCount(1);
+        $this->browser->request('GET', $invite);
+        self::assertSelectorTextContains('main', 'Sign out and sign in with the address that received this invitation.');
+
+        $this->browser->request('GET', $url);
+        $this->browser->submitForm('Send invitation', ['form[email]' => 'directory-admin@example.test']);
+        self::assertResponseRedirects();
+        self::assertEmailCount(1);
+        $this->browser->request('GET', $invite);
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testAFailedInvitationCanBeRetriedFromTheErrorPage(): void
+    {
+        $this->enable();
+        self::getContainer()->get(ManageUsers::class)->create('directory-admin@example.test', 'test-password-123', 'admin');
+        $entry = $this->createEntry('market', 'Market', 'Food', true);
+        $this->login('directory-admin@example.test');
+        $url = '/admin/plugins/directory/market/invite-owner';
+        $this->browser->request('GET', $url);
+        $this->browser->disableReboot();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        $fail = static fn () => throw new TransportException('Temporarily offline');
+        $dispatcher->addListener(MessageEvent::class, $fail);
+        $this->browser->submitForm('Send invitation', ['form[email]' => 'owner@example.test']);
+        self::assertResponseRedirects($url, 303);
+        $dispatcher->removeListener(MessageEvent::class, $fail);
+        $this->browser->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'The invitation could not be delivered');
+        self::assertInputValueSame('form[email]', 'owner@example.test');
+        self::assertInputValueSame('form[version]', (string) ($entry->version() + 2));
+        self::assertSelectorNotExists('form[name="revoke_invitation"]');
+        $this->browser->submitForm('Send invitation');
+        self::assertResponseRedirects('/admin/plugins/directory/market/edit', 303);
+    }
+
+    public function testFailedResendOnlyPreservesTheInvitationForTheSameRecipient(): void
+    {
+        $this->enable();
+        self::getContainer()->get(ManageUsers::class)->create('directory-admin@example.test', 'test-password-123', 'admin');
+        $this->createEntry('market', 'Market', 'Food', true);
+        $this->login('directory-admin@example.test');
+        $url = '/admin/plugins/directory/market/invite-owner';
+        $this->browser->request('GET', $url);
+        $this->browser->submitForm('Send invitation', ['form[email]' => 'owner@example.test']);
+        $link = $this->mailLink('/directory/owner-invitation/', 'owner@example.test');
+        $this->browser->disableReboot();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        $dispatcher->addListener(MessageEvent::class, static fn () => throw new TransportException('Offline'));
+        foreach (['owner@example.test', 'replacement@example.test'] as $email) {
+            $this->browser->request('GET', $url);
+            $this->browser->submitForm('Send invitation', ['form[email]' => $email]);
+            self::assertResponseRedirects($url, 303);
+            $this->browser->request('GET', $link);
+            self::assertResponseStatusCodeSame('owner@example.test' === $email ? 200 : 404);
+        }
+    }
+
     public function testInvitationsExpireAndAreRevokedWhenReplacedOrRevokedExplicitly(): void
     {
         $this->enable();
@@ -432,6 +516,25 @@ final class DirectoryPluginTest extends WebTestCase
         $passwords = $container->get(PasswordVerifier::class);
         self::assertFalse($passwords->verify($current->getPasswordHash(), $oldPassword));
         self::assertTrue($passwords->verify($current->getPasswordHash(), $newPassword));
+
+        $verify = $this->mailLink('/verify-email?', $email);
+        $this->browser->request('GET', $invite);
+        $this->browser->disableReboot();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        $fail = static fn () => throw new TransportException('Offline');
+        $dispatcher->addListener(MessageEvent::class, $fail);
+        $this->browser->submitForm('Create account', [
+            'form[displayName]' => 'Retry', 'form[username]' => 'invited-owner', 'form[password]' => 'unconfirmed-retry-password',
+        ]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('main', 'We could not send the verification email');
+        $dispatcher->removeListener(MessageEvent::class, $fail);
+        $this->browser->enableReboot();
+        $this->browser->request('GET', $verify);
+        self::assertResponseRedirects();
+        $verified = self::getContainer()->get(EntityManagerInterface::class)->find(User::class, $unverified->getId());
+        self::assertTrue($verified->isEmailVerified());
+        self::assertTrue($passwords->verify($verified->getPasswordHash(), $newPassword));
     }
 
     public function testInvitingADisabledAccountExplainsReactivationWithoutSendingVerification(): void
@@ -591,7 +694,13 @@ final class DirectoryPluginTest extends WebTestCase
         $this->browser->request('GET', '/admin/plugins/directory');
         self::assertSelectorTextContains('a[href="/admin/plugins/directory/categories"]', 'Add a category');
         $this->browser->request('GET', '/admin/plugins/directory/categories');
-        $this->browser->submitForm('Save category', ['form[name]' => 'Local shops']);
+        $deletion = self::getContainer()->get(\Symfony\Component\Lock\LockFactory::class)->createLock('cms89.media.gallery-membership');
+        self::assertTrue($deletion->acquire());
+        try {
+            $this->browser->submitForm('Save category', ['form[name]' => 'Local shops']);
+        } finally {
+            $deletion->release();
+        }
         self::assertResponseRedirects('/admin/plugins/directory/categories', 303);
         $this->browser->followRedirect();
         $rename = $this->browser->getCrawler()->selectLink('Local shops')->link();

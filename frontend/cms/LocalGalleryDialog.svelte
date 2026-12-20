@@ -1,7 +1,7 @@
 <script>
     import { onMount, untrack } from 'svelte';
     import MediaLibrary from './MediaLibrary.svelte';
-    import { imageDefaults } from './media-defaults.js';
+    import { galleryAdditions, reorderImages, imageDefaults } from './media-defaults.js';
     import {
         insertGallery,
         updateGallery,
@@ -44,28 +44,18 @@
     let dragged = $state(null);
     const excludedIds = $derived(images.map((image) => image.src.split('/').at(-1)));
     function addImages(items) {
-        const existing = new Set(images.map((image) => image.src));
-        images = [
-            ...images,
-            ...items
-                .filter((item) => !existing.has(item.src))
-                .slice(0, galleryLimit - images.length)
-                .map((item) => ({ ...imageDefaults(item), key: String(nextKey++) })),
-        ];
+        const added = galleryAdditions(images, items, () => nextKey++);
+        images = [...images, ...added];
         pickerOpen = false;
         error = '';
     }
     function move(from, to) {
-        if (from === to || to < 0 || to >= images.length) return;
-        const next = [...images],
-            [image] = next.splice(from, 1);
-        next.splice(to, 0, image);
-        images = next;
+        images = reorderImages(images, from, to);
     }
     async function apply(event) {
         event.preventDefault();
         const attrs = {
-            images: images.map(({ src, alt, caption }) => ({ src, alt, caption })),
+            images: images.map(imageDefaults),
             layout,
             columns,
             lightbox,
@@ -224,7 +214,7 @@
                     disabled={!images.length}
                     onclick={() =>
                         onSaveToLibrary({
-                            images: images.map(({ src, alt, caption }) => ({ src, alt, caption })),
+                            images: images.map(imageDefaults),
                             layout,
                             columns,
                             lightbox,

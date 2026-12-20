@@ -7,7 +7,9 @@ namespace Cms89\Cms\Blog\Infrastructure\Persistence;
 use Cms89\Cms\Blog\Domain\Post;
 use Cms89\Cms\Blog\Domain\PostStatus;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 
 final readonly class PostTaxonomyReferences
 {
@@ -19,13 +21,20 @@ final readonly class PostTaxonomyReferences
     {
         $draft = $post->getTaxonomyIds();
         $published = PostStatus::Published === $post->getStatus() ? $post->getPublishedTaxonomyIds() : [];
-        foreach (array_unique([...$draft, ...$published]) as $id) {
-            if (false === $this->connection->executeQuery('SELECT 1 FROM blog_taxonomy_terms WHERE id = ?', [$id])->fetchOne()) {
+        $ids = array_unique([...$draft, ...$published]);
+        if ($ids) {
+            // The post write already holds SQLite's writer lock. Lock the terms on server databases.
+            $terms = $this->connection->createQueryBuilder()->select('id')->from('blog_taxonomy_terms')
+                ->where('id IN (:ids)')->setParameter('ids', array_values($ids), ArrayParameterType::STRING)->orderBy('id');
+            if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+                $terms->forUpdate();
+            }
+            if (count($terms->fetchFirstColumn()) !== count($ids)) {
                 throw new UserFacingError('A category or tag no longer exists. Choose another term.');
             }
         }
         $this->remove($post->getId());
-        foreach (array_unique([...$draft, ...$published]) as $id) {
+        foreach ($ids as $id) {
             $this->connection->insert('blog_post_taxonomies', [
                 'post_id' => $post->getId(), 'term_id' => $id,
                 'draft' => (int) in_array($id, $draft, true), 'published' => (int) in_array($id, $published, true),

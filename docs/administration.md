@@ -43,7 +43,7 @@ PostgreSQL and MySQL 8 also work. Set `DATABASE_URL`, including `serverVersion`,
 in `.env.local` before the first `doctrine:migrations:migrate`. On those databases
 a baseline migration for the core and one for each plugin create the current
 schema in one step; the older migrations only run on SQLite. CI runs the PHP tests
-on PostgreSQL 17; MySQL is not tested in CI. Moving an existing SQLite site to
+on PostgreSQL 17 and MySQL 8.4. Moving an existing SQLite site to
 another database is not automated. On SQLite, the first `migrate` after this change
 records the baselines with a "did not result in any SQL statements" warning; that
 is expected.
@@ -414,8 +414,8 @@ Password changes require the current password. Saving profile changes signs out 
 Public names are separate from private email addresses.
 
 Symfony Mailer is installed through Flex. The committed development default is
-MAILER_DSN=null://null: it records messages in the development profiler without
-sending them. Until you set MAILER_FROM, CMS89 sends from the placeholder
+MAILER_DSN=null://null. Account emails are disabled and existing links stay valid.
+Until you set MAILER_FROM, CMS89 sends from the placeholder
 "CMS89 <no-reply@example.test>". Configure real delivery in the ignored .env.local
 before opening registration:
 

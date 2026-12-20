@@ -100,11 +100,11 @@
                                         {% if published %}
                                             <a class="button button-secondary button-small" href="{{ is_homepage ? path('cms89_home') : path(live_route, {slug: item.publishedSlug}) }}" data-library-focus="view-{{ item.id }}" aria-label="View {{ item.title }}">{{ ui.icon('external', 15) }} View</a>
                                         {% endif %}
-                                        {% if published or not is_blog_page %}
+                                        {% if (published and not schedule) or not is_blog_page %}
                                             <details class="library-actions-menu" name="library-actions">
                                                 <summary class="icon-button" aria-label="More actions for {{ item.title }}" data-library-focus="more-{{ item.id }}">⋯</summary>
                                                 <div>
-                                                    {% if published %}
+                                                    {% if published and not schedule %}
                                                         <form action="{{ path(action_route, action_parameters|merge({action: 'unpublish'})) }}" method="post">
                                                             <input type="hidden" name="_token" value="{{ csrf_token(csrf_prefix ~ 'unpublish_' ~ item.id) }}">
                                                             <input type="hidden" name="version" value="{{ item.version }}">

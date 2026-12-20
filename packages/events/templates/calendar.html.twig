@@ -8,7 +8,7 @@
         {% if not preview %}
             <div class="events-calendar-actions">
                 {% if canSubmit %}<a class="text-link" href="{{ path('events_mine') }}">{{ 'My events'|trans({}, 'events', language) }}</a>{% endif %}
-                <a class="button events-submit" href="{{ pageSlug ? path(canSubmit ? 'events_page_new' : 'events_page_participate', {pageSlug}) : path(canSubmit ? 'events_new' : 'events_participate') }}">{{ 'Propose an event'|trans({}, 'events', language) }}</a>
+                <a class="button events-submit" href="{{ pageSlug is not null ? path(canSubmit ? 'events_page_new' : 'events_page_participate', {pageSlug}) : path(canSubmit ? 'events_new' : 'events_participate') }}">{{ 'Propose an event'|trans({}, 'events', language) }}</a>
             </div>
         {% endif %}
     </header>
@@ -41,7 +41,7 @@
                             </time>
                             <div class="events-card-copy">
                                 <p class="events-organizer">{{ event.organizerName }}</p>
-                                <h3><a href="{{ pageSlug ? path('events_page_detail', {pageSlug, id: event.id}) : path('events_detail', {id: event.id}) }}">{{ details.title }}</a></h3>
+                                <h3><a href="{{ pageSlug is not null ? path('events_page_detail', {pageSlug, id: event.id}) : path('events_detail', {id: event.id}) }}">{{ details.title }}</a></h3>
                                 <p class="events-card-when">{% if details.timeUnconfirmed %}{{ 'Time to be confirmed'|trans({}, 'events', language) }}{% else %}<time datetime="{{ details.startsAt|date('c', timezone) }}">{{ details.startsAt|date(language == 'fr' ? 'H:i' : 'g:i A', timezone) }}</time>{% endif %} · {{ details.location }}</p>
                                 <p class="events-excerpt">{{ details.description|length > 160 ? details.description|slice(0, 159)|trim ~ '…' : details.description }}</p>
                             </div>

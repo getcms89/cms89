@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { imageDefaults, galleryDraftFromMedia, imageThumbnail } from './media-defaults.js';
+import { galleryAdditions, imageDefaults, galleryDraftFromMedia, imageThumbnail } from './media-defaults.js';
 const image = (letter, fields = {}) => ({
     id: letter.repeat(64) + '.png',
     src: '/media/images/' + letter.repeat(64) + '.png',
@@ -45,4 +45,17 @@ test('gallery previews use routed thumbnails without changing canonical sources 
     assert.equal(imageThumbnail({ ...item, thumbnailSrc: '/already-sized' }, config), '/already-sized');
     assert.equal(imageThumbnail({ src: 'https://example.com/photo.jpg' }, config), 'https://example.com/photo.jpg');
     assert.equal(item.src, image('a').src);
+});
+
+test('gallery additions skip duplicates across existing images and the same selection', () => {
+    let key = 0;
+    const added = galleryAdditions([image('a')], [image('a'), image('b'), image('b'), image('c')], () => key++);
+    assert.deepEqual(
+        added.map((item) => item.src),
+        [image('b').src, image('c').src],
+    );
+    assert.deepEqual(
+        added.map((item) => item.key),
+        ['0', '1'],
+    );
 });

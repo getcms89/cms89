@@ -18,6 +18,7 @@ final readonly class AssignOwner
         private ActiveAccounts $accounts,
         private OwnershipInvitations $invitations,
         private Entries $entries,
+        private InvitationMailer $mailer,
     ) {
     }
 
@@ -32,6 +33,10 @@ final readonly class AssignOwner
                 return null;
             }
 
+            if (!$this->mailer->available()) {
+                throw new UserFacingError('Configure email delivery and the site URL before sending invitations.');
+            }
+
             $token = bin2hex(random_bytes(32));
             $expires = new \DateTimeImmutable('+7 days');
             $invitation = $this->invitations->forEntry($entry);
@@ -41,6 +46,7 @@ final readonly class AssignOwner
                 $invitation->renew($email, $token, $expires);
             }
             $entry->touch();
+            $this->entries->recordChange($entry);
 
             return $token;
         });
@@ -70,14 +76,20 @@ final readonly class AssignOwner
         });
     }
 
-    public function revoke(Entry $entry, int $version, #[\SensitiveParameter] ?string $token = null): void
+    public function revoke(Entry $entry, int $version, #[\SensitiveParameter] ?string $token = null, ?OwnershipInvitation $previous = null): void
     {
-        $this->work->run(function () use ($entry, $version, $token): void {
-            $this->entries->lock($entry, $version);
+        $this->work->run(function () use ($entry, $version, $token, $previous): void {
+            // Failed delivery is tied to the exact token, even if the entry was edited meanwhile.
+            $this->entries->lock($entry, null === $token ? $version : null);
             $invitation = $this->invitations->forEntry($entry);
             if (null !== $invitation && (null === $token || $invitation->matches($token, new \DateTimeImmutable()))) {
-                $this->invitations->remove($invitation);
+                if (null !== $previous && $previous->email() === $invitation->email()) {
+                    $invitation->restoreDelivery($previous);
+                } else {
+                    $this->invitations->remove($invitation);
+                }
                 $entry->touch();
+                $this->entries->recordChange($entry);
             }
         });
     }
@@ -86,6 +98,7 @@ final readonly class AssignOwner
     {
         $entry->administer($id, $entry->published());
         $entry->touch();
+        $this->entries->recordChange($entry);
         $this->invitations->revoke($entry);
     }
 }

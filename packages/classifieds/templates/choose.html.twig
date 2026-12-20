@@ -32,7 +32,7 @@
     {% else %}
         <div class="classifieds-grid">
             {% for category in categories %}
-                <a class="classifieds-category-option button{{ category.value == 'general' ? '' : ' button-secondary' }}" href="{{ pageSlug|default(null) ? path('cms89_classifieds_page_create', {pageSlug, category: category.value}) : path('cms89_classifieds_create', {category: category.value}) }}">{{ ('category.' ~ category.value)|trans({}, 'classifieds', board.locale) }}</a>
+                <a class="classifieds-category-option button{{ category.value == 'general' ? '' : ' button-secondary' }}" href="{{ pageSlug|default(null) is not null ? path('cms89_classifieds_page_create', {pageSlug, category: category.value}) : path('cms89_classifieds_create', {category: category.value}) }}">{{ ('category.' ~ category.value)|trans({}, 'classifieds', board.locale) }}</a>
             {% endfor %}
         </div>
     {% endif %}

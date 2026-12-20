@@ -86,7 +86,9 @@ final readonly class SaveEntry
             }
             if (null === $version) {
                 $this->entries->add($entry);
+            } else {
+                $this->entries->recordChange($entry);
             }
-        });
+        }, withMedia: null !== $upload);
     }
 }

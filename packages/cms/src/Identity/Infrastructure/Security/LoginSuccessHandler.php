@@ -23,10 +23,19 @@ final class LoginSuccessHandler extends DefaultAuthenticationSuccessHandler
         $this->setFirewallName('main');
     }
 
-    public function onAuthenticationSuccess(Request $request, TokenInterface $token): ?Response
+    public function onAuthenticationSuccess(Request $request, TokenInterface $token): Response
     {
         if (in_array('ROLE_EDITOR', $this->roles->getReachableRoleNames($token->getRoleNames()), true)) {
-            return parent::onAuthenticationSuccess($request, $token);
+            $target = $this->determineTargetUrl($request);
+            // Validate the full local path, then pass an absolute URL to HttpUtils.
+            // Passing the path alone would add the installation prefix twice.
+            $origin = $request->getSchemeAndHttpHost();
+            if (str_starts_with($target, $origin.'/')) {
+                $target = substr($target, strlen($origin));
+            }
+            $local = LocalReturnPath::validate($target, $request->getBaseUrl(), allowWorkspace: true);
+
+            return $this->httpUtils->createRedirectResponse($request, null === $local ? 'admin_home' : $origin.$local);
         }
         // A visitor may have reached sign-in through a protected workspace URL.
         // Do not send that account straight back to an inaccessible screen.
@@ -37,6 +46,6 @@ final class LoginSuccessHandler extends DefaultAuthenticationSuccessHandler
         $value = $request->request->get('_target_path');
         $target = LocalReturnPath::validate(is_string($value) ? $value : null, $request->getBaseUrl());
 
-        return $this->httpUtils->createRedirectResponse($request, $target ?? 'cms89_home');
+        return $this->httpUtils->createRedirectResponse($request, null === $target ? 'cms89_home' : $request->getSchemeAndHttpHost().$target);
     }
 }

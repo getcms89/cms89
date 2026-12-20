@@ -14,6 +14,7 @@ final readonly class StoredImage
         public int $height,
         public int $bytes,
         public \DateTimeImmutable $createdAt,
+        public bool $created = false,
     ) {
     }
 }

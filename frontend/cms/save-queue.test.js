@@ -102,3 +102,61 @@ test('block discovery and safe URLs match the editor schema', () => {
     for (const link of ['javascript:alert(1)', '//example.com', 'data:text/html,x', 'https://x\\y', ' https://x'])
         assert.equal(safeLink(link), false);
 });
+
+for (const concurrent of [false, true]) {
+    test(
+        'Undo after lost response ' + (concurrent ? 'protects concurrent edits' : 'reconciles the saved version'),
+        async () => {
+            let content = 'A';
+            let remote = { content, version: 1 };
+            const queue = new SaveQueue({
+                version: 1,
+                read: () => ({ content }),
+                reload: async () => remote,
+                send: async (draft) => {
+                    assert.equal(draft.version, remote.version);
+                    remote = { ...draft, version: draft.version + 1 };
+                    if (draft.version === 1) throw new Error('Response lost');
+                    return remote;
+                },
+            });
+            content = 'B';
+            const pending = queue.flush();
+            content = 'A';
+            await assert.rejects(pending, /Response lost/);
+            assert.equal(queue.dirty, true);
+            if (concurrent) {
+                remote.content = 'Other edit';
+                await assert.rejects(queue.flush(), /saved draft changed/);
+                assert.equal(queue.blocked, true);
+                assert.equal(remote.content, 'Other edit');
+            } else {
+                await queue.flush();
+                assert.deepEqual(remote, { content: 'A', version: 3 });
+                assert.equal(queue.dirty, false);
+            }
+        },
+    );
+}
+
+test('retry acknowledges an exact committed draft without writing it twice', async () => {
+    let content = 'First';
+    const saved = [];
+    let writes = 0;
+    const queue = new SaveQueue({
+        version: 1,
+        read: () => ({ content, seo: { title: 'Title', noIndex: false } }),
+        send: async () => {
+            writes++;
+            throw new Error('Disconnected');
+        },
+        reload: async () => ({ content: 'Second', version: 2, seo: { noIndex: false, title: 'Title' } }),
+        onSaved: (result) => saved.push(result.version),
+    });
+    content = 'Second';
+    await assert.rejects(queue.flush(), /Disconnected/);
+    await queue.flush();
+    assert.equal(queue.dirty, false);
+    assert.deepEqual(saved, [2]);
+    assert.equal(writes, 1);
+});

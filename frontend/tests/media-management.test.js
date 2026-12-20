@@ -91,7 +91,8 @@ function create({ assets = [image, second, pdf, video], props = {}, overrides = 
             const matches = records.filter(
                 (item) =>
                     (query.status === 'archived' ? item.archived : !item.archived) &&
-                    (!query.kind || item.kind === query.kind),
+                    (!query.kind || item.kind === query.kind) &&
+                    (!query.search || item.name.includes(query.search)),
             );
             return {
                 items: matches.slice(query.offset, query.offset + 24),
@@ -381,7 +382,7 @@ test('metadata conflicts retain edits and require a deliberate reload before ano
                 writes++;
                 throw Object.assign(new Error('Changed'), { status: 409 });
             },
-            item: async () => ({ ...image, name: 'Changed elsewhere', version: 4 }),
+            item: async () => ({ ...image, name: 'Changed elsewhere', version: 4, folderId: 'e'.repeat(32) }),
         },
     });
     await settle();
@@ -398,6 +399,7 @@ test('metadata conflicts retain edits and require a deliberate reload before ano
     button(target, 'Discard changes').click();
     await settle();
     assert.equal(input(target, 'Library name').value, 'Changed elsewhere');
+    assert.equal(target.querySelector('.media-selected-folder select').value, 'e'.repeat(32));
     assert.equal(writes, 1);
 });
 
@@ -489,7 +491,7 @@ test('bulk selection spans load more and sends one versioned move, then clears s
 test('an atomic bulk conflict retains selection and blocks retry until reloading', async () => {
     let writes = 0;
     const { target } = create({
-        assets: [image],
+        assets: [image, second],
         overrides: {
             batch: async () => {
                 writes++;
@@ -504,9 +506,12 @@ test('an atomic bulk conflict retains selection and blocks retry until reloading
     await settle();
     button(target, 'Archive selected').click();
     await settle();
-    assert.match(target.querySelector('.media-bulk-panel h3').textContent, /1 file/);
+    assert.match(target.querySelector('.media-bulk-panel h3').textContent, /2 files/);
     assert.equal(button(target, 'Archive selected').disabled, true);
     assert.match(target.querySelector('.media-metadata-error').textContent, /selection is still here/);
+    button(target, 'Deselect Second photo').click();
+    await settle();
+    assert.equal(button(target, 'Archive selected').disabled, true);
     button(target, 'Reload library').click();
     await settle();
     assert.match(target.querySelector('.media-bulk-panel h3').textContent, /0 files/);
@@ -638,6 +643,13 @@ test('bulk delete is blocked by files in use and confirms the exact selection', 
     button(target, 'Delete selected…').click();
     await settle();
     assert.match(target.querySelector('.media-delete-confirm').textContent, /Delete this file for good\?/);
+    button(target, 'Clear selection').click();
+    await settle();
+    button(target, 'Select Mountain photo').click();
+    await settle();
+    assert.equal(target.querySelector('.media-delete-confirm'), null);
+    button(target, 'Delete selected…').click();
+    await settle();
     button(target, 'Delete permanently').click();
     await settle();
     assert.deepEqual(calls.batch, [{ items: [{ id: image.id, version: 3 }], action: 'delete' }]);
@@ -665,4 +677,124 @@ test('deleting a collection keeps its files and returns to all media', async () 
         [...target.querySelectorAll('button')].some((item) => item.textContent.trim() === 'Campaign3'),
         false,
     );
+});
+
+test('late conflict reload cannot discard edits on a second asset', async () => {
+    let finish;
+    const { target } = create({
+        overrides: {
+            updateItem: async () => {
+                throw Object.assign(new Error('Changed'), { status: 409 });
+            },
+            item: () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+        },
+    });
+    await settle();
+    button(target, 'View details for Mountain photo').click();
+    await settle();
+    await change(input(target, 'Library name'), 'My draft');
+    button(target, 'Save library details').click();
+    await settle();
+    button(target, 'Reload latest details').click();
+    await settle();
+    button(target, 'Discard changes').click();
+    await settle();
+    assert.equal(target.querySelector('.media-metadata-fields').disabled, true);
+    button(target, 'View details for Second photo').click();
+    await settle();
+    button(target, 'Discard changes').click();
+    await settle();
+    await change(input(target, 'Library name'), 'Unsaved second name');
+    finish({ ...image, version: 4 });
+    await settle();
+    assert.equal(input(target, 'Library name').value, 'Unsaved second name');
+    assert.equal(button(target, 'Save library details').disabled, false);
+});
+
+test('starting a metadata save retires the pending discard action', async () => {
+    let finish;
+    const { target } = create({
+        overrides: {
+            updateItem: () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+        },
+    });
+    await settle();
+    button(target, 'View details for Mountain photo').click();
+    await settle();
+    await change(input(target, 'Library name'), 'Saved name');
+    button(target, 'View details for Second photo').click();
+    await settle();
+    assert.ok(target.querySelector('.media-discard'));
+    button(target, 'Save library details').click();
+    await settle();
+    assert.equal(target.querySelector('.media-discard'), null);
+    finish({ ...image, name: 'Saved name', version: 4 });
+    await settle();
+    assert.equal(input(target, 'Library name').value, 'Saved name');
+});
+
+test('bulk actions use only the results of the latest search', async () => {
+    const { target, calls } = create();
+    await settle();
+    button(target, 'Select files').click();
+    await settle();
+    button(target, 'Select visible').click();
+    await change(target.querySelector('input[type="search"]'), 'Second photo');
+    assert.ok(button(target, 'Select visible').disabled);
+    assert.match(target.querySelector('.media-bulk-panel h3').textContent, /0 files/);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    await settle();
+    button(target, 'Select visible').click();
+    await settle();
+    await change(input(target, 'Collection for selected files'), '', 'change');
+    button(target, 'Move selected').click();
+    await settle();
+    assert.deepEqual(calls.batch[0].items, [{ id: second.id, version: 3 }]);
+});
+
+test('collection moves protect metadata until the new version is loaded', async () => {
+    let finish, refresh;
+    const { target, calls, media } = create({
+        overrides: {
+            move: () =>
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+        },
+    });
+    await settle();
+    button(target, 'View details for Mountain photo').click();
+    await settle();
+    const original = media.list;
+    media.list = () =>
+        new Promise((resolve) => {
+            refresh = resolve;
+        });
+    await change(target.querySelector('input[type="search"]'), 'Mountain');
+    await new Promise((resolve) => setTimeout(resolve, 330));
+    const select = target.querySelector('.media-selected-folder select');
+    // Happy DOM does not match :checked on dynamically selected options.
+    const query = select.querySelector.bind(select);
+    select.querySelector = (selector) =>
+        selector === ':checked' ? select.options[select.selectedIndex] : query(selector);
+    await change(select, 'e'.repeat(32), 'change');
+    button(target, 'Update collection').click();
+    await settle();
+    assert.ok(target.querySelector('.media-metadata-fields').disabled);
+    refresh({ items: [{ ...image }], total: 1, offset: 0 });
+    media.list = original;
+    await settle();
+    finish({ ...image, folderId: 'e'.repeat(32), version: 4 });
+    await settle();
+    assert.equal(target.querySelector('.media-metadata-fields').disabled, false);
+    await change(input(target, 'Library name'), 'After move');
+    button(target, 'Save library details').click();
+    await settle();
+    assert.equal(calls.metadata[0].version, 4);
 });

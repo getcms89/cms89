@@ -50,7 +50,7 @@
                      data-address="{{ entry.address }}"{% if entry.latitude is not null and entry.longitude is not null %} data-latitude="{{ entry.latitude }}" data-longitude="{{ entry.longitude }}"{% endif %}
                      {% if matching[entry.slug] is not defined %}hidden{% endif %}>
                 <p class="directory-category">{{ entry.category }}</p>
-                <h2><a href="{{ pageSlug|default(null) ? path('directory_page_entry', {pageSlug, slug: entry.slug}) : path('directory_entry', {slug: entry.slug}) }}">{{ entry.name }}</a></h2>
+                <h2><a href="{{ pageSlug|default(null) is not null ? path('directory_page_entry', {pageSlug, slug: entry.slug}) : path('directory_entry', {slug: entry.slug}) }}">{{ entry.name }}</a></h2>
                 <p class="directory-description">{{ entry.description }}</p>
                 <p class="directory-address">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M19.2 9.8c0 5.1-7.2 11-7.2 11S4.8 14.9 4.8 9.8a7.2 7.2 0 1 1 14.4 0Z"/><circle cx="12" cy="9.5" r="2.4"/></svg>

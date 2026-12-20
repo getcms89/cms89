@@ -412,13 +412,16 @@ test('an archived gallery cannot be newly selected when it was archived after li
 });
 
 test('saving stays in the gallery editor with the new version and archive/restore preserve the gallery', async () => {
+    let finish;
     const updates = [],
         archived = [],
         restored = [];
     const media = mediaClient({
         updateGallery: async (id, data) => {
             updates.push({ id, data });
-            return baseGallery({ ...data, version: 5 });
+            return new Promise((resolve) => {
+                finish = () => resolve(baseGallery({ ...data, version: 5 }));
+            });
         },
         archiveGallery: async (id, version) => {
             archived.push({ id, version });
@@ -435,7 +438,13 @@ test('saving stays in the gallery editor with the new version and archive/restor
     await settle();
     enter(input(target, 'Gallery name'), 'Evening stories');
     await settle();
+    button(target, 'Back to galleries').click();
+    await settle();
+    assert.ok(target.querySelector('.gallery-discard'));
     button(target, 'Save gallery').click();
+    await settle();
+    assert.equal(target.querySelector('.gallery-discard'), null);
+    finish();
     await settle();
     assert.equal(updates.length, 1);
     assert.equal(updates[0].data.version, 4);
@@ -674,4 +683,72 @@ test('switching Media tabs restores the open gallery and an explicit return clea
     assert.equal(target.querySelectorAll('.galleries-card').length, 1);
     assert.equal(new URL(window.location.href).searchParams.get('gallery'), null);
     assert.equal(new URL(window.location.href).searchParams.get('q'), 'Summer');
+});
+
+test('a late conflict reload cannot replace a new gallery draft', async () => {
+    const initial = baseGallery();
+    let finish,
+        calls = 0;
+    const { target } = mount('GalleriesWorkspace', {
+        initialGalleryId: initial.id,
+        media: mediaClient({
+            gallery: async () =>
+                ++calls === 1
+                    ? initial
+                    : new Promise((resolve) => {
+                          finish = resolve;
+                      }),
+            updateGallery: async () => {
+                throw Object.assign(new Error('Changed'), { status: 409 });
+            },
+        }),
+    });
+    await settle();
+    enter(input(target, 'Gallery name'), 'Local changes');
+    await settle();
+    button(target, 'Save gallery').click();
+    await settle();
+    button(target, 'Reload latest').click();
+    await settle();
+    button(target, 'Discard changes').click();
+    await settle();
+    assert.equal(target.querySelector('.gallery-fields').disabled, true);
+    button(target, 'Back to galleries').click();
+    await settle();
+    button(target, 'Discard changes').click();
+    await settle();
+    button(target, 'Create gallery').click();
+    await settle();
+    enter(input(target, 'Gallery name'), 'New draft');
+    finish(baseGallery({ version: 5 }));
+    await settle();
+    assert.equal(input(target, 'Gallery name').value, 'New draft');
+});
+
+test('gallery fields are locked during the final check before insertion', async () => {
+    const initial = baseGallery();
+    let finish,
+        calls = 0;
+    const choices = [];
+    const { target } = mount('GalleriesWorkspace', {
+        initialGalleryId: initial.id,
+        selecting: true,
+        onselect: (item) => choices.push(item),
+        media: mediaClient({
+            gallery: async () =>
+                ++calls === 1
+                    ? initial
+                    : new Promise((resolve) => {
+                          finish = resolve;
+                      }),
+        }),
+    });
+    await settle();
+    button(target, 'Insert an independent copy').click();
+    await settle();
+    assert.equal(target.querySelector('.gallery-fields').disabled, true);
+    finish(initial);
+    await settle();
+    assert.equal(choices.length, 1);
+    assert.equal(target.querySelector('.gallery-fields').disabled, false);
 });

@@ -87,13 +87,18 @@ final class OwnershipInvitationController extends AbstractController
             }
             if ($form->isSubmitted() && $form->isValid()) {
                 $address = $form->get('email')->getData();
+                $previous = null === $invitation ? null : clone $invitation;
                 $token = $this->owners->invite($entry, (int) $form->get('version')->getData(), $address);
                 if (null !== $token) {
                     try {
                         $mail->send($entry, $address, $token, $this->catalogue->locale());
                     } catch (TransportExceptionInterface|\LogicException) {
-                        $this->owners->revoke($entry, $entry->version(), $token);
-                        throw new UserFacingError('The invitation could not be delivered. Try again after checking mail settings.');
+                        $this->owners->revoke($entry, $entry->version(), $token, $previous);
+                        // Revocation advances the entry version. Rebuild both forms from the saved state.
+                        $request->getSession()->set('directory_invite_email:'.$slug, $address);
+                        $this->addFlash('error', $this->label('The invitation could not be delivered. Try again after checking mail settings.'));
+
+                        return $this->redirectToRoute('admin_directory_invite_owner', $context, status: Response::HTTP_SEE_OTHER);
                     }
                 }
                 $this->addFlash('success', $this->label(null === $token ? 'Existing account linked.' : 'Ownership invitation sent.'));

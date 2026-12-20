@@ -344,6 +344,19 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame('No', $fields['Show title']['after']);
     }
 
+    public function testMovingFormattingBetweenIdenticalWordsChangesTheLayout(): void
+    {
+        $word = ['type' => 'text', 'text' => 'same'];
+        $bold = $word + ['marks' => [['type' => 'bold']]];
+        $space = ['type' => 'text', 'text' => ' '];
+        $before = $after = ['document' => $this->document('same same')];
+        $before['document']['content'][0]['content'] = [$bold, $space, $word];
+        $after['document']['content'][0]['content'] = [$word, $space, $bold];
+        $fields = array_column((new RevisionComparison($this->documents))->compare($before, $after), null, 'label');
+        self::assertFalse($fields['Content']['changed']);
+        self::assertTrue($fields['Block layout and formatting']['changed']);
+    }
+
     private function document(string $text): array
     {
         return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];

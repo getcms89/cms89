@@ -100,6 +100,26 @@ final class BlogAddressTest extends WebTestCase
         }
     }
 
+    public function testMovingTheBlogStillAllowsPublishingRenamingAndUnpublishingPosts(): void
+    {
+        $prefix = str_repeat('j', 160);
+        $slug = str_repeat('x', 160);
+        $this->moveBlogTo($prefix);
+        $posts = self::getContainer()->get(PostEditor::class);
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Another story', $slug, $this->document('A new story.'));
+        $live = $posts->publish($draft->id, $draft->version);
+        $renamed = $posts->save($live->id, $live->version, $live->title, 'renamed', $live->document);
+        $live = $posts->publish($renamed->id, $renamed->version);
+
+        $this->browser->request('GET', '/'.$prefix.'/'.$slug);
+        self::assertResponseRedirects('/'.$prefix.'/renamed', 301);
+        $this->browser->followRedirect();
+        self::assertSelectorTextContains('h1', 'Another story');
+        self::getContainer()->get(PostEditor::class)->unpublish($live->id, $live->version);
+        $this->browser->request('GET', '/'.$prefix.'/renamed');
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testOldLinksToTheBlogAndItsPostsRedirect(): void
     {
         $this->moveBlogTo('journal');

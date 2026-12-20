@@ -26,7 +26,7 @@ final readonly class BrowseQuery
 
     public function since(\DateTimeImmutable $now, string $timezone): ?\DateTimeImmutable
     {
-        $today = $now->setTimezone(new \DateTimeZone($timezone))->setTime(0, 0);
+        $today = $now->setTimezone(new \DateTimeZone($timezone));
         $start = match ($this->classifiedsPeriod) {
             'today' => $today,
             'week' => $today->modify('-6 days'),
@@ -34,7 +34,7 @@ final readonly class BrowseQuery
             default => null,
         };
 
-        return $start?->setTimezone($now->getTimezone());
+        return $start?->setTime(0, 0)->setTimezone($now->getTimezone());
     }
 
     /** @param list<string> $omit */

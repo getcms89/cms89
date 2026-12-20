@@ -6,6 +6,9 @@ namespace Cms89\Events\Domain;
 
 interface Events
 {
+    /** Keep local dates and the calendar settings in the same transaction. */
+    public function changeCalendarTimezone(\DateTimeZone $from, \DateTimeZone $to, \Closure $saveSettings): void;
+
     public function find(string $id): ?Event;
 
     /** @phpstan-impure Reloads the event from storage, ignoring any copy already loaded. */

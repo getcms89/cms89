@@ -95,8 +95,8 @@ final class AdminPostController extends AbstractController
         try {
             match ($action) {
                 'publish' => $workflow->publishNow('post', $id, null, fn () => $posts->publish($id, (int) $version)),
-                'unpublish' => $posts->unpublish($id, (int) $version),
-                'delete' => $delete($id, (int) $version),
+                'unpublish' => $workflow->publishNow('post', $id, null, fn () => $posts->unpublish($id, (int) $version)),
+                'delete' => $workflow->deleteContent('post', $id, fn () => $delete($id, (int) $version)),
                 default => throw $this->createNotFoundException(),
             };
         } catch (EditConflict $e) {
@@ -104,7 +104,7 @@ final class AdminPostController extends AbstractController
         } catch (PostMissing) {
             throw $this->createNotFoundException();
         } catch (ScheduleConflict) {
-            $this->addFlash('error', 'This post has a publication schedule. Review it in the editor before publishing now.');
+            $this->addFlash('error', 'This post has a publication schedule. Review it in the editor before changing publication.');
 
             $parameters = $query->parameters();
 

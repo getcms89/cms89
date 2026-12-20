@@ -7,6 +7,7 @@
     import PublishNowDialog from './PublishNowDialog.svelte';
     import { findReviewPassage } from './review-passage.js';
     import PostReadingSettings from './PostReadingSettings.svelte';
+    import { EditorState } from '@tiptap/pm/state';
     import RichTextEditor from '../editor/components/RichTextEditor.svelte';
     import { serializeDocument } from '../editor/core/create-editor.js';
     import { slugify } from './page-utils.js';
@@ -112,6 +113,7 @@
     let previewDialog;
     let previewRequest;
     let queue;
+    let prefilledDraft;
     let debounce;
     let returning = false;
     let pageId = $state(initial.page.id);
@@ -195,6 +197,7 @@
             }
             recoveryStore.save(recoveryScope(), {
                 id: pageId,
+                suggestSlug,
                 version: recoveryReview?.version ?? queue?.version ?? savedVersion,
                 draft,
             });
@@ -311,24 +314,24 @@
         publicationState = { id: pageId, schedule };
     }
 
-    async function confirmPublish(schedule, message = '') {
-        publishProposal = { schedule, message };
+    async function confirmPublish(action, schedule, message = '') {
+        publishProposal = { action, schedule, message };
         await tick();
         if (!publishDialog.open) publishDialog.showModal();
     }
 
-    function requestPublish() {
-        if (publicationSchedule) confirmPublish(publicationSchedule);
-        else void publish();
+    function requestPublication(action) {
+        if (publicationSchedule) confirmPublish(action, publicationSchedule);
+        else void publish(action);
     }
 
     function publishConfirmed() {
-        const revision = publishProposal?.schedule.revision;
+        const { action, schedule } = publishProposal;
         publishDialog.close();
-        void publish('publish', revision);
+        void publish(action, schedule.revision);
     }
 
-    async function publish(action = 'publish', scheduleRevision = null) {
+    async function publish(action, scheduleRevision = null) {
         if (locked || recoveryReview || conflict || pendingMetadataCreates) return;
         const initiatedFromToolbar = window.document.activeElement === publishButton;
         publishing = true;
@@ -339,7 +342,7 @@
             if (queue.version === 0) throw new Error('Write a title or some content and save the draft first.');
             const data = { version: queue.version };
             if (isPost && action === 'publish' && minor) data.minor = true;
-            if (action === 'publish' && initial.publicationUrl) data.scheduleRevision = scheduleRevision;
+            if (initial.publicationUrl) data.scheduleRevision = scheduleRevision;
             const result = await request(endpoint('/' + action), 'POST', data);
             queue.version = savedVersion = result.version;
             minor = false;
@@ -360,7 +363,7 @@
             if (error.scheduleConflict) {
                 updatePublicationSchedule(error.schedule);
                 publicationRefresh++;
-                if (error.schedule) confirmPublish(error.schedule, error.message);
+                if (error.schedule) confirmPublish(action, error.schedule, error.message);
                 else errorMessage = error.message;
             } else {
                 errorMessage = error.message;
@@ -525,6 +528,14 @@
     }
 
     function applyDraft(draft) {
+        const expected = editor.schema.nodeFromJSON(draft.document);
+        editor.chain().setMeta('skipTrailingNode', true).setContent(expected).run();
+        // A plugin can veto replacement even when setContent reports success.
+        if (!editor.state.doc.eq(expected)) {
+            throw new Error(
+                'This document cannot be restored with the current blocks. Download the local copy to keep your changes.',
+            );
+        }
         title = draft.title;
         slug = draft.slug;
         if (isPost) {
@@ -538,7 +549,10 @@
         seo = normalizeSeo(draft.seo);
         showTitle = draft.showTitle ?? true;
         showDate = draft.showDate ?? true;
-        editor.commands.setContent(draft.document);
+
+        // A different document must not inherit undo, redo or search state.
+        const { doc, plugins } = editor.state;
+        editor.view.updateState(EditorState.create({ doc, plugins }));
         document = serializeDocument(editor);
     }
 
@@ -563,8 +577,19 @@
         }
     }
 
+    function editorDocument(value) {
+        return { ...editor.schema.nodeFromJSON(value).toJSON(), version: 1 };
+    }
+
     function recoverableCopy(copy) {
-        return validRecoveryCopy(copy, { pageId, savedVersion, isPost, page: initial.page });
+        const valid = validRecoveryCopy(copy, { pageId, savedVersion, isPost, page: initial.page });
+        if (!valid) return null;
+        try {
+            valid.draft.document = editorDocument(valid.draft.document);
+            return valid;
+        } catch {
+            return null;
+        }
     }
 
     function refreshRecoveryCopies() {
@@ -606,6 +631,7 @@
 
     function continueEditing() {
         selectRecovery(null);
+        changed();
         void focusRecovery();
     }
 
@@ -615,31 +641,50 @@
         restoring = true;
         try {
             await loadRecoveredPage(recovered.id);
-            recoveryReview = { version: recovered.version ?? 0, source: recovered };
             applyDraft(recovered.draft);
+            recoveryReview = { version: recovered.version ?? 0, source: recovered };
+            suggestSlug = savedVersion === 0 && (recovered.suggestSlug ?? (!slug || slug === slugify(title)));
             continueEditing();
-            changed();
             syncSavedLocation();
             if (!dirty) refreshRecoveryCopies();
         } catch (error) {
+            if (savedVersion === 0) pageId = initial.page.id;
+            else {
+                // A browser-only copy may already have a saved version on the server.
+                syncSavedLocation();
+                recoveryCopies = recoveryCopies.filter((copy) => copy.id === pageId);
+            }
             errorMessage = error.message;
         } finally {
             restoring = false;
         }
     }
 
-    function reviewSavedVersion() {
+    function backToRecovery() {
+        const draft = structuredClone(payload());
+        recovery = recoveryReview.source;
+        try {
+            applyDraft(queue.saved === null ? prefilledDraft : JSON.parse(queue.saved));
+        } catch (error) {
+            recovery = null;
+            errorMessage = error.message;
+            return;
+        }
         const copy = recoveryStore.release() ?? recoveryReview.source;
-        const selected = { ...copy, id: pageId, version: recoveryReview.version, draft: structuredClone(payload()) };
+        const selected = { ...copy, id: pageId, version: recoveryReview.version, draft };
         recoveryReview = null;
-        // Keep the editor locked while switching to the saved document.
-        recovery = selected;
-        applyDraft(JSON.parse(queue.saved));
+        // Leave the pending copy in storage. Never retry its write under another document.
+        queue.unconfirmed = null;
+        // A browser-only copy has its own ID. Continuing the original new page must never write to that ID.
+        if (savedVersion === 0) {
+            pageId = initial.page.id;
+            suggestSlug = true;
+        }
         dirty = false;
         selectRecovery(selected);
         refreshRecoveryCopies();
         recoveryCopies = [selected, ...recoveryCopies.filter((item) => item.key !== selected.key)];
-        saveMessage = 'Viewing saved version';
+        saveMessage = savedVersion ? 'Viewing saved version' : '';
         void focusRecovery();
     }
 
@@ -654,6 +699,7 @@
             syncSavedLocation();
             showBrowserCopies(true);
             saveMessage = '';
+            if (!recovery && queue.dirty) changed();
         } catch (error) {
             errorMessage = error.message;
         } finally {
@@ -677,12 +723,21 @@
         document = serializeDocument(instance);
         // A plugin screen can open a new page that already holds its block and a title.
         const prefilled = savedVersion === 0 && title.trim() !== '';
-        if (prefilled && suggestSlug && slug === '') slug = slugify(title);
+        if (prefilled) {
+            if (suggestSlug && slug === '') slug = slugify(title);
+            // The queue has no saved baseline until this plugin draft is first written.
+            prefilledDraft = structuredClone(payload());
+        }
         queue = new SaveQueue({
             read: payload,
             version: savedVersion,
             unsaved: prefilled,
             send: (data) => request(endpoint(), 'PUT', data),
+            reload: async () => {
+                const current = await request(endpoint(), 'GET');
+                // The server omits default attributes that Tiptap includes on save.
+                return { ...current, document: editorDocument(current.document) };
+            },
             onSaving: () => {
                 saving = true;
                 saveMessage = 'Saving draft…';
@@ -691,6 +746,11 @@
             onSaved: (result, sent) => {
                 if (destroyed) return;
                 saving = false;
+                if (!result) {
+                    // A retry confirmed that the undone first save never created a draft.
+                    changed();
+                    return;
+                }
                 const recovered = recoveryReview?.source;
                 recoveryReview = null;
                 if (recovered) discardCopy(recovered);
@@ -903,7 +963,7 @@
                             saving ||
                             pendingMetadataCreates > 0 ||
                             (savedVersion === 0 && !dirty)}
-                        onclick={requestPublish}
+                        onclick={() => requestPublication('publish')}
                     >
                         {publishing
                             ? 'Publishing…'
@@ -978,7 +1038,7 @@
         ondiscard={discardRecovery}
         oncontinue={continueEditing}
         onsave={() => save().catch(() => {})}
-        onreviewsaved={reviewSavedVersion}
+        onback={backToRecovery}
         onshowcopies={() => showBrowserCopies(true)}
     />
     {#if errorMessage}
@@ -1319,7 +1379,7 @@
                         class="text-link danger-text unpublish-button"
                         type="button"
                         disabled={locked || recoveryReview || conflict || pendingMetadataCreates > 0}
-                        onclick={() => publish('unpublish')}>Unpublish {contentLabel}</button
+                        onclick={() => requestPublication('unpublish')}>Unpublish {contentLabel}</button
                     >{/if}
             </WritingSettings>
         {/if}
@@ -1429,6 +1489,7 @@
                         ></div
                     >
                 {:else}
+                    <!-- Private media needs the editor's SameSite session. Keep scripts disabled. -->
                     <iframe
                         title={'Private ' + contentLabel + ' preview'}
                         srcdoc={previewHtml}

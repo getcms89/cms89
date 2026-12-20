@@ -25,7 +25,12 @@ final readonly class DoctrineAccountTokenRepository implements AccountTokenRepos
     public function issue(AccountToken $token): void
     {
         $this->em->getConnection()->transactional(function () use ($token): void {
-            $this->em->getConnection()->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => $token->purpose]);
+            $db = $this->em->getConnection();
+            $db->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => $token->purpose]);
+            if ('reset' === $token->purpose) {
+                // A setup link replaces the original one-click activation.
+                $db->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => 'verify']);
+            }
             $this->em->persist($token);
             $this->em->flush();
         });

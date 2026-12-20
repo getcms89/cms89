@@ -1,2 +1,7 @@
 framework:
     lock: '%env(LOCK_DSN)%'
+
+# Separate checkouts must not block each other's backup and publishing tests.
+when@test:
+    framework:
+        lock: 'flock://%kernel.project_dir%/var/locks/test'

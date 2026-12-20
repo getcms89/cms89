@@ -21,5 +21,5 @@ interface UnitOfWork
      * @throws DirectoryConflict when a concurrent change wins
      * @throws DuplicateRecord   when a slug or name is already taken
      */
-    public function run(callable $work): mixed;
+    public function run(callable $work, bool $withMedia = false): mixed;
 }

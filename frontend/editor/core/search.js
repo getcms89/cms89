@@ -50,21 +50,8 @@ export const DocumentSearch = Extension.create({
                         limited: false,
                     }),
                     apply(tr, previous) {
-                        const meta = tr.getMeta(searchKey);
-                        if (!tr.docChanged && !meta) return previous;
-                        const next = { ...previous, ...meta };
-                        if (
-                            tr.docChanged ||
-                            meta?.query !== undefined ||
-                            meta?.caseSensitive !== undefined ||
-                            meta?.wholeWord !== undefined
-                        ) {
-                            Object.assign(next, findMatches(tr.doc, next.query, next.caseSensitive, next.wholeWord));
-                        }
-                        next.index = next.matches.length
-                            ? ((next.index % next.matches.length) + next.matches.length) % next.matches.length
-                            : 0;
-                        return next;
+                        const next = tr.getMeta(searchKey) ?? previous;
+                        return tr.docChanged ? updateSearch(tr.doc, next, {}, true) : next;
                     },
                 },
                 props: {
@@ -84,15 +71,29 @@ export const DocumentSearch = Extension.create({
         ];
     },
 });
+function updateSearch(doc, previous, options, changed = false) {
+    const next = { ...previous, ...options };
+    if (
+        changed ||
+        next.query !== previous.query ||
+        next.caseSensitive !== previous.caseSensitive ||
+        next.wholeWord !== previous.wholeWord
+    ) {
+        Object.assign(next, findMatches(doc, next.query, next.caseSensitive, next.wholeWord));
+    }
+    const count = next.matches.length;
+    next.index = count ? ((next.index % count) + count) % count : 0;
+    return next;
+}
+
 export function configureSearch(options, reveal = false) {
     return ({ state, tr, dispatch }) => {
-        if (!searchKey.getState(state)) return false;
-        tr.setMeta(searchKey, options).setMeta('addToHistory', false);
+        const previous = searchKey.getState(state);
+        if (!previous) return false;
+        const next = updateSearch(tr.doc, previous, options);
+        tr.setMeta(searchKey, next).setMeta('addToHistory', false);
         if (reveal) {
-            const next = { ...searchKey.getState(state), ...options };
-            const { matches } = findMatches(state.doc, next.query, next.caseSensitive, next.wholeWord);
-            const index = matches.length ? ((next.index % matches.length) + matches.length) % matches.length : 0;
-            const match = matches[index];
+            const match = next.matches[next.index];
             if (match) tr.setSelection(TextSelection.create(tr.doc, match.from, match.to)).scrollIntoView();
         }
         if (dispatch) dispatch(tr);

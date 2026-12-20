@@ -103,7 +103,7 @@ final class PostEditorController extends AbstractController
 
                 return $posts->publish($id, $payload->version, minor: true);
             })
-            : $posts->unpublish($id, $payload->version));
+            : $this->workflow->publishNow('post', $id, $payload->scheduleRevision, fn () => $posts->unpublish($id, $payload->version)));
     }
 
     #[Route('/posts/preview', name: 'admin_post_editor_preview', methods: ['POST'])]

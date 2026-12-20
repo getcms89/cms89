@@ -7,7 +7,7 @@
     {% endif %}
     <div class="classifieds-card-copy">
         <p class="classifieds-category">{{ listing.topic ? listing.topic.label : 'board.uncategorized'|trans({}, 'classifieds', board.locale) }}</p>
-        <h3><a href="{{ pageSlug|default(null) ? path('cms89_classifieds_page_show', {pageSlug, id: listing.id}) : path('cms89_classifieds_show', {id: listing.id}) }}">{{ listing.title }}</a></h3>
+        <h3><a href="{{ pageSlug|default(null) is not null ? path('cms89_classifieds_page_show', {pageSlug, id: listing.id}) : path('cms89_classifieds_show', {id: listing.id}) }}">{{ listing.title }}</a></h3>
         <p class="classifieds-description">{{ listing.description }}</p>
         <div class="classifieds-card-meta">
             {% if listing.category.value != 'general' %}

@@ -589,24 +589,6 @@ parameters:
 			path: packages/cms/src/Backups/Application/SiteBackups.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Backups\\Application\\BackupData\:\:export\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Application/BackupData.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Application\\BackupData\:\:restore\(\) has parameter \$tables with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Application/BackupData.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Application\\BackupData\:\:validate\(\) has parameter \$tables with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Application/BackupData.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Backups\\Contracts\\BackupFiles\:\:export\(\) has parameter \$tables with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -629,30 +611,6 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Backups/Contracts/BackupFiles.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Infrastructure\\DoctrineBackupData\:\:columns\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Infrastructure/DoctrineBackupData.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Infrastructure\\DoctrineBackupData\:\:export\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Infrastructure/DoctrineBackupData.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Infrastructure\\DoctrineBackupData\:\:restore\(\) has parameter \$tables with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Infrastructure/DoctrineBackupData.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Backups\\Infrastructure\\DoctrineBackupData\:\:validate\(\) has parameter \$tables with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Backups/Infrastructure/DoctrineBackupData.php
 
 		-
 			message: '#^Class Cms89\\Cms\\Backups\\UI\\Form\\RestoreConfirmType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
@@ -2467,54 +2425,6 @@ parameters:
 			path: packages/cms/src/Editor/UI/Http/PreviewPayload.php
 
 		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:compare\(\) has parameter \$after with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:compare\(\) has parameter \$before with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:compare\(\) has parameter \$valueLabels with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:describe\(\) has parameter \$values with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:fields\(\) has parameter \$snapshot with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:fields\(\) has parameter \$valueLabels with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:fields\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
-			message: '#^Method Cms89\\Cms\\History\\Application\\RevisionComparison\:\:layout\(\) has parameter \$document with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/History/Application/RevisionComparison.php
-
-		-
 			message: '#^Method Cms89\\Cms\\History\\Contracts\\RevisionDocument\:\:__construct\(\) has parameter \$snapshot with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -2887,18 +2797,6 @@ parameters:
 			path: packages/cms/src/Mcp/UI/Tools/ReferenceTools.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Media\\Application\\SiteGalleryLibrary\:\:images\(\) has parameter \$images with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Media/Application/SiteGalleryLibrary.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Media\\Application\\SiteGalleryLibrary\:\:images\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Media/Application/SiteGalleryLibrary.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Media\\Application\\SiteGalleryLibrary\:\:view\(\) has parameter \$uses with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -2981,18 +2879,6 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Media/Infrastructure/Persistence/DoctrineGalleryRepository.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Media\\Infrastructure\\Persistence\\DoctrineMediaRepository\:\:query\(\) has parameter \$assetIds with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Media/Infrastructure/Persistence/DoctrineMediaRepository.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Media\\Infrastructure\\Persistence\\DoctrineMediaRepository\:\:query\(\) has parameter \$excludedIds with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Media/Infrastructure/Persistence/DoctrineMediaRepository.php
 
 		-
 			message: '#^Method Cms89\\Cms\\Media\\Infrastructure\\Usage\\GalleryMediaUsageProvider\:\:expand\(\) has parameter \$galleries with no value type specified in iterable type array\.$#'

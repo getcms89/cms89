@@ -22,12 +22,15 @@ use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class GalleryLibraryTest extends KernelTestCase
 {
     private EntityManager $em;
     private string $database;
     private SiteGalleryLibrary $library;
+    private LockFactory $locks;
     private GalleryMediaUsageProvider $galleryUses;
     /** @var list<MediaUse> */
     private array $ownerUses = [];
@@ -37,6 +40,7 @@ final class GalleryLibraryTest extends KernelTestCase
     {
         $this->database = tempnam(sys_get_temp_dir(), 'cms-gallery-test-');
         $config = ORMSetup::createConfig(isDevMode: true);
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([
             dirname(__DIR__, 3).'/packages/cms/src/Media/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Media\Domain',
         ]));
@@ -52,7 +56,8 @@ final class GalleryLibraryTest extends KernelTestCase
         $owner->method('isPublished')->willReturn(false);
         $repository = new DoctrineGalleryRepository($this->em);
         $this->galleryUses = new GalleryMediaUsageProvider($repository, [$owner]);
-        $this->library = new SiteGalleryLibrary($repository, new DoctrineMediaRepository($this->em), new TaggedMediaUsageLookup([$owner, $this->galleryUses]));
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->library = new SiteGalleryLibrary($repository, new DoctrineMediaRepository($this->em), new TaggedMediaUsageLookup([$owner, $this->galleryUses]), $this->locks);
         $this->images = [];
         foreach ([str_repeat('a', 64), str_repeat('b', 64)] as $hash) {
             $asset = new Asset($hash.'.png', $hash.'.png', 'Fixture.png', 'image/png', 1, 1, 100);
@@ -100,6 +105,30 @@ final class GalleryLibraryTest extends KernelTestCase
         self::assertSame([$images[1]], $this->library->resolve($gallery->id)?->images);
         self::assertNull($this->library->find(str_repeat('0', 32)));
         self::assertNull($this->library->resolve('../outside'));
+    }
+
+    public function testDeletionExcludesBothGalleryWritesAndInvalidatesCachedAssets(): void
+    {
+        $original = $this->library->create('First', [$this->images[0]]);
+        $lock = $this->locks->createLock(SiteGalleryLibrary::MEMBERSHIP_LOCK);
+        self::assertTrue($lock->acquire());
+        foreach ([
+            fn () => $this->library->create('New', $this->images),
+            fn () => $this->library->update($original->id, 1, 'Updated', $this->images),
+        ] as $save) {
+            try {
+                $save();
+                self::fail('Cannot save a gallery during deletion.');
+            } catch (UserFacingError $error) {
+                self::assertStringContainsString('deleted', $error->getMessage());
+            }
+        }
+        $this->em->getConnection()->delete('media_assets', ['id' => basename($this->images[1]['src'])]);
+        $lock->release();
+        self::assertSame('First', $this->library->find($original->id)->name);
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('already saved');
+        $this->library->update($original->id, 1, 'Updated', $this->images);
     }
 
     public function testOnlyUniqueLibraryImagesAndBoundedTextCanBeSaved(): void

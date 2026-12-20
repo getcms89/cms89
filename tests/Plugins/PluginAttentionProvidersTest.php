@@ -30,6 +30,7 @@ final class PluginAttentionProvidersTest extends KernelTestCase
     {
         $root = dirname(__DIR__, 2);
         $config = ORMSetup::createConfig(isDevMode: true);
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([
             $root.'/packages/ai-moderation/config/doctrine' => 'Cms89\\AiModeration\\Domain',
             $root.'/packages/contact-form/config/doctrine' => 'Cms89\\ContactForm\\Domain',

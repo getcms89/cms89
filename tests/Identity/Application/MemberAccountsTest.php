@@ -115,17 +115,48 @@ final class MemberAccountsTest extends KernelTestCase
         self::assertSame($hash, $reader->getPasswordHash());
         self::assertSame('Reader', $reader->getDisplayName());
         self::assertSame('reader', $reader->getUsername());
-        $second = $this->messages->verificationToken;
+        $second = $this->messages->resetToken;
         self::assertNotSame($first, $second);
         try {
             $this->accounts->verify($first);
             self::fail('A replaced verification token must fail.');
         } catch (UserFacingError) {
         }
-        $this->accounts->verify($second);
+        self::assertFalse($reader->isEmailVerified());
+        $this->accounts->resetPassword($second, 'mailbox-owner-password');
+        self::assertTrue(self::getContainer()->get(PasswordVerifier::class)->verify($reader->getPasswordHash(), 'mailbox-owner-password'));
         self::assertTrue($reader->isEmailVerified());
         $this->accounts->register('reader@example.test', 'Attacker', 'different-password-123');
-        self::assertSame($second, $this->messages->verificationToken);
+        self::assertSame($second, $this->messages->resetToken);
+    }
+
+    public function testPendingAccountCanFinishSetupAfterARoleChange(): void
+    {
+        $this->register();
+        $reader = $this->users->findByEmail('reader@example.test');
+        $reader->revise($reader->getEmail(), 'editor', true);
+        $this->users->save($reader);
+        $this->accounts->requestVerification($reader->getEmail());
+        $this->accounts->resetPassword($this->messages->resetToken, 'mailbox-confirmed-password');
+        self::assertTrue($reader->isEmailVerified());
+        self::assertSame('editor', $reader->getRole());
+    }
+
+    public function testFailedDeliveryPreservesTheLastUsableLink(): void
+    {
+        $this->register();
+        $first = $this->messages->verificationToken;
+        $this->messages->delivered = false;
+        $this->accounts->requestVerification('reader@example.test');
+        $this->accounts->verify($first);
+        $this->messages->delivered = true;
+        $this->accounts->requestPasswordReset('reader@example.test');
+        $reset = $this->messages->resetToken;
+        $this->messages->delivered = false;
+        $this->accounts->requestPasswordReset('reader@example.test');
+        self::assertNotSame($reset, $this->messages->resetToken);
+        $this->accounts->resetPassword($reset, 'a-recovered-password');
+        self::assertTrue($this->users->findByEmail('reader@example.test')->isEmailVerified());
     }
 
     public function testRegistrationRejectsAUsernameAlreadyUsedByAnotherEmail(): void
@@ -300,10 +331,13 @@ final class CapturedAccountMessages implements AccountMessages
 {
     public string $verificationToken = '';
     public string $resetToken = '';
+    public bool $delivered = true;
 
-    public function verification(string $email, string $name, string $token, ?string $returnPath = null): void
+    public function verification(string $email, string $name, string $token, ?string $returnPath = null): bool
     {
         $this->verificationToken = $token;
+
+        return $this->delivered;
     }
 
     /** @var array<string, string> */
@@ -314,8 +348,10 @@ final class CapturedAccountMessages implements AccountMessages
         $this->codes[$email] = $code;
     }
 
-    public function passwordReset(string $email, string $name, string $token): void
+    public function passwordReset(string $email, string $name, string $token, bool $setup = false, ?string $returnPath = null): bool
     {
         $this->resetToken = $token;
+
+        return $this->delivered;
     }
 }

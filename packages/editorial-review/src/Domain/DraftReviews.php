@@ -9,13 +9,4 @@ interface DraftReviews
     public function find(string $type, string $id): ?DraftReview;
 
     public function save(DraftReview $review): void;
-
-    /**
-     * @template T
-     *
-     * @param callable(): T $action
-     *
-     * @return T
-     */
-    public function transactional(callable $action): mixed;
 }

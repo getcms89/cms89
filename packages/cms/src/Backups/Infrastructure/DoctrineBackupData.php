@@ -8,10 +8,15 @@ use Cms89\Cms\Backups\Application\BackupData;
 use Cms89\Cms\Backups\Contracts\BackupReviewChanged;
 use Cms89\Cms\Backups\Contracts\RetainedMediaAssets;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Name\OptionallyQualifiedName;
 use Doctrine\DBAL\Schema\Name\UnqualifiedName;
 use Doctrine\DBAL\Types\BooleanType;
+use Doctrine\DBAL\Types\DateTimeImmutableType;
+use Doctrine\DBAL\Types\DateTimeType;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -42,6 +47,7 @@ final readonly class DoctrineBackupData implements BackupData
     ) {
     }
 
+    /** @return array<string, array<string, array{type: class-string, nullable: bool, length: int|null}>> */
     private function columns(): array
     {
         $manager = $this->em->getConnection()->createSchemaManager();
@@ -61,14 +67,43 @@ final readonly class DoctrineBackupData implements BackupData
 
     public function schema(): string
     {
-        return hash('sha256', json_encode($this->columns(), JSON_THROW_ON_ERROR));
+        return $this->schemaHash(DateTimeType::class);
+    }
+
+    public function acceptsSchema(string $hash): bool
+    {
+        // Formats 1 and 2 used DBAL class names. DBAL 4.6 reports the same
+        // physical DATETIME as immutable on SQLite. Retain both legacy encodings.
+        return $hash === $this->schema() || $hash === $this->schemaHash(DateTimeImmutableType::class);
+    }
+
+    private function schemaHash(string $dateTime): string
+    {
+        $columns = $this->columns();
+        foreach ($columns as $table => $fields) {
+            foreach ($fields as $key => $field) {
+                if (in_array($field['type'], [DateTimeType::class, DateTimeImmutableType::class], true)) {
+                    $columns[$table][$key]['type'] = $dateTime;
+                }
+            }
+        }
+
+        return hash('sha256', json_encode($columns, JSON_THROW_ON_ERROR));
     }
 
     public function export(callable $consumeTable): array
     {
         $db = $this->em->getConnection();
 
-        return $db->transactional(function () use ($db, $consumeTable): array {
+        $outer = !$db->isTransactionActive();
+        if ($outer && $db->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
+
+        return $db->transactional(function () use ($db, $consumeTable, $outer): array {
+            if ($outer && $db->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+                $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            }
             $manager = $db->createSchemaManager();
             $platform = $db->getDatabasePlatform();
             $tables = [];
@@ -159,18 +194,39 @@ final readonly class DoctrineBackupData implements BackupData
     {
         $this->validate($tables);
         $db = $this->em->getConnection();
+        if ($db->isTransactionActive()) {
+            throw new \LogicException('A restore must own its transaction.');
+        }
+        if ($db->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
         $db->transactional(function () use ($db, $tables, $expectedFingerprint): void {
+            // Acquire write exclusion before taking the first consistent read. A writer
+            // that committed while we waited must be included in the fingerprint.
+            $locked = [...self::TABLES, 'publishing_previews', 'backup_retired_versions'];
+            if ($db->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+                $db->executeStatement('LOCK TABLE '.implode(', ', $locked).' IN SHARE ROW EXCLUSIVE MODE');
+            } elseif ($db->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+                // InnoDB full range next-key locks also protect empty tables and gaps.
+                foreach ($locked as $table) {
+                    $db->executeQuery('SELECT 1 FROM '.$table.' FOR UPDATE')->free();
+                }
+            }
             if (!hash_equals($expectedFingerprint, $this->fingerprint())) {
                 throw new BackupReviewChanged();
             }
             $retainedMedia = $this->retainedMedia();
             $floors = [];
+            $retired = new RetiredVersions($db);
             $schema = $this->columns();
             foreach (self::TABLES as $table) {
                 $columns = array_keys($schema[$table]);
                 foreach (['version', 'draft_version'] as $version) {
                     if (in_array($version, $columns, true)) {
-                        $floors[$table][$version] = (int) $db->fetchOne('SELECT COALESCE(MAX('.$version.'),0) FROM '.$table);
+                        $current = (int) $db->fetchOne('SELECT COALESCE(MAX('.$version.'),0) FROM '.$table);
+                        // A restore can itself remove the last (or highest-version) row.
+                        $retired->remember($table, $current);
+                        $floors[$table][$version] = max($current, $retired->highest($table));
                     }
                 }
                 $db->executeStatement('DELETE FROM '.$table);

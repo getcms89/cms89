@@ -49,6 +49,14 @@ final readonly class DoctrineEntries implements Entries
         $this->entities->refresh($entry);
     }
 
+    public function recordChange(Entry $entry): void
+    {
+        // A second-resolution timestamp alone may not dirty the row in Doctrine.
+        $work = $this->entities->getUnitOfWork();
+        $work->propertyChanged($entry, 'updatedAt', $work->getOriginalEntityData($entry)['updatedAt'], $entry->updatedAt());
+        $work->scheduleForUpdate($entry);
+    }
+
     public function hasOwner(string $ownerId): bool
     {
         return $this->entities->getRepository(Entry::class)->count(['ownerId' => $ownerId]) > 0;

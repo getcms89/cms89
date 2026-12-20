@@ -17,6 +17,36 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class SeriesWorkflowTest extends WebTestCase
 {
+    public function testStaleDeleteDoesNotRemoveAnEditedSeries(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        TestDatabase::reset($em);
+        $series = self::getContainer()->get(ManageSeries::class);
+        $original = $series->save(null, 0, 'First', 'first', '');
+        $em->getConnection()->update('blog_series', ['title' => 'New title', 'version' => 2], ['id' => $original['id']]);
+        try {
+            $series->remove($original['id'], $original['version']);
+            self::fail('A stale delete must conflict.');
+        } catch (\Cms89\Cms\Shared\Error\UserFacingError) {
+            $em->clear();
+            self::assertSame('New title', $series->find($original['id'])['title']);
+        }
+    }
+
+    public function testNewPostsCannotInheritCommentsFromDeletedPosts(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        TestDatabase::reset($em);
+        $id = bin2hex(random_bytes(16));
+        $em->persist(new \Cms89\Cms\Comments\Domain\Comment($id, bin2hex(random_bytes(16)), 'Reader', 'On the old post'));
+        $em->flush();
+        $this->expectException(\Cms89\Cms\Shared\Error\UserFacingError::class);
+        $this->expectExceptionMessage('still has comments');
+        self::getContainer()->get(PostEditor::class)->save($id, 0, 'Replacement', 'replacement', $this->doc());
+    }
+
     private function doc(): array
     {
         return ['type' => 'doc', 'version' => 1, 'content' => array_map(static fn (string $text): array => ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => $text]]], ['Start', 'Start', 'Start 2', 'Start'])];

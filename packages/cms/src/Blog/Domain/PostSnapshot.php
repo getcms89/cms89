@@ -29,24 +29,6 @@ final readonly class PostSnapshot
     ) {
     }
 
-    /** JSON objects can be reordered by the database. List positions and scalar types still matter. */
-    public static function sameValue(mixed $left, mixed $right): bool
-    {
-        if ($left === $right) {
-            return true;
-        }
-        if (!is_array($left) || !is_array($right) || count($left) !== count($right)) {
-            return false;
-        }
-        foreach ($left as $key => $value) {
-            if (!array_key_exists($key, $right) || !self::sameValue($value, $right[$key])) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     /**
      * The stored form; EditPosts reads it back and derives the text from the document again.
      *

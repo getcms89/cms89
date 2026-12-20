@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Blog\Domain;
 
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\JsonValue;
 
 final class Post
 {
@@ -239,13 +240,13 @@ final class Post
         $candidate ??= $this->draftSnapshot();
 
         return $candidate->reading !== $this->getPublishedReading()
-            || !PostSnapshot::sameValue($candidate->seo, $this->publishedSeo)
+            || !JsonValue::equals($candidate->seo, $this->publishedSeo)
             || $candidate->taxonomyIds !== $this->publishedTaxonomyIds
             || $candidate->title !== $this->publishedTitle
             || $candidate->slug !== $this->publishedSlug
-            || !PostSnapshot::sameValue($candidate->document, $this->publishedDocument)
+            || !JsonValue::equals($candidate->document, $this->publishedDocument)
             || $candidate->excerpt !== $this->publishedExcerpt
-            || !PostSnapshot::sameValue($candidate->featuredImage, $this->publishedFeaturedImage)
+            || !JsonValue::equals($candidate->featuredImage, $this->publishedFeaturedImage)
             || $candidate->showTitle !== $this->publishedShowTitle
             || $candidate->showDate !== $this->publishedShowDate;
     }

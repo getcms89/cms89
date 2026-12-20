@@ -296,6 +296,10 @@ $plugin = $plugins->get('contact-form');
 $plugins->configure('contact-form', $plugin->version, $settings);
 ~~~
 
+Use `$plugins->isEnabled($id)` before running a feature and before applying
+delayed results. The `enabled` field in PluginView reports the saved activation
+choice, which is retained when a dependency cycle blocks execution.
+
 Changes use expected versions and reject stale edits with PluginConflict.
 Enable/disable checks API compatibility and dependencies. Settings changes do not
 publish page content.

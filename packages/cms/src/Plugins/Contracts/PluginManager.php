@@ -16,6 +16,7 @@ interface PluginManager
 
     public function get(string $id): PluginView;
 
+    /** @phpstan-impure Activation can change while a provider processes a request. */
     public function isEnabled(string $id): bool;
 
     public function settings(string $id): array;

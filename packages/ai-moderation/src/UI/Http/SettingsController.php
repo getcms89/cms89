@@ -53,7 +53,8 @@ final class SettingsController extends AbstractController
         }
 
         return $this->render('@Cms89AiModeration/settings.html.twig', [
-            'plugin' => $plugin, 'form' => $form->createView(), 'plugin_context' => $context, 'ai' => $this->ai->configuration(),
+            'plugin' => $plugin, 'active' => $this->plugins->isEnabled('ai-moderation'),
+            'form' => $form->createView(), 'plugin_context' => $context, 'ai' => $this->ai->configuration(),
         ], new Response(status: $status, headers: ['Cache-Control' => 'private, no-store']));
     }
 }

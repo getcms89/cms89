@@ -69,10 +69,10 @@ final readonly class ReviewComments
 
     public function queue(string $id, ?int $expectedVersion = null, bool $manual = true): void
     {
-        $plugin = $this->plugins->get('ai-moderation');
-        if (!$plugin->enabled) {
+        if (!$this->plugins->isEnabled('ai-moderation')) {
             throw new UserFacingError('Enable AI comment moderation before requesting a check.');
         }
+        $plugin = $this->plugins->get('ai-moderation');
         $comment = $this->comments->get($id);
         if (null === $comment || in_array($comment->status, ['spam', 'trash'], true)) {
             throw new UserFacingError('Choose an existing pending or published comment.');

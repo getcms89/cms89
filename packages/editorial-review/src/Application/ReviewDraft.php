@@ -52,7 +52,7 @@ final readonly class ReviewDraft
         }
         try {
             $plugin = $this->plugins->get(EditorialReviewPlugin::ID);
-            if (!$plugin->enabled || null === $draft = $this->drafts->find($type, $id)) {
+            if (!$this->plugins->isEnabled(EditorialReviewPlugin::ID) || null === $draft = $this->drafts->find($type, $id)) {
                 throw new \OutOfBoundsException('Editorial review is unavailable for this draft.');
             }
             if ($draft->version !== $version) {
@@ -101,7 +101,7 @@ final readonly class ReviewDraft
         try {
             return $this->reviews->transactional(function () use ($type, $id, $draft, $hash, $usageVersion, $configuration, $findings): array {
                 $current = $this->plugins->get(EditorialReviewPlugin::ID);
-                if (!$current->enabled) {
+                if (!$this->plugins->isEnabled(EditorialReviewPlugin::ID)) {
                     throw new \OutOfBoundsException('Editorial review was turned off.');
                 }
                 $revision = $configuration->revision();

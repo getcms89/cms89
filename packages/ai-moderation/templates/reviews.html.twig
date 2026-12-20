@@ -2,7 +2,7 @@
 {% block title %}Comment reviews · CMS89{% endblock %}
 {% block body %}
 <div class="page-heading"><div><h1>Comment reviews</h1></div><a class="button button-secondary" href="{{ path('admin_ai_moderation') }}">AI settings</a></div>
-{% if not plugin.enabled %}<div class="notice" role="status">Automatic checks are off. You can still moderate saved comments.</div>{% endif %}
+{% if not active %}<div class="notice" role="status">Automatic checks are off. You can still moderate saved comments.</div>{% endif %}
 <details class="ai-review-policy" aria-label="AI moderation policy">
     <summary><strong>On flag:</strong> {{ plugin.settings.action == 'hold' ? 'Move to Pending' : 'Keep current status' }}</summary>
     <p><strong>{{ plugin.settings.action == 'hold' ? 'Flagged comments move to Pending.' : 'Flagged comments keep their current status.' }}</strong> {{ plugin.settings.action == 'hold' ? 'Published comments are hidden until a moderator approves them.' : 'A flag alone does not hide a published comment.' }} {{ plugin.settings.processing == 'request' ? 'Checks run during submission.' : 'Checks run in the background.' }} <a href="{{ path('admin_ai_moderation') }}#flagged-comments">Change review policy</a></p>
@@ -58,7 +58,7 @@
                 <div class="ai-review-toolbar">
                     <div class="moderation-actions">
                         {% if assessment.state == 'failed' %}
-                        {{ form_start(card.retry, {attr: {class: 'inline'}}) }}<button class="button button-small" type="submit"{% if not plugin.enabled or not comment or comment.status in ['spam', 'trash'] %} disabled{% endif %}>Retry check</button>{{ form_end(card.retry) }}
+                        {{ form_start(card.retry, {attr: {class: 'inline'}}) }}<button class="button button-small" type="submit"{% if not active or not comment or comment.status in ['spam', 'trash'] %} disabled{% endif %}>Retry check</button>{{ form_end(card.retry) }}
                         {% endif %}
                         {% for action, control in card.actions %}
                         {{ form_start(control.form, {attr: {class: 'inline'}}) }}<button class="button button-small{{ loop.first and assessment.state != 'failed' ? '' : ' button-secondary' }}{{ action == 'trash' ? ' danger-text' : '' }}" type="submit">{{ control.label }}</button>{{ form_end(control.form) }}
@@ -72,7 +72,7 @@
                             {% if assessment.reason and assessment.state not in ['flagged', 'failed'] %}<p><strong>AI result:</strong> {{ assessment.reason }}</p>{% endif %}
                             <p>{{ {openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral'}[assessment.provider] }} · {{ assessment.model }} · {{ assessment.checkedAt ? 'Checked ' ~ assessment.checkedAt|date('M j, Y, H:i') : 'Updated ' ~ assessment.updatedAt|date('M j, Y, H:i') }}</p>
                             <div class="moderation-actions">
-                                {% if assessment.state != 'failed' %}{{ form_start(card.retry, {attr: {class: 'inline'}}) }}<button class="button button-small button-secondary" type="submit"{% if not plugin.enabled or not comment or comment.status in ['spam', 'trash'] %} disabled{% endif %}>Retry check</button>{{ form_end(card.retry) }}{% endif %}
+                                {% if assessment.state != 'failed' %}{{ form_start(card.retry, {attr: {class: 'inline'}}) }}<button class="button button-small button-secondary" type="submit"{% if not active or not comment or comment.status in ['spam', 'trash'] %} disabled{% endif %}>Retry check</button>{{ form_end(card.retry) }}{% endif %}
                                 {% if not archived and assessment.state in ['flagged', 'failed', 'queued', 'checking'] %}{{ form_start(card.dismiss, {attr: {class: 'inline'}}) }}<button class="button button-small button-secondary" type="submit">{{ assessment.state in ['queued', 'checking'] ? 'Cancel check' : 'Mark reviewed' }}</button>{{ form_end(card.dismiss) }}{% endif %}
                                 {% if comment %}<a class="text-link" href="{{ path('admin_comments', {status: 'all', id: assessment.commentId}) }}">Open full comment</a>{% endif %}
                             </div>

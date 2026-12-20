@@ -5,7 +5,7 @@
     {label: 'My comments'|trans({}, 'site_member', locale), route: 'member_comments', icon: 'comments'}
 ]|merge(plugins) %}
 {% for section in sections %}
-    <a href="{{ path(section.route) }}"{% if section.route == current %} aria-current="page"{% endif %}{% if preview %} data-theme-preview-navigation{% endif %}>
+    <a href="{{ section.url ?? path(section.route) }}"{% if section.route == current %} aria-current="page"{% endif %}{% if preview %} data-theme-preview-navigation{% endif %}>
         {{ icons.icon(section.icon|default('link'), 18) }}<span>{{ section.label }}</span>
     </a>
 {% endfor %}

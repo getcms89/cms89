@@ -8,6 +8,7 @@ use Cms89\Cms\Plugins\Contracts\PluginBundle;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
 use Cms89\Cms\Plugins\Infrastructure\Composer\CheckPluginsCommand;
+use Cms89\Cms\Shared\Http\OptionalRoute;
 use Doctrine\Migrations\DependencyFactory;
 use Doctrine\Migrations\MigratorConfiguration;
 use Doctrine\Migrations\Version\Direction;
@@ -23,6 +24,7 @@ use Symfony\Component\Routing\RouterInterface;
 #[AsCommand(name: 'cms89:plugins:prepare', hidden: true)]
 final readonly class PreparePluginCommand
 {
+    public const SETTINGS_ROUTE_ERROR = 'The plugin settings route must exist and work without required parameters.';
     public const MIGRATION_LAYOUT_ERROR = 'Place all plugin migrations directly under migrations/ in the ZIP.';
 
     /** @param iterable<PluginProvider> $providers */
@@ -30,6 +32,7 @@ final readonly class PreparePluginCommand
         private KernelInterface $kernel,
         private PluginManager $plugins,
         private RouterInterface $router,
+        private OptionalRoute $routes,
         private CheckPluginsCommand $check,
         #[AutowireIterator('cms89.plugin')]
         private iterable $providers,
@@ -98,6 +101,11 @@ final readonly class PreparePluginCommand
         foreach ($this->providers as $provider) {
             $definition = $provider->definition();
             if ($definition->id === $id && $definition->package === $entry['package'] && PluginManager::API_VERSION === $definition->apiVersion) {
+                if (null !== $definition->settingsRoute && null === $this->routes->generate($definition->settingsRoute)) {
+                    $output->writeln(self::SETTINGS_ROUTE_ERROR);
+
+                    return 1;
+                }
                 $root = $registry->root.'/'.$directory;
                 $registered = $this->registeredMigrations($root);
                 if (null === $registered) {

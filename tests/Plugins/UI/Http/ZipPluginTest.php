@@ -97,6 +97,37 @@ final class ZipPluginTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.plugin-upload', 'already installed');
 
+        // A route variable named "plugins" must not consume the library's filter array.
+        $_ENV['CMS89_TEST_FILTER_ROUTE'] = '1';
+        try {
+            $this->client->request('GET', '/admin/plugins?q=sample-zip');
+            self::assertResponseIsSuccessful();
+            $url = '/sample-zip/settings?'.http_build_query(['plugins' => ['q' => 'sample-zip']]);
+            self::assertSelectorExists('#plugin-sample-zip a[href="'.$url.'"]');
+            self::assertSelectorExists('.sidebar-subitems a[href="'.$url.'"]');
+        } finally {
+            unset($_ENV['CMS89_TEST_FILTER_ROUTE']);
+        }
+
+        // A later deployment can invalidate a previously usable settings link.
+        $_ENV['CMS89_TEST_BAD_ROUTE'] = '1';
+        try {
+            $this->client->request('GET', '/admin/plugins');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('#plugin-sample-zip');
+            self::assertSelectorNotExists('#plugin-sample-zip a[aria-label="Settings for Sample ZIP"]');
+            $this->client->request('GET', '/admin/ai');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('main', 'Sample ZIP usage');
+            self::assertSelectorNotExists('a[aria-label="Settings for Sample ZIP"]');
+            $this->client->request('GET', '/account');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('.site-account-menu', 'Sample link');
+            self::assertSelectorTextNotContains('.site-account-menu', 'Broken link');
+        } finally {
+            unset($_ENV['CMS89_TEST_BAD_ROUTE']);
+        }
+
         // A deployment may have introduced a cycle after activation.
         $_ENV['CMS89_TEST_CYCLE'] = '1';
         try {
@@ -555,6 +586,27 @@ final class ZipPluginTest extends WebTestCase
         self::assertResponseStatusCodeSame(303);
     }
 
+    public function testUnusableSettingsRouteStopsPublicationBeforeMigrations(): void
+    {
+        $this->login();
+        $this->archive();
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $bundle = 'sample/src/SampleZipBundle.php';
+        $zip->addFromString($bundle, str_replace("'Test plugin', 4", "'Test plugin', 4, settingsRoute: 'sample_home'", $zip->getFromName($bundle)));
+        $routes = 'sample/config/routes.php';
+        $zip->addFromString($routes, str_replace('/sample-zip', '/sample-zip/{id}', $zip->getFromName($routes)));
+        $zip->close();
+        $this->submit();
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.form-errors', 'settings route');
+        self::assertFileDoesNotExist($this->root.'/.pending-sample-zip.json');
+        self::assertFileDoesNotExist($this->root.'/installed.json');
+        self::assertDirectoryDoesNotExist($this->assets);
+        $storage = self::getContainer()->get('doctrine.migrations.dependency_factory')->getMetadataStorage();
+        self::assertFalse($storage->getExecutedMigrations()->hasMigration(new Version('Sample\\Migrations\\Version20991231123456')));
+    }
+
     public function testCycleIsReportedBeforeAnyMigration(): void
     {
         $this->login();
@@ -683,6 +735,7 @@ final class ZipPluginTest extends WebTestCase
             use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
             return static function (RoutingConfigurator $routes): void {
                 $routes->add('sample_home', '/sample-zip');
+                $routes->add('sample_settings', '/sample-zip/settings/{plugins}')->defaults(['plugins' => 'main']);
             };
             ROUTES);
         if ('1.2.3' !== $version) {
@@ -706,6 +759,8 @@ final class ZipPluginTest extends WebTestCase
         $zip->addFromString('sample/src/SampleZipBundle.php', 'broken' === $problem ? '<?php invalid syntax' : <<<'BUNDLE'
             <?php
             namespace Sample;
+            use Cms89\Cms\Ai\Contracts\{AiUsageDefinition,AiUsageProvider};
+            use Cms89\Cms\Identity\Contracts\MemberNavigationProvider;
             use Cms89\Cms\Plugins\Contracts\{PluginBundle,PluginDefinition,PluginActivationCheck};
             use Doctrine\Migrations\DependencyFactory;
             use Doctrine\Migrations\Version\Version;
@@ -713,7 +768,7 @@ final class ZipPluginTest extends WebTestCase
             use Symfony\Component\DependencyInjection\ContainerBuilder;
             use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
             use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
-            final class SampleZipBundle extends AbstractBundle implements PluginBundle, PluginActivationCheck {
+            final class SampleZipBundle extends AbstractBundle implements PluginBundle, PluginActivationCheck, AiUsageProvider, MemberNavigationProvider {
                 private DependencyFactory $migrations;
                 public function setMigrations(DependencyFactory $migrations): void { $this->migrations = $migrations; }
                 public function enableProblem(array $settings): ?string {
@@ -735,9 +790,23 @@ final class ZipPluginTest extends WebTestCase
                 }
                 public function loadExtension(array $config, ContainerConfigurator $configurator, ContainerBuilder $container): void {
                     $configurator->services()->set(self::class)->tag('cms89.plugin')
+                        ->tag('app.plugin_ai_usage')->tag('app.member_navigation')
                         ->call('setMigrations', [service('doctrine.migrations.dependency_factory')]);
                 }
+                public function aiUsage(): AiUsageDefinition { return new AiUsageDefinition('sample-zip', 'Sample ZIP usage'); }
+                public function links(): array {
+                    return isset($_ENV['CMS89_TEST_BAD_ROUTE']) ? [
+                        ['label' => 'Broken link', 'route' => 'admin_plugin_zip'],
+                        ['label' => 'Sample link', 'route' => 'sample_home'],
+                    ] : [];
+                }
                 public function definition(): PluginDefinition {
+                    if (isset($_ENV['CMS89_TEST_FILTER_ROUTE'])) {
+                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, settingsRoute: 'sample_settings');
+                    }
+                    if (isset($_ENV['CMS89_TEST_BAD_ROUTE'])) {
+                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, settingsRoute: 'admin_plugin_zip');
+                    }
                     if (isset($_ENV['CMS89_TEST_CYCLE'])) {
                         return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, ['sample-zip']);
                     }

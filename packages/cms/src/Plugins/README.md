@@ -279,8 +279,9 @@ Twig sandbox does not sandbox their PHP.
 
 Implement PluginProvider, tagged **cms89.plugin**. Its definition() returns a
 PluginDefinition with a unique stable ID, name, Composer package, description
-and apiVersion: 4. Optional requires lists required plugin IDs; settingsRoute names
-an administrator route; stylesheets lists installed relative CSS paths.
+and `apiVersion: 4`. Use `requires` to list required plugin IDs and `stylesheets`
+to list installed relative CSS paths. If you provide a `settingsRoute`, its URL
+must work without parameters. The ZIP installer checks this link before migrations.
 
 normalizeSettings() supplies defaults and validates the complete settings object.
 Since plugin API 4.5, `PluginDefinition::initialSettings` supplies optional

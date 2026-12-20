@@ -357,8 +357,10 @@ final readonly class ZipPluginInstaller implements PluginInstaller
         $process->run();
         if (!$process->isSuccessful() || !str_contains($process->getOutput(), 'prepared:'.$directory)) {
             $this->logger->error('Plugin preparation failed. {detail}', ['detail' => substr($process->getErrorOutput().$process->getOutput(), 0, 2048)]);
-            if (str_contains($process->getOutput(), PreparePluginCommand::MIGRATION_LAYOUT_ERROR)) {
-                throw new UserFacingError(PreparePluginCommand::MIGRATION_LAYOUT_ERROR);
+            foreach ([PreparePluginCommand::MIGRATION_LAYOUT_ERROR, PreparePluginCommand::SETTINGS_ROUTE_ERROR] as $message) {
+                if (str_contains($process->getOutput(), $message)) {
+                    throw new UserFacingError($message);
+                }
             }
             if (preg_match('/^Circular plugin dependency: [a-z0-9-]+(?: -> [a-z0-9-]+)+\.$/m', $process->getOutput(), $match)) {
                 throw new UserFacingError($match[0]);

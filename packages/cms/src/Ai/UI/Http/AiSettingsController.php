@@ -14,6 +14,7 @@ use Cms89\Cms\Ai\UI\Form\ProviderKeyType;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginMissing;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Http\OptionalRoute;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\DependencyInjection\Attribute\Target;
@@ -42,6 +43,7 @@ final class AiSettingsController extends AbstractController
         private readonly CurrentAiSettings $ai,
         private readonly ConfigureAi $configure,
         private readonly PluginManager $plugins,
+        private readonly OptionalRoute $routes,
         #[AutowireIterator('app.plugin_ai_usage')] private readonly iterable $usages,
         private readonly TranslatorInterface $translations,
     ) {
@@ -260,13 +262,13 @@ final class AiSettingsController extends AbstractController
                 'name' => $plugin->name,
                 'description' => $usage->description,
                 'status' => match (true) {
-                    !$plugin->enabled => 'Plugin disabled',
+                    !$this->plugins->isEnabled($plugin->id) => 'Plugin disabled',
                     'not-set' === $this->status($configuration) => 'Waiting for a provider',
                     !$configuration->enabled => 'AI off',
                     !$configuration->keySaved => 'API key needed',
                     default => 'Ready',
                 },
-                'url' => null === $route ? null : $this->generateUrl($route, $usage->routeParameters),
+                'url' => $this->routes->generate($route, $usage->routeParameters),
             ];
         }
         usort($usages, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));

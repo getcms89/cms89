@@ -14,6 +14,7 @@ use Cms89\Cms\Plugins\Contracts\PluginView;
 use Cms89\Cms\Plugins\UI\Form\PluginSwitchType;
 use Cms89\Cms\Plugins\UI\Form\PluginUploadType;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Http\OptionalRoute;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\Form\FormError;
@@ -24,7 +25,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_ADMIN')]
@@ -35,6 +35,7 @@ final class PluginAdminController extends AbstractController
     public function __construct(
         private readonly PluginManager $plugins,
         private readonly PluginInstaller $installer,
+        private readonly OptionalRoute $routes,
         private readonly FormFactoryInterface $forms,
         private readonly AiSettings $ai,
         #[AutowireIterator('app.plugin_ai_usage')] private readonly iterable $aiUsages,
@@ -180,7 +181,7 @@ final class PluginAdminController extends AbstractController
                 'form' => $this->switchForm($plugin, $query)->createView(),
                 'errors' => $plugin->id === $submittedId ? $submitted?->createView() : null,
                 'matches_filter' => $matchesFilter,
-                'settings_url' => $this->settingsUrl($plugin, $query),
+                'settings_url' => $this->routes->generate($plugin->settingsRoute, ['_query' => $query->context()]),
                 'requirements' => $requirements,
                 'dependents' => $dependents[$plugin->id] ?? [],
             ];
@@ -195,15 +196,6 @@ final class PluginAdminController extends AbstractController
             'query' => $query,
             'search' => $search,
         ], new Response(status: $status, headers: ['Cache-Control' => 'private, no-store']));
-    }
-
-    private function settingsUrl(PluginView $plugin, PluginQuery $query): ?string
-    {
-        try {
-            return null === $plugin->settingsRoute ? null : $this->generateUrl($plugin->settingsRoute, $query->context());
-        } catch (RouteNotFoundException) {
-            return null;
-        }
     }
 
     private function switchForm(PluginView $plugin, PluginQuery $query): FormInterface

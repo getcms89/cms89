@@ -118,7 +118,7 @@ final readonly class Insights
         $key = 'analytics.'.hash('sha256', $configuration->revision().'|'.$version.'|'.json_encode($scope, JSON_THROW_ON_ERROR).'|'.$text);
         $validate = function () use ($version, $configuration): void {
             $plugin = $this->plugins->get('analytics');
-            if (!$plugin->enabled || $plugin->version !== $version || $configuration->revision() !== $this->ai->configuration()->revision()) {
+            if (!$this->plugins->isEnabled('analytics') || $plugin->version !== $version || $configuration->revision() !== $this->ai->configuration()->revision()) {
                 throw new \RuntimeException('Stale configuration.');
             }
         };

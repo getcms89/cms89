@@ -22,6 +22,10 @@
     <link rel="stylesheet" href="{{ asset('bundles/cms89cms/document.css') }}">
     <link rel="stylesheet" href="{{ asset('bundles/cms89cms/breadcrumbs.css') }}">
     {% if is_admin %}{% for stylesheet in plugin_styles(true) %}<link rel="stylesheet" href="{{ asset(stylesheet.path) }}">{% endfor %}{% endif %}
+    {% if not is_admin and app.user %}
+        <link rel="stylesheet" href="{{ asset('bundles/cms89cms/account-menu.css') }}">
+        <script type="module" src="{{ asset('bundles/cms89cms/account-menu.js') }}"></script>
+    {% endif %}
     {% block page_styles %}{% endblock %}
     <link rel="stylesheet" href="{{ asset('bundles/cms89cms/controls.css') }}">
     {% if is_admin %}<link rel="stylesheet" href="{{ asset('bundles/cms89cms/admin-appearance.css') }}">{% endif %}
@@ -42,11 +46,8 @@
         <a class="brand" href="{{ path('cms89_home') }}">{% if identity.logo %}<img class="site-brand-logo" src="{{ path('content_image',{id:identity.logo.src|split('/')|last}) }}" alt="{{ identity.logo.alt }}">{% else %}<span class="brand-mark" aria-hidden="true">{{ identity.name == 'CMS89' ? '89' : identity.name|slice(0,2)|upper }}</span>{% endif %}<span title="{{ identity.name }}">{{ identity.name }}</span></a>
         <nav aria-label="{{ 'Main navigation'|trans({}, 'site_navigation', public_locale) }}" class="site-navigation" data-site-navigation>
             {{ navigation.items(public_menu, locale: public_locale) }}
-            {% if is_granted('ROLE_EDITOR') %}
-                <a class="button button-small site-workspace-link" href="{{ path('admin_home') }}">{{ 'Workspace'|trans({}, 'site_navigation', public_locale) }} {{ icons.icon('arrow', 16) }}</a>
-            {% elseif app.user %}
-                <a href="{{ path('member_account') }}">{{ 'My account'|trans({}, 'site_navigation', public_locale) }}</a>
-                <form action="{{ path('cms89_logout') }}" method="post" class="inline"><input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}"><button class="site-signout" type="submit">{{ 'Sign out'|trans({}, 'site_navigation', public_locale) }}</button></form>
+            {% if app.user %}
+                {% include '@cms/_account_menu.html.twig' with {current: route, locale: public_locale, plugins: member_sections(), preview: false} only %}
             {% elseif registration_enabled() %}
                 <a href="{{ path('cms89_login') }}">{{ 'Sign in'|trans({}, 'site_navigation', public_locale) }}</a><a class="button button-small" href="{{ path('member_register') }}">{{ 'Join'|trans({}, 'site_navigation', public_locale) }}</a>
             {% endif %}

@@ -7,9 +7,9 @@ namespace Cms89\Cms\Plugins\UI\Twig;
 use Cms89\Cms\Plugins\Contracts\PluginListContext;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\UI\Http\PluginQuery;
+use Cms89\Cms\Shared\Http\OptionalRoute;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Attribute\AsTwigFunction;
 
@@ -19,6 +19,7 @@ final readonly class PluginNavigation implements PluginListContext
     public function __construct(
         private PluginManager $plugins,
         private UrlGeneratorInterface $urls,
+        private OptionalRoute $routes,
         private RequestStack $requests,
     ) {
     }
@@ -72,13 +73,9 @@ final readonly class PluginNavigation implements PluginListContext
         $links = [];
         $context = $this->parameters();
         foreach ($this->plugins->all() as $plugin) {
-            if (null !== $plugin->settingsRoute) {
-                try {
-                    $url = $this->urls->generate($plugin->settingsRoute, $context);
-                } catch (RouteNotFoundException) {
-                    continue;
-                }
-                $links[] = ['id' => $plugin->id, 'name' => $plugin->name, 'route' => $plugin->settingsRoute, 'url' => $url, 'enabled' => $plugin->enabled];
+            $url = $this->routes->generate($plugin->settingsRoute, ['_query' => $context]);
+            if (null !== $plugin->settingsRoute && null !== $url) {
+                $links[] = ['id' => $plugin->id, 'name' => $plugin->name, 'route' => $plugin->settingsRoute, 'url' => $url, 'enabled' => $this->plugins->isEnabled($plugin->id)];
             }
         }
 

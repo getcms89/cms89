@@ -160,7 +160,8 @@ final class AnalyticsController extends AbstractController
         $configuration = $ai->configuration();
         $facts = $insights->facts($report);
         $suggestions = $issue = $form = null;
-        if ($plugin->enabled && $configuration->ready() && $facts) {
+        $enabled = $plugins->isEnabled('analytics');
+        if ($enabled && $configuration->ready() && $facts) {
             $revision = $configuration->revision().'-'.$plugin->version;
             $form = $this->createFormBuilder(['revision' => $revision], ['csrf_token_id' => 'analytics-insights:'.$kind.$id.$report['since'].$report['end']])
                 ->add('revision', HiddenType::class)
@@ -184,7 +185,7 @@ final class AnalyticsController extends AbstractController
 
         return $this->render('@Cms89Analytics/dashboard.html.twig', [
             'report' => $report, 'series' => $traffic->series($report),
-            'enabled' => $plugin->enabled, 'mode' => $plugin->settings['mode'],
+            'enabled' => $enabled, 'mode' => $plugin->settings['mode'],
             'collecting' => null !== $this->collection->settings(),
             'plugin_context' => $list->parameters(),
             'params' => $params, 'range' => $range, 'yesterday' => $today->modify('-1 day')->format('Y-m-d'), 'route' => $request->attributes->get('_route'),

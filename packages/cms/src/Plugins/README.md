@@ -1,6 +1,6 @@
 # CMS89 plugin API 4
 
-Plugins are Composer-installed Symfony bundles. Installing supplies code, routes,
+Plugins are Symfony bundles installed through Composer or a trusted CMS89 ZIP. Installing supplies code, routes,
 schema and assets; enabling switches the feature on. Bundles remain registered
 while disabled, so saved documents and plugin data remain readable.
 
@@ -26,8 +26,139 @@ Re-enabling restores the feature with its prior configuration.
 
 New plugins start disabled. The list explains unsupported API versions and
 missing/disabled dependencies. Disable enabled dependents before their required
-plugin. There is no uninstall or data-deletion UI: removing a package is a deployment
-change, described in [Removing a plugin](../../README.md#removing-a-plugin).
+plugin. For ZIP packages see [Updates and removal](#updates-and-removal).
+For Composer packages see [Removing a plugin](../../README.md#removing-a-plugin).
+
+## Dependency checks
+
+CMS89 checks every registered plugin, including disabled ones. Dependencies in
+PluginDefinition::requires and direct composer.json requirements on other
+plugin packages must form an acyclic graph. A missing CMS dependency blocks
+activation. Shared dependencies are allowed. The check rejects duplicate plugin
+IDs and packages installed through both ZIP and Composer. It also checks each
+installed ZIP's requirements and conflicts against the new package versions.
+
+ZIP installation and updates check the proposed graph before running migrations.
+This repository also runs php bin/console cms89:plugins:check after Composer
+refreshes the cache. Other hosts and deployments using --no-scripts should
+refresh the Symfony cache and run that command before switching traffic.
+The Doctrine migrate and execute commands repeat the check. A cycle prints
+its path and stops the command. Composer has already written the packages at
+that stage, so fix the declarations or restore the previous release before
+deploying. Use a corrected ZIP update to break an existing ZIP cycle.
+
+## ZIP installation
+
+The development app supports ZIP uploads in **Extensions → Plugins**. Production
+defaults to Composer only. To opt in, set `CMS89_PLUGIN_UPLOADS=1` in the server
+environment or `.env.local` and sign in as an administrator. A remember-me
+cookie alone is insufficient. Set the flag to 0 to prevent ZIP installs, updates and removals without
+disabling installed bundles. Only enable this for administrators trusted to
+deploy PHP. A disabled plugin still loads PHP on every boot.
+
+For a separate Symfony 8.2 host using the CMS package, follow
+[the development kernel](../../../../src/Kernel.php). Implement
+`Cms89\Cms\Plugins\Infrastructure\Zip\ZipPluginHost` and replace MicroKernelTrait
+with ZipPluginKernelTrait from the same namespace. Preserve its cache suffix
+if customizing the cache path. Composer-only hosts need no kernel change.
+
+Keep the project-level `plugins/` directory private, writable and persistent across
+releases. The web user needs write access to the Symfony cache and to
+`public/bundles/` for assets, and permission to run the matching PHP CLI via
+Symfony Process. Use the same environment, database and installed packages
+for web and CLI. Restart long-running workers after installation.
+
+### Building an archive
+
+Keep the same composer.json and source as the Composer release. Add a
+plugin.json alongside composer.json when building the ZIP.
+
+~~~json
+{
+    "id": "hello",
+    "version": "1.0.0",
+    "bundle": "Acme\\Hello\\HelloBundle"
+}
+~~~
+
+The bundle class lives in src/HelloBundle.php. Use one PSR-4 prefix in
+composer.json and declare every runtime requirement, including the plugin API.
+
+~~~json
+{
+    "name": "acme/hello",
+    "type": "symfony-bundle",
+    "require": {"php": ">=8.4", "cms89/plugin-api": "^4.0"},
+    "autoload": {"psr-4": {"Acme\\Hello\\": "src/"}}
+}
+~~~
+
+Each ZIP must register exactly one plugin. Use the same ID in pluginId() and
+PluginDefinition and the same package name
+in PluginDefinition and composer.json. Include the provider, service wiring,
+routes, templates and public assets as for a Composer release. Register Doctrine
+migrations in a dedicated namespace with one PHP file per migration directly
+under migrations/. CMS89 rejects a ZIP before running migrations if Doctrine
+registers a migration elsewhere in the archive, including src/Migrations/ or
+a nested folder. CMS89 only runs pending migrations from this plugin and
+checks that Doctrine recorded each version before publishing. For a database
+that needs no changes, return normally from up(). Calling skipIf() leaves the
+version unrecorded and stops publication.
+
+Pack the files at the archive root or inside one enclosing folder. Omit
+vendor/, dotfiles and links. Use ASCII letters, digits, hyphens, underscores
+and dots in names. Put static assets in public/. Limits are 10 MB uploaded,
+1,500 entries, 10 MB per file and 40 MB expanded, subject to server upload
+limits. Dependencies must already be available. The installer checks declared
+versions and conflicts without running Composer or package scripts.
+
+### Updates and removal
+
+Choose **Update from ZIP** next to a ZIP plugin. Keep the same plugin ID,
+Composer package and bundle class. Increase the numeric major.minor.patch
+version and include the previous migration files unchanged. Put schema changes
+in new migrations. Keep changes compatible with the previous release because
+requests can still use it during migration. The installer checks reverse
+dependencies, boots the proposed release, applies new migrations and checks
+activation readiness before switching the registry and public assets.
+
+Remove blocks from documents, uninstall dependent plugins, disable the plugin
+and select **Uninstall**. CMS89 boots the remaining set before unregistering the
+code and removing public assets. It retains settings, credentials, tables, migration
+history and a private record of the package identity and migration hashes in
+plugins/. Reinstall the same or a newer version to restore the plugin disabled.
+Keep the whole private directory including hidden files in backups. Restart
+long-running workers after any release change. Composer packages remain under
+deployment control.
+
+Each publication gets its own Symfony cache, including removal of the final
+ZIP plugin. Old private source directories stay in place for in-flight requests.
+Run php bin/console cms89:plugins:cleanup to list retired revisions. Pause plugin
+changes, drain requests and restart workers, then run the same command with
+--drained to remove those sources. Purge inactive cache and build directories
+separately, keeping the current generation for each environment.
+
+### Recovery
+
+Back up the database and plugins/ before any change. CMS89 boots the candidate
+using a separate cache, checks the bundle and provider, and publishes
+plugins/installed.json only on success. A failure leaves the previous registry
+active. Static assets are staged before migration. If publication stops after
+the public files are in place, a repacked ZIP can reuse them when the private
+receipt matches the public marker and all asset paths and contents match.
+
+Activation checks run after the schema is ready. If installation fails after
+a migration commits, resolve the cause and upload a corrected ZIP. Keep the
+same plugin ID, package and bundle.
+CMS89 verifies each committed migration filename, class and file hash
+against a private receipt in plugins/ and skips those versions. New migrations
+are allowed. For older receipts containing only an archive digest, first retry
+the original ZIP once to upgrade the receipt. Keep the installation records until
+the retry succeeds. A partially executed non-transactional migration or
+side effects from plugin PHP may still require restoring the database.
+If a plugin later prevents startup, restore the previous registry (or move
+installed.json aside to boot with Composer bundles only), restore matching
+files and data, and restart workers. Never install a second copy through Composer.
 
 ## Upgrading from plugin API 3
 
@@ -97,6 +228,7 @@ reviewed migrations and install assets before enabling:
 
 ~~~sh
 composer install
+php bin/console cms89:plugins:check
 php bin/console doctrine:migrations:migrate --no-interaction
 php bin/console assets:install public
 php bin/console cache:clear
@@ -147,8 +279,9 @@ Twig sandbox does not sandbox their PHP.
 
 Implement PluginProvider, tagged **cms89.plugin**. Its definition() returns a
 PluginDefinition with a unique stable ID, name, Composer package, description
-and apiVersion: 4. Optional requires lists required plugin IDs; settingsRoute names
-an administrator route; stylesheets lists installed relative CSS paths.
+and `apiVersion: 4`. Use `requires` to list required plugin IDs and `stylesheets`
+to list installed relative CSS paths. If you provide a `settingsRoute`, its URL
+must work without parameters. The ZIP installer checks this link before migrations.
 
 normalizeSettings() supplies defaults and validates the complete settings object.
 Since plugin API 4.5, `PluginDefinition::initialSettings` supplies optional
@@ -162,6 +295,10 @@ available while disabled. Use PluginManager instead of state-table access:
 $plugin = $plugins->get('contact-form');
 $plugins->configure('contact-form', $plugin->version, $settings);
 ~~~
+
+Use `$plugins->isEnabled($id)` before running a feature and before applying
+delayed results. The `enabled` field in PluginView reports the saved activation
+choice, which is retained when a dependency cycle blocks execution.
 
 Changes use expected versions and reject stale edits with PluginConflict.
 Enable/disable checks API compatibility and dependencies. Settings changes do not
@@ -274,11 +411,18 @@ account by email for staff assignment and looks up a current delivery address
 by ID for private mail relay. Authorization stays with the plugin. Never expose
 delivery addresses on public listings.
 
-A plugin can link to its member tools from **Your account** by implementing
+Register a **My account** section by implementing
 `Cms89\Cms\Identity\Contracts\MemberNavigationProvider` and tagging the provider
-`app.member_navigation`. Return route names and labels for links the current
-member can use. As with all route integrations, omit the links when disabled
-and check authorization again on the destination.
+`app.member_navigation`. Return a list of links with a localized `label`, a
+`route` that needs no parameters and an optional `icon` from the CMS icon set.
+Return an empty list when disabled or unavailable to the current member.
+Enforce authorization again on the destination.
+
+Extend `@cms/public_base.html.twig` and set `{% set account_section = 'events_mine' %}`
+at the top level, replacing `events_mine` with the section route. Use the same
+route on member edit screens to keep the section active. The layout renders
+the shared navigation and loads account styles. Leave the variable unset
+on public listings and workspace screens. The plugin owns the forms and data.
 
 To have a member page speak the language chosen in **Site settings**, as the
 CMS's sign-in and account pages do, mark its controller or action with

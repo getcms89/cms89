@@ -25,6 +25,7 @@
         "ext-mbstring": "*",
         "ext-zip": "*",
         "php": ">=8.4",
+        "composer/semver": "^3.4",
         "doctrine/doctrine-bundle": "^3.3",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.7",

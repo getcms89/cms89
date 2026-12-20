@@ -1,10 +1,10 @@
 {% extends '@cms/public_base.html.twig' %}
 {% set account_locale = site_language() %}
 {% block title %}{{ 'My comments'|trans({}, 'site_member', account_locale) }} · {{ site_identity().name }}{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{{ asset('bundles/cms89cms/account.css') }}">{% endblock %}
+{% set account_section = 'member_comments' %}
 {% block body %}
 <section class="account-page">
-    <header class="account-heading"><div><p class="eyebrow">{{ 'Your account'|trans({}, 'site_member', account_locale) }}</p><h1>{{ 'My comments'|trans({}, 'site_member', account_locale) }}</h1><p class="account-intro">{{ 'Your conversations and their moderation status.'|trans({}, 'site_member', account_locale) }}</p></div><a href="{{ path('member_account') }}">{{ 'Account settings'|trans({}, 'site_member', account_locale) }}</a></header>
+    <header class="account-heading"><div><p class="eyebrow">{{ 'Your account'|trans({}, 'site_member', account_locale) }}</p><h1>{{ 'My comments'|trans({}, 'site_member', account_locale) }}</h1><p class="account-intro">{{ 'Your conversations and their moderation status.'|trans({}, 'site_member', account_locale) }}</p></div></header>
     {% if comments.items %}
         {% set statuses = {pending: 'Awaiting moderation', approved: 'Published', spam: 'Hidden', trash: 'Removed'} %}
         <ul class="account-comments">

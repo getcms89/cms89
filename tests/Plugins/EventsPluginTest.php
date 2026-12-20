@@ -420,6 +420,9 @@ final class EventsPluginTest extends WebTestCase
         $this->browser->submitForm('Submit for review', ['event_form[title]' => 'Spring market tasting']);
         self::assertResponseRedirects('/account/events', 303);
         $this->browser->request('GET', '/account/events?status=pending');
+        self::assertSelectorExists('.account-sections a[aria-current="page"][href="/account/events"]');
+        self::assertSelectorExists('.account-sections a[href="/account/security"]');
+        self::assertSelectorExists('.site-account-menu a[href="/account/events"]');
         self::assertSelectorTextContains('.events-records', 'Spring market tasting');
         $this->browser->request('GET', '/account/events?status=published');
         self::assertSelectorTextNotContains('.events-page', 'Spring market tasting');

@@ -57,7 +57,7 @@ final class AiModerationController extends AbstractController
         $plugin = $this->plugins->get($pluginId);
         $context = $this->list->parameters();
         $configuration = $this->ai->configuration();
-        $available = $plugin->enabled && null !== $this->advisor && $configuration->ready();
+        $available = $this->plugins->isEnabled($pluginId) && null !== $this->advisor && $configuration->ready();
         $token = 'plugin-ai-review:'.$pluginId.':'.$id;
         $form = $this->createFormBuilder([
             'revision' => (string) $submission->version,
@@ -85,7 +85,7 @@ final class AiModerationController extends AbstractController
                 try {
                     $advice = $this->advisor->assess($configuration, $submission);
                     $latest = $this->plugins->get($pluginId);
-                    if ($subject->pending($id)?->version !== $submission->version || !$latest->enabled || $latest->version !== $plugin->version) {
+                    if ($subject->pending($id)?->version !== $submission->version || !$this->plugins->isEnabled($pluginId) || $latest->version !== $plugin->version) {
                         $advice = null;
                         $status = Response::HTTP_CONFLICT;
                         $issue = 'The submission changed while the provider was reviewing it. Reload to review the saved version.';

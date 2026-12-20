@@ -169,6 +169,9 @@ final class ClassifiedsPluginTest extends WebTestCase
 
         $this->login(self::OWNER);
         $this->browser->request('GET', '/account/classifieds/'.$id.'/edit');
+        self::assertSelectorExists('.account-sections a[aria-current="page"][href="/account/classifieds"]');
+        self::assertSelectorExists('.account-sections a[href="/account/security"]');
+        self::assertSelectorExists('.site-account-menu a[href="/account/classifieds"]');
         $this->browser->submitForm('Save listing', ['classifieds_listing[title]' => 'Stale bicycle', 'classifieds_listing[version]' => '99']);
         self::assertResponseStatusCodeSame(409);
         self::assertSame('Vintage bicycle', self::getContainer()->get(ListingRepository::class)->find($id)->content()->title);

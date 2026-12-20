@@ -1,0 +1,27 @@
+{% import '@cms/_icons.html.twig' as icons %}
+{% set label = 'My account'|trans({}, 'site_navigation', locale) %}
+<details class="site-account-menu">
+    <summary aria-label="{{ label }}">
+        {{ icons.icon('user', 19) }}<span>{{ label }}</span>{{ icons.icon('chevron_down', 15) }}
+    </summary>
+    <div class="site-account-panel">
+        <div class="site-account-identity">
+            <span aria-hidden="true">{{ app.user.displayName|first|upper }}</span>
+            <div><strong>{{ app.user.displayName }}</strong><small>{{ app.user.userIdentifier }}</small></div>
+        </div>
+        <div class="site-account-links">
+            {% include '@identity/member/_navigation.html.twig' with {current: current, locale: locale, plugins: plugins, preview: preview} only %}
+            {% if is_granted('ROLE_EDITOR') %}
+                <a class="site-workspace-link" href="{{ path('admin_home') }}"{% if preview %} data-theme-preview-navigation{% endif %}>
+                    {{ icons.icon('grid', 18) }}<span>{{ 'Workspace'|trans({}, 'site_navigation', locale) }}</span>{{ icons.icon('arrow', 16) }}
+                </a>
+            {% endif %}
+        </div>
+        {% if not preview %}
+            <form action="{{ path('cms89_logout') }}" method="post">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
+                <button class="site-signout" type="submit">{{ icons.icon('logout', 18) }}{{ 'Sign out'|trans({}, 'site_navigation', locale) }}</button>
+            </form>
+        {% endif %}
+    </div>
+</details>

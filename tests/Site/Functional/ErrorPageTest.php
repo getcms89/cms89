@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Site\Functional;
 
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Identity\Domain\User;
+use Cms89\Cms\Identity\Domain\UserRepository;
+use Cms89\Cms\Identity\Infrastructure\Security\SecurityUser;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -43,6 +46,20 @@ final class ErrorPageTest extends WebTestCase
         self::assertSame('/', $crawler->selectLink('Go to the homepage')->attr('href'));
         self::assertSame('/search/results', $crawler->filter('form[role="search"]')->attr('action'));
         self::assertStringNotContainsString('Oops! An Error Occurred', (string) $this->browser->getResponse()->getContent());
+    }
+
+    public function testMembersCanSignOutFromAnErrorPage(): void
+    {
+        $member = new User('member@example.test', 'unused-hash', 'user');
+        self::getContainer()->get(UserRepository::class)->save($member);
+        $this->browser->loginUser(new SecurityUser($member));
+
+        $page = $this->browser->request('GET', '/no-such-page');
+        self::assertResponseStatusCodeSame(404);
+        $this->browser->submit($page->selectButton('Sign out')->form());
+        self::assertResponseRedirects();
+        $this->browser->request('GET', '/');
+        self::assertSelectorNotExists('.site-account-menu');
     }
 
     public function testErrorPagesUseTheSiteLanguage(): void

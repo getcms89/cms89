@@ -65,6 +65,7 @@ final class ReviewsController extends AbstractController
         return $this->render('@Cms89AiModeration/reviews.html.twig', [
             'cards' => $cards, 'reviews' => $page, 'counts' => [...$reviews->counts(), ...$queue->counts()], 'filter' => $query->filter,
             'single_review' => null !== $query->id, 'plugin' => $plugins->get('ai-moderation'),
+            'active' => $plugins->isEnabled('ai-moderation'),
             'page_count' => max(1, (int) ceil($page->total / $page->perPage)),
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }

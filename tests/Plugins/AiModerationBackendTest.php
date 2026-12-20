@@ -75,7 +75,7 @@ final class AiModerationBackendTest extends KernelTestCase
         $this->comment = new CommentSnapshot(str_repeat('a', 32), str_repeat('b', 32), 'Read my unrelated promotional link.', 'approved', 1);
         $plugins = $this->createStub(PluginManager::class);
         $plugins->method('get')->willReturnCallback(fn () => $this->plugin);
-        $plugins->method('isEnabled')->willReturnCallback(fn () => $this->plugin->enabled);
+        $plugins->method('isEnabled')->willReturnCallback(fn () => $this->plugin->enabled && !$this->plugin->blockedByCycle);
         $plugins->method('settings')->willReturnCallback(fn () => $this->plugin->settings);
         $ai = $this->createStub(AiSettings::class);
         $ai->method('configuration')->willReturnCallback(fn (): AiConfiguration => new AiConfiguration($this->aiEnabled, 'openai', $this->model, null !== $this->key, 1));
@@ -127,11 +127,11 @@ final class AiModerationBackendTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function pluginView(bool $enabled = true, int $version = 1, string $action = 'flag', string $processing = 'background'): PluginView
+    private function pluginView(bool $enabled = true, int $version = 1, string $action = 'flag', string $processing = 'background', bool $blocked = false): PluginView
     {
         return new PluginView(
             'ai-moderation', 'AI moderation', '1.0.0', 'AI reviews', $enabled, $version,
-            $this->definition->normalizeSettings(['action' => $action, 'processing' => $processing]), 'admin_ai_moderation', true, null,
+            $this->definition->normalizeSettings(['action' => $action, 'processing' => $processing]), 'admin_ai_moderation', !$blocked, $blocked ? 'Circular plugin dependency' : null, blockedByCycle: $blocked,
         );
     }
 
@@ -276,7 +276,9 @@ final class AiModerationBackendTest extends KernelTestCase
     public function testChangedOrDisabledWorkDoesNotCallTheProvider(string $change): void
     {
         $message = $this->request();
-        if ('disabled' === $change) {
+        if ('cycle' === $change) {
+            $this->plugin = $this->pluginView(blocked: true);
+        } elseif ('disabled' === $change) {
             $this->plugin = $this->pluginView(false, 2);
         } elseif ('settings' === $change) {
             $this->plugin = $this->pluginView(true, 2);
@@ -295,8 +297,17 @@ final class AiModerationBackendTest extends KernelTestCase
         self::assertFalse($this->held);
     }
 
+    public function testBlockedPluginRejectsManualChecks(): void
+    {
+        $this->plugin = $this->pluginView(blocked: true);
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('Enable AI comment moderation');
+        $this->request();
+    }
+
     public static function invalidatedChecks(): iterable
     {
+        yield 'dependency cycle' => ['cycle'];
         yield 'disabled' => ['disabled'];
         yield 'settings changed' => ['settings'];
         yield 'model changed in AI settings' => ['model'];
@@ -313,6 +324,8 @@ final class AiModerationBackendTest extends KernelTestCase
         $this->classification = function () use ($change): AssessmentResult {
             if ('dismissed' === $change) {
                 $this->reviews->dismiss($this->comment->id);
+            } elseif ('cycle' === $change) {
+                $this->plugin = $this->pluginView(action: 'hold', blocked: true);
             } elseif ('disabled' === $change) {
                 $this->plugin = $this->pluginView(false, 2, 'hold');
             } elseif ('settings' === $change) {
@@ -342,6 +355,7 @@ final class AiModerationBackendTest extends KernelTestCase
     public static function inFlightChanges(): iterable
     {
         yield 'dismissed' => ['dismissed'];
+        yield 'dependency cycle' => ['cycle'];
         yield 'disabled' => ['disabled'];
         yield 'settings changed' => ['settings'];
         yield 'model changed in AI settings' => ['model'];

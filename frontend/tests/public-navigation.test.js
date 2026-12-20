@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { enhanceAccountMenu } from '../../packages/cms/public/account-menu.js';
 import { enhanceNavigation } from '../../packages/cms/public/navigation.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -308,4 +309,30 @@ test('a toggle cannot collapse a different navigation or one without explicit op
         another();
         window.close();
     });
+});
+
+test('account dropdown closes other header disclosures and restores focus on Escape', async (t) => {
+    const window = new Window();
+    t.after(() => window.close());
+    const { document } = window;
+    document.body.innerHTML =
+        '<header><details open><summary>Menu</summary></details><details class="site-account-menu"><summary>Account</summary><div class="site-account-panel"><a href="/account">Profile</a></div></details></header><button>Outside</button>';
+    const menu = document.querySelector('.site-account-menu');
+    const trigger = menu.querySelector('summary');
+    const outside = document.querySelector('button');
+    enhanceAccountMenu(menu);
+    menu.open = true;
+    await settle();
+    assert.equal(document.querySelector('details').open, false);
+    menu.querySelector('a').focus();
+    assert.equal(menu.open, true);
+    document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(menu.open, false);
+    assert.equal(document.activeElement, trigger);
+    menu.open = true;
+    outside.focus();
+    assert.equal(menu.open, false);
+    menu.open = true;
+    outside.click();
+    assert.equal(menu.open, false);
 });

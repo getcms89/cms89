@@ -130,6 +130,7 @@ final class PublicThemeTest extends WebTestCase
         $this->browser->jsonRequest('POST', '/admin/editor/posts/preview', ['title' => 'Draft preview', 'document' => $this->document('Unsaved body.'), 'showTitle' => true, 'showDate' => false], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.custom-post', 'Unsaved body.');
+        self::assertSelectorNotExists('script[src*="account-menu.js"], .site-account-menu form');
         self::assertSelectorExists('body[data-theme="'.$theme.'"]');
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
     }

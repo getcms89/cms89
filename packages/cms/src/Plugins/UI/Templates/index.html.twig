@@ -9,6 +9,18 @@
     <div class="page-heading content-library-heading">
         <div><h1>Plugins</h1><p class="muted">Disabling a plugin keeps its settings and saved content.</p></div>
     </div>
+    {% if upload %}
+        <details class="plugin-upload"{% if upload.vars.submitted %} open{% endif %}>
+            <summary class="button button-secondary">Install from ZIP</summary>
+            {{ form_start(upload) }}
+                <p>Plugin PHP runs on your server during installation, even before activation. Only install code you trust.</p>
+                {{ form_errors(upload) }}
+                {{ form_row(upload.archive) }}
+                {{ form_row(upload.trusted) }}
+                <button class="button button-primary" type="submit">Install plugin</button>
+            {{ form_end(upload) }}
+        </details>
+    {% endif %}
     <section class="library content-library plugin-library" aria-label="Installed plugins">
         {% if installed_count %}
             <div class="library-toolbar content-library-toolbar">
@@ -38,7 +50,15 @@
                                 <span class="badge plugin-status {{ plugin.enabled ? 'badge-published' : 'badge-draft' }}"><span class="status-dot"></span>{{ plugin.enabled ? 'Enabled' : 'Disabled' }}</span>
                             </div>
                             <p class="plugin-library-description">{{ plugin.description }}</p>
-                            <p class="plugin-library-version">Version {{ plugin.pluginVersion }}</p>
+                            <p class="plugin-library-version">Version {{ plugin.pluginVersion }}{{ card.zip ? ' · ZIP' }}</p>
+                            {% if card.zip and upload %}
+                                <div class="plugin-library-actions">
+                                    <a class="text-link" href="{{ path('admin_plugin_zip', {id: plugin.id, operation: 'update'}) }}">Update from ZIP</a>
+                                    {% if not plugin.enabled %}
+                                        <a class="text-link danger-text" href="{{ path('admin_plugin_zip', {id: plugin.id, operation: 'uninstall'}) }}">Uninstall</a>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
                             {% if card.requirements %}
                                 <p class="plugin-library-requirements">Requires {% for id, name in card.requirements %}{% if name %}<a href="{{ path('admin_plugins', {_fragment: 'plugin-' ~ id}) }}">{{ name }}</a>{% else %}{{ id }} (missing){% endif %}{{ not loop.last ? ', ' }}{% endfor %}</p>
                             {% endif %}
@@ -81,7 +101,7 @@
                     <h2>No matching plugins</h2><p>Try a different search or status filter.</p>
                     <a class="button button-secondary" href="{{ path('admin_plugins') }}">Clear filters</a>
                 {% else %}
-                    <h2>No plugins installed yet</h2><p>Install a CMS89 plugin through Composer during deployment, then return here to enable it.</p>
+                    <h2>No plugins installed yet</h2><p>Install a CMS89 plugin {{ upload ? 'from a ZIP or ' }}through Composer, then return here to enable it.</p>
                 {% endif %}
             </div>
         {% endif %}
@@ -93,6 +113,6 @@
         {% endif %}
     </section>
     {% if installed_count %}
-        <p class="microcopy plugin-library-note">Plugins are installed and updated through Composer during deployment.</p>
+        <p class="microcopy plugin-library-note">{{ upload ? 'Disable a ZIP plugin to uninstall it. Manage Composer plugins through Composer.' : 'Plugins can be installed and updated through Composer during deployment.' }}</p>
     {% endif %}
 {% endblock %}

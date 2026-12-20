@@ -80,6 +80,7 @@
         ],
         "auto-scripts": {
             "cache:clear": "symfony-cmd",
+            "cms89:plugins:check": "symfony-cmd",
             "assets:install --symlink --relative %PUBLIC_DIR%": "symfony-cmd"
         },
         "post-install-cmd": [

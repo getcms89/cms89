@@ -141,7 +141,7 @@ final readonly class CheckCommentHandler
         ?CommentSnapshot $comment,
         AiConfiguration $configuration,
     ): bool {
-        return $plugin->enabled && $configuration->enabled
+        return $this->plugins->isEnabled('ai-moderation') && $configuration->enabled
             && $plugin->version === $assessment->getPluginVersion()
             && $configuration->provider === $assessment->getProvider()
             && $configuration->model === $assessment->getModel()

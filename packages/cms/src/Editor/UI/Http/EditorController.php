@@ -148,7 +148,7 @@ final class EditorController extends AbstractController
                 );
                 $view = $views->present($snapshot, $this->site->homepageId() === $page->id);
 
-                return $this->render($view->template, [...$view->parameters, 'force_public_layout' => true], new Response(headers: ['Cache-Control' => 'no-store']));
+                return $this->render($view->template, [...$view->parameters, 'force_public_layout' => true, 'editor_preview' => true], new Response(headers: ['Cache-Control' => 'no-store']));
             }
 
             return $this->render('@editor/preview.html.twig', [

@@ -154,3 +154,23 @@
         height: 34px;
     }
 }
+
+.plugin-upload {
+    margin-bottom: 1.25rem;
+}
+
+.plugin-upload summary {
+    width: fit-content;
+    cursor: pointer;
+}
+
+.plugin-upload form {
+    display: grid;
+    gap: 1rem;
+    max-width: 42rem;
+    margin-top: 1rem;
+}
+
+.plugin-upload form button {
+    justify-self: start;
+}

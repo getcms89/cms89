@@ -1,0 +1,145 @@
+/* The trigger inherits the masthead colour. The panel uses the theme's surface tokens. */
+.site-account-menu {
+    position: relative;
+    flex: none;
+    text-align: start;
+}
+.site-account-menu > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 13px;
+    border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+    border-radius: var(--control-radius, 8px);
+    font-weight: 650;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    list-style: none;
+    cursor: pointer;
+}
+.site-account-menu > summary::-webkit-details-marker {
+    display: none;
+}
+.site-account-menu:is([open], :hover) > summary {
+    border-color: currentColor;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.site-account-menu[open] > summary svg:last-child {
+    transform: rotate(180deg);
+}
+.site-account-panel {
+    position: absolute;
+    z-index: 50;
+    top: calc(100% + 10px);
+    right: 0;
+    width: min(304px, calc(100vw - 24px));
+    max-height: calc(100dvh - 100px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block-end: 64px;
+    color: var(--ink);
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: var(--account-radius, 14px);
+    box-shadow:
+        0 12px 40px rgb(0 0 0 / 16%),
+        0 2px 6px rgb(0 0 0 / 6%);
+    font-size: 0.95rem;
+    line-height: 1.4;
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.site-account-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px;
+    border-bottom: 1px solid var(--line);
+}
+.site-account-identity > span {
+    display: grid;
+    place-items: center;
+    flex: 0 0 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--sage);
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 1.1rem;
+}
+.site-account-identity small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+}
+.site-account-links {
+    padding: 7px;
+}
+.site-account-panel > form {
+    position: sticky;
+    bottom: 0;
+    margin: 0;
+    padding: 7px;
+    border-top: 1px solid var(--line);
+    background: var(--white);
+}
+.site-account-menu .site-account-panel :is(a, button.site-signout) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 12px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--control-radius, 8px);
+    color: inherit;
+    white-space: normal;
+    font: inherit;
+    font-weight: 550;
+    text-decoration: none;
+    cursor: pointer;
+}
+.site-account-panel svg {
+    flex: none;
+}
+.site-account-panel .site-workspace-link svg:last-child {
+    margin-inline-start: auto;
+}
+.site-account-menu .site-account-panel button.site-signout {
+    color: var(--danger);
+}
+.site-account-menu .site-account-panel :is(a, button):is(:hover, :focus-visible, [aria-current]) {
+    background: var(--sage);
+    color: var(--ink);
+}
+.site-account-menu :is(summary, button, a):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+@media (max-width: 600px) {
+    .site-account-menu > summary {
+        width: 44px;
+        padding: 0;
+    }
+    .site-account-menu > summary :is(span, svg:last-child) {
+        display: none;
+    }
+    .site-account-menu > summary svg:first-child {
+        width: 22px;
+        height: 22px;
+    }
+    .site-account-panel {
+        width: min(360px, calc(100vw - 24px));
+    }
+    .site-account-menu .site-account-panel :is(a, button.site-signout) {
+        min-height: 48px;
+    }
+}

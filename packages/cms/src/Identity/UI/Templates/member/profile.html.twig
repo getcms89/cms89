@@ -1,25 +1,13 @@
 {% extends '@cms/public_base.html.twig' %}
-{% import '@cms/_icons.html.twig' as icons %}
+{% set account_section = 'member_account' %}
 {% set account_locale = site_language() %}
 {% block title %}{{ 'My account'|trans({}, 'site_navigation', account_locale) }} · {{ site_identity().name }}{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{{ asset('bundles/cms89cms/account.css') }}">{% endblock %}
 {% block body %}
 <section class="account-page">
     <header class="account-heading"><div><h1>{{ 'Hello, %name%.'|trans({'%name%': account.displayName}, 'site_member', account_locale) }}</h1><p class="account-intro">@{{ account.username }} · {{ account.email }}</p></div></header>
-    <nav aria-labelledby="account-activity-title">
-        <h2 id="account-activity-title">{{ 'My activity'|trans({}, 'site_member', account_locale) }}</h2>
-        <ul class="account-shortcuts">
-            {% set actions = [{label: 'My comments'|trans({}, 'site_member', account_locale), route: 'member_comments'}]|merge(member_links) %}
-            {% for action in actions %}
-                {% set icon = {member_comments: 'comments', directory_mine: 'grid', events_mine: 'calendar', cms89_classifieds_mine: 'tag'}[action.route]|default('link') %}
-                <li><a href="{{ path(action.route) }}">{{ icons.icon(icon, 19) }}<span>{{ action.label }}</span>{{ icons.icon('arrow', 15) }}</a></li>
-            {% endfor %}
-        </ul>
-    </nav>
     <section class="account-panel" aria-labelledby="account-profile-title">
         {{ form_start(form, {attr: {class: 'account-form'}}) }}
-            <h2 id="account-profile-title">{{ 'Profile and password'|trans({}, 'site_member', account_locale) }}</h2>
-            <p class="account-intro">{{ 'Your email stays private. Contact an administrator if you need to change it.'|trans({}, 'site_member', account_locale) }}</p>
+            <h2 id="account-profile-title">{{ 'Profile'|trans({}, 'site_member', account_locale) }}</h2>
             {% if form.vars.errors|length %}<div class="form-alert" role="alert">{{ form_errors(form) }}</div>{% endif %}
             {{ form_rest(form) }}
             <p class="help-text">{{ 'Saving account changes signs out existing sessions. Sign in again after saving.'|trans({}, 'site_member', account_locale) }}</p>

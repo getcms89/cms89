@@ -6,6 +6,8 @@ namespace Cms89\Cms\Plugins\Contracts;
 
 interface PluginManager
 {
+    public const API_VERSION = 4;
+
     /** Coordinates runtime changes with plugins applying background actions. */
     public const CHANGE_LOCK = 'cms89.plugins';
 
@@ -14,6 +16,7 @@ interface PluginManager
 
     public function get(string $id): PluginView;
 
+    /** @phpstan-impure Activation can change while a provider processes a request. */
     public function isEnabled(string $id): bool;
 
     public function settings(string $id): array;

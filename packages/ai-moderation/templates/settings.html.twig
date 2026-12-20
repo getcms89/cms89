@@ -3,7 +3,7 @@
 {% block body %}
 <div class="page-heading settings-heading"><div><h1>AI comment moderation</h1><p class="muted">Let your chosen AI provider flag comments for administrator review.</p></div><a class="button button-secondary" href="{{ path('admin_ai_moderation_reviews') }}">Review flagged comments</a></div>
 <nav class="settings-links" aria-label="Comment tools"><a class="text-link" href="{{ path('admin_ai_settings') }}">AI settings</a><a class="text-link" href="{{ path('admin_comments') }}">Comments</a><a class="text-link" href="{{ path('admin_comment_settings') }}">Publication settings</a><a class="text-link" href="{{ path('admin_plugins', plugin_context.plugins|default({})|merge({_fragment: 'plugin-ai-moderation'})) }}">Back to Plugins</a></nav>
-{% if not plugin.enabled %}<div class="notice" role="status">{{ plugin.reason ?: 'Enable AI comment moderation in Plugins to run automatic checks.' }}</div>{% endif %}
+{% if not active %}<div class="notice" role="status">{{ plugin.reason ?: 'Enable AI comment moderation in Plugins to run automatic checks.' }}</div>{% endif %}
 {% if not ai.ready %}<div class="notice" role="status" data-ai-moderation-provider>Comments are not checked until AI is on in <a href="{{ path('admin_ai_settings') }}">AI settings</a>, with a provider, a model and its API key.</div>{% endif %}
 {{ form_start(form, {attr: {'data-admin-unsaved': form.vars.submitted ? 'true' : 'false'}}) }}
     {% if not form.vars.valid %}<div class="form-alert" role="alert">{{ form_errors(form) }}</div>{% endif %}

@@ -6,9 +6,9 @@ namespace Cms89\Cms\Mcp\Application;
 
 use Cms89\Cms\Mcp\Domain\Action;
 use Cms89\Cms\Mcp\Domain\McpStore;
-use Cms89\Cms\Media\Contracts\GalleryLibrary;
+use Cms89\Cms\Media\Contracts\GalleryImageLock;
 use Cms89\Cms\Media\Contracts\UploadTransaction;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -20,9 +20,9 @@ final readonly class ToolRunner
         private McpStore $store,
         private ClockInterface $clock,
         private LockFactory $locks,
-        private PublicationWorkflow $publishing,
+        private PublicationOperations $publishing,
         private UploadTransaction $uploads,
-        private GalleryLibrary $galleries,
+        private GalleryImageLock $galleries,
     ) {
     }
 

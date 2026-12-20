@@ -238,7 +238,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('.site-account-menu');
         self::assertSelectorNotExists('script, .site-account-menu form');
-        $this->workflow()->revoke('page', $page->id, $state['preview']['id']);
+        $this->workflow()->revoke('page', $page->id);
         $this->browser->request('GET', $url);
         self::assertResponseStatusCodeSame(404);
         $this->browser->request('GET', $assetUrl);
@@ -369,7 +369,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'application/pdf');
         $this->browser->request('GET', $links->media($record, $unrelated->id));
         self::assertResponseStatusCodeSame(404);
-        $second = $this->workflow()->share('page', $page->id, $page->version, previewId: $state['preview']['id'])['preview']['url'];
+        $second = $this->workflow()->share('page', $page->id, $page->version)['preview']['url'];
         self::assertNotSame($first, $second);
         $this->browser->request('GET', $first);
         self::assertResponseStatusCodeSame(404);

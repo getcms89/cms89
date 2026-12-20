@@ -228,11 +228,13 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
             $current = bin2hex(random_bytes(5));
             $next = bin2hex(random_bytes(5));
             $hash = $this->emailProof($id, $email, $current, $next);
-            $this->messages->emailChange($user->getEmail(), $current, true);
-            $this->messages->emailChange($email, $next, false);
-
             $expires = new \DateTimeImmutable('+15 minutes');
-            $this->tokens->issue(new AccountToken($token, $hash, $user, 'email', $expires));
+            $this->tokens->issue(new AccountToken($token, $hash, $user, 'email', $expires), function () use ($user, $current, $email, $next): bool {
+                $this->messages->emailChange($user->getEmail(), $current, true);
+                $this->messages->emailChange($email, $next, false);
+
+                return true;
+            });
 
             return ['token' => $token, 'email' => $email, 'expires' => $expires->getTimestamp()];
         } finally {
@@ -274,12 +276,21 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
         $id = bin2hex(random_bytes(16));
         $secret = bin2hex(random_bytes(32));
         $token = new AccountToken($id, hash('sha256', $secret), $user, $purpose, new \DateTimeImmutable($interval));
-        if (!$deliver($id.'.'.$secret)) {
+        $lock = $this->locks->createLock('member-token-'.$user->getId(), 180);
+        if (!$lock->acquire()) {
             return false;
         }
-        $this->tokens->issue($token);
+        try {
+            // A stale request must not replace a link issued for a newer account revision.
+            $this->users->refresh($user);
+            if ($user->getVersion() !== $token->userVersion) {
+                return false;
+            }
 
-        return true;
+            return $this->tokens->issue($token, fn () => $deliver($id.'.'.$secret));
+        } finally {
+            $lock->release();
+        }
     }
 
     /** @return array{string, string} */

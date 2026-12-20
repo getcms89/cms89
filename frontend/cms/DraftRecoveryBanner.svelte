@@ -38,7 +38,8 @@
         >
         <p
             >{#if savedVersion}The editor shows the saved {contentLabel}.
-            {/if}Restore a browser copy to review it before saving.</p
+            {/if}{#if recovery.downloadOnly}This editor cannot restore all of this draft. Download the original copy to
+                keep your changes.{:else}Restore a browser copy to review it before saving.{/if}</p
         >
         {#if recoveryCopies.length > 1}
             <label for={idPrefix + '-recovery-copy'}>Browser draft</label>
@@ -53,8 +54,11 @@
         {/if}
         {#if recovery.version !== savedVersion}<p>The saved {contentLabel} has a different version.</p>{/if}
         <div>
-            <button class="button button-small" type="button" disabled={restoring} onclick={onrestore}
-                >Restore local draft</button
+            <button
+                class="button button-small"
+                type="button"
+                disabled={restoring || recovery.downloadOnly}
+                onclick={onrestore}>Restore local draft</button
             >
             <button class="button button-secondary button-small" type="button" disabled={restoring} onclick={ondownload}
                 >Download local copy</button

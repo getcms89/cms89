@@ -6,8 +6,8 @@ namespace Cms89\Cms\Publishing\UI\Http;
 
 use Cms89\Cms\Publishing\Application\PublicationSources;
 use Cms89\Cms\Publishing\Contracts\PreviewConflict;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
@@ -53,7 +53,7 @@ final class PublishingController extends AbstractController
         string $type,
         string $id,
         Request $request,
-        PublicationWorkflow $workflow,
+        PublicationOperations $workflow,
         SiteConfiguration $site,
         #[MapRequestPayload] ?PublishingPayload $payload = null,
     ): JsonResponse {
@@ -73,8 +73,8 @@ final class PublishingController extends AbstractController
             match ($payload->action) {
                 'schedule' => $workflow->schedule($type, $id, $payload->version, $this->date($payload->at, $payload->timezone), $payload->scheduleRevision),
                 'cancel' => $workflow->cancel($type, $id, $payload->scheduleRevision),
-                'share' => $workflow->share($type, $id, $payload->version, $payload->days, $payload->previewId),
-                'revoke' => $workflow->revoke($type, $id, $payload->previewId),
+                'share' => $workflow->shareIfCurrent($type, $id, $payload->version, $payload->days, $payload->previewId),
+                'revoke' => $workflow->revokeIfCurrent($type, $id, $payload->previewId),
                 default => throw new UserFacingError('Choose a supported publication action.'),
             };
 

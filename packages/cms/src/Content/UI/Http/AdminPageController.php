@@ -15,8 +15,8 @@ use Cms89\Cms\Content\Application\UpdatePage;
 use Cms89\Cms\Content\Contracts\EditConflict;
 use Cms89\Cms\Content\Contracts\PageLibrary;
 use Cms89\Cms\Content\UI\Form\PageType;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Http\EditorOriginQuery;
@@ -145,7 +145,7 @@ final class AdminPageController extends AbstractController
         PublishPage $publish,
         UnpublishPage $unpublish,
         DeletePage $delete,
-        PublicationWorkflow $workflow,
+        PublicationOperations $workflow,
         #[MapQueryString(validationFailedStatusCode: 400)] LibraryQuery $query = new LibraryQuery(),
         #[MapQueryString(key: 'back', validationFailedStatusCode: 400)] ?EditorOriginQuery $back = null,
     ): Response {
@@ -161,7 +161,7 @@ final class AdminPageController extends AbstractController
             match ($action) {
                 'publish' => $workflow->publishNow('page', $id, null, fn () => $publish($id, (int) $version)),
                 'unpublish' => $workflow->publishNow('page', $id, null, fn () => $unpublish($id, (int) $version)),
-                'delete' => $workflow->deleteContent('page', $id, fn () => $delete($id, (int) $version)),
+                'delete' => $workflow->withContentLock('page', $id, fn () => $delete($id, (int) $version)),
                 default => throw $this->createNotFoundException(),
             };
         } catch (EditConflict $e) {

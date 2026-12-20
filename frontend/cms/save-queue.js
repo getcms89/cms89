@@ -62,7 +62,10 @@ export class SaveQueue {
         }
         // Only acknowledge the exact write whose response went missing.
         if (
-            current.version !== this.version + 1 ||
+            // New content can start above one after a deletion or restore.
+            (this.version === 0
+                ? !Number.isSafeInteger(current.version) || current.version < 1
+                : current.version !== this.version + 1) ||
             !Object.keys(sent).every((key) => sameJson(current[key], sent[key]))
         ) {
             throw Object.assign(new Error('The saved draft changed. Review it before saving again.'), { status: 409 });

@@ -22,18 +22,29 @@ final readonly class DoctrineAccountTokenRepository implements AccountTokenRepos
     {
     }
 
-    public function issue(AccountToken $token): void
+    public function issue(AccountToken $token, ?callable $deliver = null): bool
     {
-        $this->em->getConnection()->transactional(function () use ($token): void {
-            $db = $this->em->getConnection();
-            $db->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => $token->purpose]);
-            if ('reset' === $token->purpose) {
-                // A setup link replaces the original one-click activation.
-                $db->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => 'verify']);
+        $db = $this->em->getConnection();
+        $this->em->persist($token);
+        $this->em->flush();
+
+        // Keep the previous link usable until the mailer accepts its replacement.
+        $sent = false;
+        try {
+            $sent = null === $deliver || $deliver();
+        } finally {
+            if (!$sent) {
+                $db->delete('identity_account_tokens', ['id' => $token->id]);
             }
-            $this->em->persist($token);
-            $this->em->flush();
-        });
+        }
+        if ($sent) {
+            // A setup link also supersedes the original verification link.
+            $db->executeStatement('DELETE FROM identity_account_tokens WHERE user_id = ? AND id <> ? AND purpose IN (?, ?)', [
+                $token->userId, $token->id, $token->purpose, 'reset' === $token->purpose ? 'verify' : $token->purpose,
+            ]);
+        }
+
+        return $sent;
     }
 
     public function consume(string $id, string $hash, string $purpose, \DateTimeImmutable $now, callable $apply): bool

@@ -28,8 +28,6 @@ interface PublicationWorkflow
     public function cancel(string $type, string $id, ?string $scheduleRevision = null): void;
 
     /**
-     * Guard an immediate publish or unpublish, both of which cancel the schedule.
-     *
      * @template T
      *
      * @param callable(): T $publish
@@ -38,23 +36,9 @@ interface PublicationWorkflow
      */
     public function publishNow(string $type, string $id, ?string $scheduleRevision, callable $publish): mixed;
 
-    /**
-     * Run a short transaction under the same lock as content deletion.
-     *
-     * @template T
-     *
-     * @param callable(): T $action
-     *
-     * @return T
-     */
-    public function withContentLock(string $type, string $id, callable $action): mixed;
+    public function share(string $type, string $id, int $version, int $days = 7): array;
 
-    /** Delete under the publication lock so no schedule or preview can outlive its content. */
-    public function deleteContent(string $type, string $id, callable $delete): void;
-
-    public function share(string $type, string $id, int $version, int $days = 7, ?string $previewId = null): array;
-
-    public function revoke(string $type, string $id, ?string $previewId): void;
+    public function revoke(string $type, string $id): void;
 
     public function changed(string $type, string $id): void;
 }

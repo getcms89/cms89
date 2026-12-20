@@ -581,15 +581,28 @@
         return { ...editor.schema.nodeFromJSON(value).toJSON(), version: 1 };
     }
 
+    // Schema defaults may add fields, but a rollback must never silently drop a local edit.
+    function preservesDraft(original, normalized) {
+        if (original === normalized) return true;
+        if (!original || !normalized || typeof original !== 'object' || typeof normalized !== 'object') return false;
+        return Object.keys(original).every(
+            (key) => Object.hasOwn(normalized, key) && preservesDraft(original[key], normalized[key]),
+        );
+    }
+
     function recoverableCopy(copy) {
         const valid = validRecoveryCopy(copy, { pageId, savedVersion, isPost, page: initial.page });
         if (!valid) return null;
         try {
-            valid.draft.document = editorDocument(valid.draft.document);
-            return valid;
+            const document = editorDocument(valid.draft.document);
+            if (preservesDraft(valid.draft.document, document)) {
+                valid.draft.document = document;
+                return valid;
+            }
         } catch {
-            return null;
+            // Unknown nodes and marks are still available in the original JSON.
         }
+        return { ...valid, downloadOnly: true };
     }
 
     function refreshRecoveryCopies() {
@@ -600,7 +613,7 @@
                 .map(recoverableCopy)
                 .filter((copy) => {
                     if (!copy) return false;
-                    if (copy.id !== pageId || JSON.stringify(copy.draft) !== saved) return true;
+                    if (copy.downloadOnly || copy.id !== pageId || JSON.stringify(copy.draft) !== saved) return true;
                     discardCopy(copy);
                     return false;
                 });
@@ -636,7 +649,7 @@
     }
 
     async function restore() {
-        if (!recovery || restoring) return;
+        if (!recovery || recovery.downloadOnly || restoring) return;
         const recovered = recovery;
         restoring = true;
         try {
@@ -708,7 +721,7 @@
     }
 
     function download() {
-        const draft = recovery?.draft ?? payload();
+        const draft = recovery?.downloadOnly ? JSON.parse(recovery.raw).draft : (recovery?.draft ?? payload());
         const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = window.document.createElement('a');

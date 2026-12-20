@@ -103,6 +103,31 @@ test('block discovery and safe URLs match the editor schema', () => {
         assert.equal(safeLink(link), false);
 });
 
+test('a lost first save can start above version one and still flush newer edits', async () => {
+    let title = 'Draft';
+    let remote;
+    const queue = new SaveQueue({
+        version: 0,
+        unsaved: true,
+        read: () => ({ title }),
+        reload: async () => remote,
+        send: async (draft) => {
+            if (draft.version === 0) {
+                remote = { ...draft, version: 7 };
+                throw new Error('Response lost');
+            }
+            assert.equal(draft.version, 7);
+            remote = { ...draft, version: 8 };
+            return remote;
+        },
+    });
+    await assert.rejects(queue.flush(), /Response lost/);
+    title = 'Newer edit';
+    await queue.flush();
+    assert.deepEqual(remote, { title, version: 8 });
+    assert.equal(queue.dirty, false);
+});
+
 for (const concurrent of [false, true]) {
     test(
         'Undo after lost response ' + (concurrent ? 'protects concurrent edits' : 'reconciles the saved version'),

@@ -6,17 +6,6 @@ namespace Cms89\Cms\Media\Contracts;
 
 interface GalleryLibrary
 {
-    /**
-     * Keep images available until the caller's outer transaction commits.
-     *
-     * @template T
-     *
-     * @param callable(): T $write
-     *
-     * @return T
-     */
-    public function withImages(callable $write): mixed;
-
     public function find(string $id): ?GalleryItem;
 
     /** Public presentation data, including archived galleries already used in content. */

@@ -142,6 +142,44 @@ final class MemberAccountsTest extends KernelTestCase
         self::assertSame('editor', $reader->getRole());
     }
 
+    public function testStaleResetRequestCannotReplaceANewerLink(): void
+    {
+        $this->register();
+        $this->accounts->verify($this->messages->verificationToken);
+        $email = 'reader@example.test';
+        $stale = $this->users->findByEmail($email);
+        $other = new EntityManager($this->em->getConnection(), $this->em->getConfiguration());
+        $users = new DoctrineUserRepository($other);
+        $current = $users->find($stale->getId());
+        $current->setDisplayName('Updated');
+        $users->save($current);
+
+        $this->accounts->requestPasswordReset($email);
+        self::assertSame('', $this->messages->resetToken);
+        $this->accounts->requestPasswordReset($email);
+        self::assertNotSame('', $this->messages->resetToken);
+    }
+
+    public function testFailedTokenWriteSendsNoResetLink(): void
+    {
+        $this->register();
+        $this->accounts->verify($this->messages->verificationToken);
+        $this->em->getEventManager()->addEventListener(['prePersist'], new class {
+            public function prePersist(): void
+            {
+                throw new \RuntimeException('Token storage unavailable');
+            }
+        });
+
+        try {
+            $this->accounts->requestPasswordReset('reader@example.test');
+            self::fail('Token persistence should fail.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('Token storage unavailable', $error->getMessage());
+        }
+        self::assertSame('', $this->messages->resetToken);
+    }
+
     public function testFailedDeliveryPreservesTheLastUsableLink(): void
     {
         $this->register();
@@ -155,6 +193,7 @@ final class MemberAccountsTest extends KernelTestCase
         $this->messages->delivered = false;
         $this->accounts->requestPasswordReset('reader@example.test');
         self::assertNotSame($reset, $this->messages->resetToken);
+        self::assertSame([explode('.', $reset)[0]], $this->em->getConnection()->fetchFirstColumn('SELECT id FROM identity_account_tokens'));
         $this->accounts->resetPassword($reset, 'a-recovered-password');
         self::assertTrue($this->users->findByEmail('reader@example.test')->isEmailVerified());
     }
@@ -305,6 +344,13 @@ final class MemberAccountsTest extends KernelTestCase
         $old = $this->messages->codes;
         $second = $request();
         $codes = $this->messages->codes;
+        $this->messages->delivered = false;
+        try {
+            $request();
+            self::fail('Delivery to the new address should fail.');
+        } catch (UserFacingError) {
+            self::assertSame([$second['token']], $this->em->getConnection()->fetchFirstColumn("SELECT id FROM identity_account_tokens WHERE purpose = 'email'"));
+        }
         foreach ([[$first, $old, 'new@example.test'], [$second, $codes, 'other@example.test']] as [$change, $pair, $target]) {
             try {
                 $this->accounts->confirmEmailChange($user->getId(), $change['token'], $target, $pair['reader@example.test'], $pair['new@example.test']);
@@ -345,6 +391,9 @@ final class CapturedAccountMessages implements AccountMessages
 
     public function emailChange(string $email, string $code, bool $current): void
     {
+        if (!$current && !$this->delivered) {
+            throw new UserFacingError('Delivery failed.');
+        }
         $this->codes[$email] = $code;
     }
 

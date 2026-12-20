@@ -487,6 +487,30 @@ test('a recovered draft can be compared with newer server work and only an expli
     assert.equal(target.querySelector('[aria-label="Review recovered draft"]'), null);
 });
 
+for (const node of [
+    { type: 'futureBlock' },
+    { type: 'paragraph', attrs: { futureOption: 'local edit' }, content: [{ type: 'text', text: 'Welcome home' }] },
+]) {
+    test('an unsupported ' + node.type + ' draft remains downloadable without losing data', async (t) => {
+        const config = configuration();
+        const draft = { ...config.page, document: { version: 1, type: 'doc', content: [node] } };
+        window.localStorage.setItem(config.recoveryKey, JSON.stringify({ id: pageId, version: 3, draft }));
+        const { target, requests } = create(config);
+        await settle();
+        assert.equal(button(target, 'Restore local draft').disabled, true);
+        let downloaded;
+        t.mock.method(URL, 'createObjectURL', (blob) => {
+            downloaded = blob;
+            return 'blob:test';
+        });
+        t.mock.method(window.HTMLAnchorElement.prototype, 'click', () => {});
+        button(target, 'Download local copy').click();
+        assert.deepEqual(JSON.parse(await downloaded.text()), draft);
+        assert.ok(latestRecovery(config.recoveryKey));
+        assert.equal(requests.length, 0);
+    });
+}
+
 test('a rejected block restores neither metadata nor body and keeps the browser copy', async () => {
     const config = configuration();
     config.customBlocks = [{ name: 'example', label: 'Example', maxInstances: 1 }];

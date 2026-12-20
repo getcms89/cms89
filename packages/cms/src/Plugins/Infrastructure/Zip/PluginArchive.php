@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Plugins\Infrastructure\Zip;
 
+use Cms89\Cms\Plugins\Infrastructure\Composer\ComposerMetadata;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Composer\Autoload\ClassLoader;
 use Composer\InstalledVersions;
@@ -234,14 +235,8 @@ final class PluginArchive
             }
         }
 
-        // Metapackages and distributions without composer.json only have installed metadata.
-        foreach (ClassLoader::getRegisteredLoaders() as $vendor => $loader) {
-            $file = $vendor.'/composer/installed.json';
-            if (!is_file($file)) {
-                continue;
-            }
-            $installed = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
-            foreach ($installed['packages'] ?? $installed as $package) {
+        foreach (ComposerMetadata::files() as $file) {
+            foreach (ComposerMetadata::packages($file) as $package) {
                 if (!isset($seen[$package['name']])) {
                     yield $package;
                 }

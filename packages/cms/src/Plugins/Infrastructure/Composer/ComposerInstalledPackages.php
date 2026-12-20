@@ -54,15 +54,49 @@ final class ComposerInstalledPackages implements InstalledPackages
                 $path = $registry->root.'/'.$directory;
             }
         }
-        if (!$path || !is_file($path.'/composer.json')) {
-            return [];
+        if ($path && is_file($path.'/composer.json')) {
+            return $this->manifestRequirements($path.'/composer.json');
         }
-        $file = $path.'/composer.json';
+        if (InstalledVersions::isInstalled($package)) {
+            foreach (ComposerMetadata::files() as $file) {
+                $index = $this->cached($file, static function () use ($file): array {
+                    $requirements = [];
+                    foreach (ComposerMetadata::packages($file) as $entry) {
+                        $requirements[$entry['name']] = array_keys($entry['require'] ?? []);
+                    }
+
+                    return $requirements;
+                });
+                if (isset($index[$package])) {
+                    return $index[$package];
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /** @return list<string> */
+    private function manifestRequirements(string $file): array
+    {
         $read = static function () use ($file): array {
             $manifest = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
 
             return array_keys($manifest['require'] ?? []);
         };
+
+        return $this->cached($file, $read);
+    }
+
+    /**
+     * @template T of array
+     *
+     * @param \Closure(): T $read
+     *
+     * @return T
+     */
+    private function cached(string $file, \Closure $read): array
+    {
         // ZIP revisions have unique paths. Composer can replace a manifest in place.
         // Avoid caching within the same second as a write on coarse filesystems.
         if (null === $this->cache || filectime($file) >= time()) {

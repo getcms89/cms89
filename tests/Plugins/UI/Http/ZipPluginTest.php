@@ -721,7 +721,7 @@ final class ZipPluginTest extends WebTestCase
             },
             'type' => 'symfony-bundle',
             'require' => ['cms89/plugin-api' => match ($problem) {
-                'api' => '^99', 'api4' => '^4.0', default => '^1.0'
+                'api' => '^99', 'api4' => '^4.0', default => '^1.0',
             }],
             'autoload' => ['psr-4' => ['Sample\\' => 'src/']],
         ]));

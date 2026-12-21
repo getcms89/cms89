@@ -16,6 +16,8 @@ interface MediaRepository
 
     public function addIfAbsent(Asset $asset): bool;
 
+    public function inTransaction(): bool;
+
     public function hasBlob(string $blobKey): bool;
 
     public function activeCopy(string $blobKey): ?Asset;

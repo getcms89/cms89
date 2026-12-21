@@ -8,6 +8,7 @@
         onreload,
         ondeleted = null,
         ondirtychange = () => {},
+        moving = false,
         onbusychange = () => {},
     } = $props();
     const initial = untrack(() => ({ name: item.name || '', alt: item.alt || '', caption: item.caption || '' }));
@@ -15,6 +16,8 @@
     let name = $state(initial.name),
         alt = $state(initial.alt),
         caption = $state(initial.caption);
+    let reloading = $state(false);
+    const busy = $derived(saving || moving);
     let saving = $state(false),
         error = $state(''),
         conflict = $state(false),
@@ -49,7 +52,7 @@
         return () => window.removeEventListener('beforeunload', beforeUnload);
     });
     export function requestLeave(next) {
-        if (saving) return false;
+        if (busy) return false;
         if (dirty) {
             discard = next;
             tick().then(() => keepButton?.focus());
@@ -58,8 +61,17 @@
         next?.();
         return true;
     }
+    async function reload() {
+        reloading = true;
+        try {
+            await onreload();
+        } finally {
+            reloading = false;
+        }
+    }
     async function save() {
-        if (saving || conflict || item.archived || !dirty) return;
+        if (busy || conflict || item.archived || !dirty) return;
+        discard = null;
         saving = true;
         error = '';
         try {
@@ -75,7 +87,8 @@
         }
     }
     async function availability() {
-        if (saving || dirty) return;
+        if (busy || dirty) return;
+        discard = null;
         saving = true;
         error = '';
         try {
@@ -92,7 +105,7 @@
         }
     }
     function askDelete() {
-        if (saving || dirty || usedPlaces) return;
+        if (busy || dirty || usedPlaces) return;
         confirmDelete = true;
         tick().then(() => cancelDeleteButton?.focus());
     }
@@ -101,7 +114,8 @@
         tick().then(() => deleteButton?.focus());
     }
     async function remove() {
-        if (saving || dirty || usedPlaces) return;
+        if (busy || dirty || usedPlaces) return;
+        discard = null;
         saving = true;
         error = '';
         try {
@@ -155,7 +169,7 @@
                 : 'Visible to editors until used in published content.'}</p
         >{/if}
     {#if item.archived}<p class="media-access-note">Archived. Existing placements keep working.</p>{/if}
-    <fieldset class="media-metadata-fields" disabled={saving || item.archived}>
+    <fieldset class="media-metadata-fields" disabled={busy || reloading || item.archived}>
         <legend>Library details</legend>
         <label for={id + '-name'}
             >Library name<input id={id + '-name'} maxlength="200" bind:this={nameField} bind:value={name} /></label
@@ -196,7 +210,7 @@
             >{/if}
     </dl>
     <div class="media-asset-archive"
-        ><button type="button" class="media-text-button" disabled={saving || dirty || conflict} onclick={availability}
+        ><button type="button" class="media-text-button" disabled={busy || dirty || conflict} onclick={availability}
             >{saving ? 'Saving…' : item.archived ? 'Restore media' : 'Archive media'}</button
         ><p
             >{item.archived
@@ -210,12 +224,12 @@
                         >Check links pasted by hand or shared outside the CMS. They aren't tracked. This cannot be
                         undone.</p
                     ><div
-                        ><button type="button" class="media-danger-button" disabled={saving} onclick={remove}
+                        ><button type="button" class="media-danger-button" disabled={busy} onclick={remove}
                             >{saving ? 'Deleting…' : 'Delete permanently'}</button
                         ><button
                             type="button"
                             class="media-text-button"
-                            disabled={saving}
+                            disabled={busy}
                             bind:this={cancelDeleteButton}
                             onclick={cancelDelete}>Keep file</button
                         ></div
@@ -224,7 +238,7 @@
                     type="button"
                     class="media-text-button media-danger-text"
                     bind:this={deleteButton}
-                    disabled={saving || dirty || conflict || usedPlaces > 0}
+                    disabled={busy || dirty || conflict || usedPlaces > 0}
                     onclick={askDelete}>Delete permanently</button
                 ><p
                     >{item.usages?.[0]?.type === 'revision'
@@ -241,7 +255,8 @@
             ><p>{error}</p>{#if conflict}<button
                     type="button"
                     class="media-outline-button"
-                    onclick={() => requestLeave(onreload)}>Reload latest details</button
+                    disabled={moving || reloading}
+                    onclick={() => requestLeave(reload)}>{reloading ? 'Reloading…' : 'Reload latest details'}</button
                 >{/if}</div
         >{/if}
     {#if discard}<div class="media-discard" role="alert"
@@ -250,6 +265,7 @@
                     type="button"
                     class="media-outline-button"
                     onclick={() => {
+                        if (busy || !discard) return;
                         const next = discard;
                         discard = null;
                         next?.();

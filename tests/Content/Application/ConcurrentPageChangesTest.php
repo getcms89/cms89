@@ -8,14 +8,18 @@ use Cms89\Cms\Content\Application\DeletePage;
 use Cms89\Cms\Content\Application\Editing\ContentPageEditor;
 use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Cms89\Cms\Content\Contracts\EditConflict;
+use Cms89\Cms\Content\Domain\DuplicateSlug;
 use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Infrastructure\Media\PageMediaReferences;
 use Cms89\Cms\Content\Infrastructure\Persistence\DoctrinePageRepository;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class ConcurrentPageChangesTest extends KernelTestCase
 {
@@ -58,6 +62,40 @@ final class ConcurrentPageChangesTest extends KernelTestCase
             unlink($this->database);
         }
         parent::tearDown();
+    }
+
+    public function testSaveRechecksAnAddressClaimedSinceTheInitialLookup(): void
+    {
+        self::assertNull($this->secondPages->findBySlug('claimed'));
+        $owner = new Page('First', 'claimed', 'First story');
+        $owner->publish();
+        $owner->revise('First', 'future-address', 'New draft');
+        $this->firstPages->save($owner);
+
+        $this->expectException(DuplicateSlug::class);
+        $this->secondPages->save(new Page('Second', 'claimed', 'Second story'));
+    }
+
+    public function testSaveLocksThePublishedAddressAsWellAsTheDraftAndReleasesBoth(): void
+    {
+        $locks = new LockFactory(new InMemoryStore());
+        $pages = new DoctrinePageRepository($this->first, new PageMediaReferences($this->first->getConnection()), locks: $locks);
+        $page = new Page('Story', 'online', 'Original content');
+        $page->publish();
+        $page->revise('Story', 'draft', 'Draft content');
+        $competing = $locks->createLock('cms89.slug.content_pages.online');
+        self::assertTrue($competing->acquire());
+        try {
+            $pages->save($page);
+            self::fail('The published address is being claimed.');
+        } catch (UserFacingError $error) {
+            self::assertStringContainsString('address is being updated', $error->getMessage());
+        } finally {
+            $competing->release();
+        }
+        $pages->save($page);
+        self::assertSame($page->getId(), $this->secondPages->findPublishedBySlug('online')?->getId());
+        self::assertTrue($competing->acquire());
     }
 
     public function testOverlappingEditorsCannotCommitLostUpdates(): void

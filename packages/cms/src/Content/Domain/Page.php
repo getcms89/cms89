@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Content\Domain;
 
+use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\JsonValue;
 
 final class Page
 {
@@ -215,13 +217,13 @@ final class Page
     public function hasUnpublishedChanges(): bool
     {
         return PageStatus::Published === $this->status && (
-            $this->sidebar !== $this->publishedSidebar
-            || $this->seo !== $this->publishedSeo
+            !JsonValue::equals($this->sidebar, $this->publishedSidebar)
+            || !SeoMetadata::matches($this->seo, $this->publishedSeo)
             || $this->showTitle !== $this->publishedShowTitle
             || $this->showDate !== $this->publishedShowDate
             || $this->title !== $this->publishedTitle
             || $this->slug !== $this->publishedSlug
-            || $this->getDocument()->toArray() !== $this->getPublishedDocument()->toArray()
+            || !JsonValue::equals($this->getDocument()->toArray(), $this->getPublishedDocument()->toArray())
         );
     }
 

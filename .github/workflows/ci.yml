@@ -5,6 +5,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +14,7 @@ permissions:
 
 # A new push to a pull request cancels its run that is still going. Runs on main always finish.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -21,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Verify package release preflight and retries locally
+        run: python3 .github/test_split.py
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -29,6 +32,7 @@ jobs:
           coverage: none
       - run: composer install --prefer-dist --no-interaction --no-progress
       - run: php bin/console doctrine:migrations:migrate --no-interaction
+      - run: composer audit --locked
       - run: composer check
 
   # SQLite is the default; this job keeps PostgreSQL installs working.
@@ -73,6 +77,39 @@ jobs:
           php bin/console doctrine:database:create --env=test --if-not-exists
           php vendor/bin/phpunit --group database
 
+  php-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: cms89
+          MYSQL_DATABASE: cms89
+        ports:
+          - 3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "mysqladmin ping -h localhost -pcms89"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: mysql://root:cms89@127.0.0.1:3306/cms89?serverVersion=8.4.0&charset=utf8mb4
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, dom, exif, fileinfo, gd, iconv, mbstring, pdo_mysql, pdo_sqlite, zip
+          tools: composer:v2
+          coverage: none
+      - run: composer install --prefer-dist --no-interaction --no-progress
+      - run: php bin/console doctrine:migrations:migrate --no-interaction
+      - run: php bin/console doctrine:migrations:up-to-date
+      - run: php bin/console doctrine:schema:validate
+      - run: php bin/console doctrine:database:create --env=test --if-not-exists
+      - run: php vendor/bin/phpunit --group database
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -82,12 +119,14 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run check
       - run: npm test
-      - name: Check consent withdrawal and real history restores
+      - name: Check consent, history restores and private editor previews
         run: |
           npx playwright-core install --no-shell chromium
           npm run test:consent-browser
+          npm run test:preview-browser
       - name: Build and check admin JavaScript sizes
         run: npm run build
       - name: Verify shipped frontend assets
@@ -98,3 +137,9 @@ jobs:
             echo 'Run npm run build and commit the generated assets.'
             exit 1
           fi
+
+  publish:
+    if: github.event_name == 'push' && !github.event.deleted
+    needs: [php, php-postgresql, php-mysql, frontend]
+    uses: ./.github/workflows/split.yml
+    secrets: inherit

@@ -23,10 +23,13 @@ use Cms89\Cms\Media\Domain\DocumentStorage;
 use Cms89\Cms\Media\Domain\Folder;
 use Cms89\Cms\Media\Domain\ImageStorage;
 use Cms89\Cms\Media\Domain\MediaRepository;
+use Cms89\Cms\Media\Domain\StoredDocument;
+use Cms89\Cms\Media\Domain\StoredImage;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
+use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(MediaLibrary::class)]
 #[AsAlias(MediaSearch::class)]
@@ -38,6 +41,8 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         private ImageStorage $storage,
         private MediaUsageLookup $usage,
         private DocumentStorage $documents,
+        private LockFactory $locks,
+        private UploadScope $uploads,
         // Lazy: variants are only needed when deleting, so reading media never builds the image pipeline.
         #[Autowire(lazy: true)]
         private ?ImageVariants $variants = null,
@@ -59,16 +64,38 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
         $name = Asset::normalizeName($originalName);
         $mime = is_file($temporaryPath) ? (new \finfo(FILEINFO_MIME_TYPE))->file($temporaryPath) : false;
-        if ('application/pdf' === $mime || 'pdf' === strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
-            $file = $this->documents->store($temporaryPath);
-            $width = $height = 0;
-        } elseif (in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
-            $file = $this->storage->store($temporaryPath);
-            $width = $file->width;
-            $height = $file->height;
-        } else {
+        $document = 'application/pdf' === $mime || 'pdf' === strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!$document && !in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
             throw new UserFacingError('Choose a JPEG, PNG, WebP image or a PDF document.');
         }
+        $digest = is_file($temporaryPath) ? hash_file('sha256', $temporaryPath) : false;
+        if (false === $digest) {
+            throw new UserFacingError('The upload could not be read.');
+        }
+
+        $upload = function () use ($document, $temporaryPath, $name, $folderId, $uploadKey, $checkDuplicate): MediaItem {
+            $store = $document ? $this->documents : $this->storage;
+            $file = $store->store($temporaryPath);
+            if ($file->created) {
+                $this->uploads->onRollback(function () use ($store, $file): void {
+                    try {
+                        if (!$this->repository->inTransaction() && !$this->repository->hasBlob($file->blobKey) && [] === $this->uses([$file->blobKey])) {
+                            $store->remove($file->blobKey);
+                        }
+                    } catch (\Throwable) {
+                        // When references cannot be verified keep the file and surface the original error.
+                    }
+                });
+            }
+
+            return $this->register($file, $name, $folderId, $uploadKey, $checkDuplicate);
+        };
+
+        return $this->uploads->run(fn () => $this->uploads->withBlobs([$digest], $upload));
+    }
+
+    private function register(StoredDocument|StoredImage $file, string $name, ?string $folderId, ?string $uploadKey, bool $checkDuplicate): MediaItem
+    {
         $extension = pathinfo($file->blobKey, PATHINFO_EXTENSION);
         $id = (null === $uploadKey ? bin2hex(random_bytes(32)) : hash('sha256', 'upload:'.$uploadKey)).'.'.$extension;
         // An existing retry key must recover its own item or report a conflicting upload.
@@ -78,7 +105,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
                 throw new DuplicateUpload($this->view($copy));
             }
         }
-        $asset = new Asset($id, $file->blobKey, $name, $file->mimeType, $width, $height, $file->bytes, $folderId);
+        $asset = new Asset($id, $file->blobKey, $name, $file->mimeType, $file->width ?? 0, $file->height ?? 0, $file->bytes, $folderId);
         if (null === $uploadKey) {
             $this->repository->save($asset);
         } elseif (!$this->repository->addIfAbsent($asset)) {
@@ -333,14 +360,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
 
     public function delete(string $id, int $version): void
     {
-        $asset = $this->repository->transactional(function () use ($id, $version): Asset {
-            $asset = $this->versioned($id, $version);
-            $this->requireUnused([$asset]);
-            $this->repository->remove($asset);
-
-            return $asset;
-        });
-        $this->discardFiles([$asset]);
+        $this->batch([['id' => $id, 'version' => $version]], 'delete');
     }
 
     private function availability(string $id, int $version, bool $archived): MediaItem
@@ -364,16 +384,19 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
 
         if ('delete' === $action) {
-            $deleted = $this->repository->transactional(function () use ($items): array {
-                $assets = $this->batchAssets($items);
-                $this->requireUnused(array_values($assets));
+            $this->withFileAccess(function () use ($items): void {
+                $assets = array_values($this->batchAssets($items));
+                $blobs = [];
                 foreach ($assets as $asset) {
-                    $this->repository->remove($asset);
+                    if (null !== $blob = $asset->getBlobKey()) {
+                        $blobs[] = $blob;
+                    }
                 }
-
-                return array_values($assets);
+                $this->uploads->withBlobs($blobs, function () use ($assets): void {
+                    $this->deleteUnused($assets);
+                    $this->discardFiles($assets);
+                });
             });
-            $this->discardFiles($deleted);
 
             return [];
         }
@@ -411,6 +434,25 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
 
         return $assets;
+    }
+
+    /** @param list<Asset> $assets */
+    private function deleteUnused(array $assets): void
+    {
+        $lock = $this->locks->createLock(SiteGalleryLibrary::MEMBERSHIP_LOCK);
+        if (!$lock->acquire()) {
+            throw new UserFacingError('A gallery is being saved. Try deleting this media again shortly.');
+        }
+        try {
+            $this->repository->transactional(function () use ($assets): void {
+                $this->requireUnused($assets);
+                foreach ($assets as $asset) {
+                    $this->repository->remove($asset);
+                }
+            });
+        } finally {
+            $lock->release();
+        }
     }
 
     /** @param list<Asset> $assets */
@@ -452,14 +494,29 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         // Check shared originals and any legacy links by storage name once per batch.
         $retained = $this->uses(array_keys($blobs));
         foreach (array_diff_key($blobs, $retained) as $blob => $asset) {
-            if ($this->repository->hasBlob($blob)) {
-                continue;
+            if (!$this->repository->hasBlob($blob)) {
+                ('document' === $asset->getKind() ? $this->documents : $this->storage)->remove($blob);
             }
-            if ('document' === $asset->getKind()) {
-                $this->documents->remove($blob);
-            } else {
-                $this->storage->remove($blob);
-            }
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $action
+     *
+     * @return T
+     */
+    private function withFileAccess(callable $action): mixed
+    {
+        $lock = $this->locks->createLock('cms89.content-backup', 1800);
+        if (!$lock->acquireRead()) {
+            throw new UserFacingError('A backup or restore is running. Try again shortly.');
+        }
+        try {
+            return $action();
+        } finally {
+            $this->uploads->release($lock);
         }
     }
 
@@ -505,18 +562,24 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
 
     public function importLegacy(): int
     {
+        return $this->withFileAccess($this->importFiles(...));
+    }
+
+    private function importFiles(): int
+    {
         $imported = 0;
         $referenced = $this->uses();
         foreach ($this->storage->existing() as $file) {
-            if (null !== $this->repository->find($file->blobKey)
-                || ($this->repository->hasBlob($file->blobKey) && !isset($referenced[$file->blobKey]))) {
-                continue;
-            }
-            $name = 'Imported image '.substr($file->blobKey, 0, 8).'.'.pathinfo($file->blobKey, PATHINFO_EXTENSION);
-            $asset = new Asset($file->blobKey, $file->blobKey, $name, $file->mimeType, $file->width, $file->height, $file->bytes, createdAt: $file->createdAt);
-            if ($this->repository->addIfAbsent($asset)) {
-                ++$imported;
-            }
+            $imported += $this->uploads->withBlobs([$file->blobKey], function () use ($file, $referenced): int {
+                if (null === $this->storage->find($file->blobKey) || null !== $this->repository->find($file->blobKey)
+                    || ($this->repository->hasBlob($file->blobKey) && !isset($referenced[$file->blobKey]))) {
+                    return 0;
+                }
+                $name = 'Imported image '.substr($file->blobKey, 0, 8).'.'.pathinfo($file->blobKey, PATHINFO_EXTENSION);
+                $asset = new Asset($file->blobKey, $file->blobKey, $name, $file->mimeType, $file->width, $file->height, $file->bytes, createdAt: $file->createdAt);
+
+                return (int) $this->repository->addIfAbsent($asset);
+            });
         }
 
         return $imported;

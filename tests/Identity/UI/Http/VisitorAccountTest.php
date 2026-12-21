@@ -91,6 +91,17 @@ final class VisitorAccountTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testEditorCannotLeaveTheSiteViaSubmittedLoginTarget(): void
+    {
+        $crawler = $this->browser->request('GET', '/login');
+        $this->browser->request('POST', '/login', [
+            '_username' => 'admin@example.test', '_password' => 'test-password-123',
+            '_csrf_token' => $crawler->filter('input[name="_csrf_token"]')->attr('value'),
+            '_target_path' => 'https://other.example.test/return',
+        ]);
+        self::assertResponseRedirects('/admin');
+    }
+
     public function testVisitorCannotControlTheLoginRedirectWithAWorkspaceTargetParameter(): void
     {
         $crawler = $this->browser->request('GET', '/login');

@@ -6,7 +6,7 @@ namespace Cms89\Cms\Mcp\UI\Tools;
 
 use Cms89\Cms\Mcp\Application\Drafts;
 use Cms89\Cms\Mcp\UI\ToolCalls;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Mcp\Capability\Attribute\McpTool;
 use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\ToolAnnotations;
@@ -16,7 +16,7 @@ final readonly class PreviewTools
     public function __construct(
         private ToolCalls $runner,
         private Drafts $drafts,
-        private PublicationWorkflow $workflow,
+        private PublicationOperations $workflow,
     ) {
     }
 
@@ -26,11 +26,17 @@ final readonly class PreviewTools
         #[Schema(pattern: '^[a-f0-9]{32}$')] string $id,
         #[Schema(minimum: 1, description: 'The version returned by get_content or the last update.')] int $expectedVersion,
         #[Schema(minimum: 1, maximum: 30)] int $days = 7,
+        #[Schema(pattern: '^[a-f0-9]{32}$', description: 'To replace a link, pass previewId from get_content.')] ?string $previewId = null,
         #[Schema(maxLength: 80, description: ContentTools::REQUEST_ID)] ?string $requestId = null,
     ): array {
-        return $this->runner->write('preview', 'share_draft_preview', $requestId, compact('type', 'id', 'expectedVersion', 'days'), function () use ($type, $id, $expectedVersion, $days): array {
+        $input = compact('type', 'id', 'expectedVersion', 'days');
+        if (null !== $previewId) {
+            $input['previewId'] = $previewId;
+        }
+
+        return $this->runner->write('preview', 'share_draft_preview', $requestId, $input, function () use ($type, $id, $expectedVersion, $days, $previewId): array {
             $this->drafts->get($type, $id);
-            $state = $this->workflow->share($type, $id, $expectedVersion, $days);
+            $state = $this->workflow->shareIfCurrent($type, $id, $expectedVersion, $days, $previewId);
 
             return ['type' => $type, 'id' => $id, 'version' => $expectedVersion, 'preview' => $state['preview']];
         });
@@ -40,11 +46,12 @@ final readonly class PreviewTools
     public function revoke(
         #[Schema(enum: ['page', 'post'])] string $type,
         #[Schema(pattern: '^[a-f0-9]{32}$')] string $id,
+        #[Schema(pattern: '^[a-f0-9]{32}$', description: 'The current previewId from get_content.')] string $previewId,
         #[Schema(maxLength: 80, description: ContentTools::REQUEST_ID)] ?string $requestId = null,
     ): array {
-        return $this->runner->write('preview', 'revoke_draft_preview', $requestId, compact('type', 'id'), function () use ($type, $id): array {
+        return $this->runner->write('preview', 'revoke_draft_preview', $requestId, compact('type', 'id', 'previewId'), function () use ($type, $id, $previewId): array {
             $this->drafts->get($type, $id);
-            $this->workflow->revoke($type, $id);
+            $this->workflow->revokeIfCurrent($type, $id, $previewId);
 
             return ['type' => $type, 'id' => $id, 'revoked' => true];
         });

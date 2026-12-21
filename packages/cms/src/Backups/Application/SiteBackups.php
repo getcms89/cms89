@@ -103,7 +103,7 @@ final readonly class SiteBackups
     /** @return array{array<string, int>, array<string, string>} Table counts and verified file destinations. */
     private function validate(array $manifest, array $tables, array $files, bool $uploaded): array
     {
-        if (($manifest['schema'] ?? null) !== $this->data->schema()) {
+        if (!is_string($manifest['schema'] ?? null) || !$this->data->acceptsSchema($manifest['schema'])) {
             throw new UserFacingError('This archive requires a different CMS schema. Use the same CMS version and run its migrations before restoring.');
         }
         $counts = $this->data->validate($tables, $uploaded ? 100000 : null);
@@ -187,9 +187,16 @@ final readonly class SiteBackups
         if (!$lock->acquire()) {
             throw new UserFacingError('Another backup or restore is running. Try again shortly.');
         }
+        // Keep installed theme files consistent with the settings in the snapshot.
+        $themes = $this->locks->createLock('cms89.themes.manage', 1800);
         try {
+            if (!$themes->acquire()) {
+                throw new UserFacingError('Appearance is being updated. Try again shortly.');
+            }
+
             return $action();
         } finally {
+            $themes->release();
             $lock->release();
         }
     }

@@ -1,6 +1,6 @@
 <section class="classifieds-board" lang="{{ board.locale }}" data-classifieds-board>
     {% if not preview %}
-        {% set target = pageSlug|default(null) ? path('cms89_classifieds_page_choose', {pageSlug}) : path('cms89_classifieds_choose') %}
+        {% set target = pageSlug|default(null) is not null ? path('cms89_classifieds_page_choose', {pageSlug}) : path('cms89_classifieds_choose') %}
         {% set deposit = is_granted('ROLE_USER') ? target : path('cms89_login', {_target_path: target}) %}
         <div class="classifieds-tools classifieds-board-actions">
             <a class="button" href="{{ deposit }}">{{ 'board.submit'|trans({}, 'classifieds', board.locale) }}</a>

@@ -76,6 +76,11 @@ final class StdioWorkflowTest extends KernelTestCase
             self::assertTrue($conflict['result']['isError'] ?? false, json_encode($conflict, JSON_THROW_ON_ERROR));
             $share = McpStdioClient::data($client->tool('share_draft_preview', ['requestId' => 'stdio-preview', 'type' => 'page', 'id' => $created['id'], 'expectedVersion' => $updated['version']]));
             self::assertStringStartsWith('https://cms.example.test/site/preview/', $share['preview']['url']);
+            $target = ['type' => 'page', 'id' => $created['id']];
+            $shared = McpStdioClient::data($client->tool('get_content', $target));
+            self::assertSame($share['preview']['id'], $shared['previewId']);
+            $revoked = McpStdioClient::data($client->tool('revoke_draft_preview', $target + ['previewId' => $shared['previewId']]));
+            self::assertTrue($revoked['revoked']);
             $search = McpStdioClient::data($client->tool('search_content', ['type' => 'page', 'query' => 'Revised']));
             self::assertSame(1, $search['total']);
             $em->clear();

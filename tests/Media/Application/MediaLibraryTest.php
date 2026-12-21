@@ -441,9 +441,11 @@ final class MediaLibraryTest extends KernelTestCase
         self::assertNotNull($this->library->binary($legacy));
         self::assertNull(self::getContainer()->get(ReadImage::class)($legacy, false));
         $this->library->importLegacy();
-        self::assertSame('revision', $this->library->find($legacy)->usages[0]->type);
+        $imported = $this->library->find($legacy);
+        self::assertSame('revision', $imported->usages[0]->type);
+        self::assertGreaterThan($modern->version, $imported->version);
         $repository->remove($page);
-        $this->library->delete($legacy, 1);
+        $this->library->delete($legacy, $imported->version);
         self::assertNull($this->library->binary($legacy));
     }
 

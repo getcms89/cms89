@@ -28,6 +28,15 @@ class OwnershipInvitation
         $this->expiresAt = $expiresAt;
     }
 
+    public function restoreDelivery(self $previous): void
+    {
+        if ($previous->entry !== $this->entry || $previous->email !== $this->email) {
+            throw new \LogicException('Cannot restore an invitation for another recipient.');
+        }
+        $this->tokenHash = $previous->tokenHash;
+        $this->expiresAt = $previous->expiresAt;
+    }
+
     public function email(): string
     {
         return $this->email;

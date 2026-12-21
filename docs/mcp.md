@@ -179,7 +179,8 @@ assistant cannot keep serving an older editor snapshot.
 share_draft_preview requires preview scope and the saved version. It captures
 that version and returns a signed, expiring link. Anyone with the link can read
 the snapshot and its referenced media; forms/scripts are disabled. A replacement
-revokes the previous link. revoke_draft_preview removes active shared access.
+revokes the previous link. Send the previewId returned by get_content when
+replacing or revoking a link. A stale ID leaves the current link active.
 Preview URLs use the site origin captured when the connection was created,
 including HTTPS and any path prefix.
 

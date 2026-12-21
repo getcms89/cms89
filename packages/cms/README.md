@@ -162,7 +162,10 @@ Flex removes the bundle from `config/bundles.php`, and Composer clears the cache
 
 ## Production
 
-- Set a unique `APP_SECRET`, and keep `var/` on durable storage: it holds uploads, installed themes, plugin secrets and backups.
+- Set a unique `APP_SECRET` in the secrets vault or local environment before starting production. The development placeholder stops production boot. Rotating the secret invalidates existing signed previews and remember-me cookies. Plan to issue new links and have users sign in again.
+- Set `DEFAULT_URI` to the public site URL, including its scheme and any nonstandard port. Production requests must match that origin. If you serve aliases, configure Symfony's `framework.trusted_hosts` with an explicit allowlist. OAuth and MCP require the canonical origin even then. Behind a reverse proxy, trust only its actual addresses and configure the forwarded headers it sets.
+- Configure a shared Symfony Lock store on all web and worker hosts in a multi-server deployment. Local file locks coordinate only processes using the same filesystem.
+- Keep `var/` on durable storage: it holds uploads, installed themes, plugin secrets and backups.
 - A new site sends no email: `MAILER_DSN` starts as `null://null`, and the sender defaults to the placeholder `CMS89 <no-reply@example.test>`. Before opening registration, set `MAILER_DSN`, `MAILER_FROM` and `DEFAULT_URI` in `.env.local` (see [Members and account emails](https://github.com/getcms89/cms89/blob/main/docs/administration.md#members-and-account-emails)).
 - Scheduled posts and pages go live during normal site visits. For exact timing on a quiet site, also run `php bin/console cms89:publish-due --env=prod` every minute from cron (see [Publishing](https://github.com/getcms89/cms89/blob/main/docs/publishing.md)).
 - If you use the AI moderation plugin, keep a worker running: `php bin/console messenger:consume ai_moderation --time-limit=3600`.

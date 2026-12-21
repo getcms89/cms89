@@ -132,7 +132,7 @@ final readonly class EditPosts implements PostRevisionEditor
     private static function matchingSeo(Post $post, array $seo): array
     {
         $published = $post->getPublishedSeo();
-        if (null !== $post->getPublishedAt() && PostSnapshot::sameValue($seo ?: SeoMetadata::defaults(), $published ?: SeoMetadata::defaults())) {
+        if (null !== $post->getPublishedAt() && SeoMetadata::matches($seo, $published)) {
             return $published;
         }
 

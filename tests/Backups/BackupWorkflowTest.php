@@ -8,10 +8,14 @@ use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Backups\Application\BackupData;
 use Cms89\Cms\Backups\Application\SiteBackups;
 use Cms89\Cms\Backups\Contracts\BackupReviewChanged;
+use Cms89\Cms\Backups\Contracts\RetainedMediaAssets;
+use Cms89\Cms\Backups\Infrastructure\DoctrineBackupData;
 use Cms89\Cms\Blog\Application\ManageSeries;
 use Cms89\Cms\Blog\Contracts\PostEditor;
+use Cms89\Cms\Content\Contracts\EditConflict;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Content\Contracts\PublishedPages;
+use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Mcp\Application\Connections;
@@ -23,6 +27,10 @@ use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Domain\PublicationRepository;
 use Cms89\Cms\Publishing\Domain\PublicationStatus;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException as DbalException;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
@@ -53,6 +61,131 @@ final class BackupWorkflowTest extends WebTestCase
         $this->cleanup[] = $path;
 
         return $path;
+    }
+
+    public function testRestoringDeletedPageCannotReuseAnOpenEditorsVersion(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        TestDatabase::reset($em);
+        $pages = self::getContainer()->get(PageEditor::class);
+        $repo = self::getContainer()->get(PageRepository::class);
+        $data = self::getContainer()->get(BackupData::class);
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'First', 'original', $this->doc('First'));
+        $archive = $data->export(static fn (string $table, iterable $rows): array => iterator_to_array($rows, false));
+        $open = $pages->save($page->id, $page->version, 'Second', 'original', $page->document);
+        $repo->remove($repo->find($page->id));
+        $data->restore($archive, $data->fingerprint());
+        self::assertGreaterThan($open->version, $pages->get($page->id)->version);
+        $this->expectException(EditConflict::class);
+        $pages->save($page->id, $open->version, 'Stale', 'original', $page->document);
+    }
+
+    public function testReconfiguringAfterAnEmptyRestoreRejectsTheOldModerationForm(): void
+    {
+        self::bootKernel();
+        TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
+        $data = self::getContainer()->get(BackupData::class);
+        $settings = self::getContainer()->get(\Cms89\Cms\Comments\Application\ManageCommentSettings::class);
+        $empty = $data->export(static fn (string $table, iterable $rows): array => iterator_to_array($rows, false));
+        $settings->configure(false, 0);
+        $old = $settings->get();
+        $data->restore($empty, $data->fingerprint());
+        $settings->configure(true, 0);
+        self::assertGreaterThan($old->version, $settings->get()->version);
+        $this->expectException(\Cms89\Cms\Comments\Application\CommentConflict::class);
+        $settings->configure(false, $old->version);
+    }
+
+    public function testRestoredCancelledScheduleRejectsTheOldRevision(): void
+    {
+        self::bootKernel();
+        TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
+        $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'First', 'original', $this->doc('First'));
+        $workflow = self::getContainer()->get(PublicationWorkflow::class);
+        $data = self::getContainer()->get(BackupData::class);
+        $first = $workflow->schedule('page', $page->id, $page->version, new \DateTimeImmutable('+1 day'))['schedule'];
+        $archive = $data->export(static fn (string $table, iterable $rows): array => iterator_to_array($rows, false));
+        $later = $workflow->schedule('page', $page->id, $page->version, new \DateTimeImmutable('+2 days'), $first['revision'])['schedule'];
+        $workflow->cancel('page', $page->id, $later['revision']);
+        $data->restore($archive, $data->fingerprint());
+        $this->expectException(\Cms89\Cms\Publishing\Contracts\ScheduleConflict::class);
+        $workflow->cancel('page', $page->id, $later['revision']);
+    }
+
+    public function testRecreationSeesVersionsRetiredAfterTheTransactionStarted(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $db = $em->getConnection();
+        if ($db->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Requires concurrent server transactions.');
+        }
+        TestDatabase::reset($em);
+        $other = DriverManager::getConnection($db->getParams());
+        $db->beginTransaction();
+        try {
+            $db->fetchOne('SELECT COUNT(*) FROM content_pages');
+            (new \Cms89\Cms\Shared\Persistence\RetiredVersions($other))->remember('content_pages', 7);
+            $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'New', 'new-page', $this->doc('New'));
+            self::assertGreaterThan(7, $page->version);
+        } finally {
+            $db->rollBack();
+            $other->close();
+        }
+    }
+
+    public function testServerExportSeesOneSnapshotAndRestoreExcludesConcurrentWrites(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $db = $em->getConnection();
+        if ($db->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('Exercises PostgreSQL and InnoDB isolation.');
+        }
+        TestDatabase::reset($em);
+        $other = DriverManager::getConnection($db->getParams());
+        $other->executeStatement($db->getDatabasePlatform() instanceof PostgreSQLPlatform ? "SET lock_timeout = '500ms'" : 'SET innodb_lock_wait_timeout = 1');
+        $post = self::getContainer()->get(PostEditor::class)->save(bin2hex(random_bytes(16)), 0, 'First', 'original', $this->doc('First'));
+        $probe = new class($other) implements RetainedMediaAssets {
+            public bool $blocked = false;
+
+            public function __construct(private Connection $writer)
+            {
+            }
+
+            public function assetIds(): iterable
+            {
+                try {
+                    $this->writer->executeStatement("UPDATE blog_posts SET title = 'Race'");
+                } catch (DbalException $error) {
+                    if (!in_array($error->getSQLState(), ['55P03', 'HY000'], true)) {
+                        throw $error;
+                    }
+                    $this->blocked = true;
+                }
+
+                return [];
+            }
+        };
+        $data = new DoctrineBackupData($em, [$probe]);
+        try {
+            $archive = $data->export(static function (string $table, iterable $rows) use ($other, $post): array {
+                $values = iterator_to_array($rows, false);
+                if ('content_pages' === $table) {
+                    $other->update('blog_posts', ['title' => 'Second'], ['id' => $post->id]);
+                }
+
+                return $values;
+            });
+            self::assertSame('First', $archive['blog_posts'][0]['title']);
+            self::assertSame('Second', $db->fetchOne('SELECT title FROM blog_posts'));
+            $data->restore($archive, $data->fingerprint());
+            self::assertTrue($probe->blocked);
+            self::assertSame('First', $db->fetchOne('SELECT title FROM blog_posts'));
+        } finally {
+            $other->close();
+        }
     }
 
     public function testRoundTripRestoresContentAndMediaWhilePreservingAccountsAndPluginSecrets(): void

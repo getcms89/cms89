@@ -6,6 +6,8 @@ namespace App\Tests\History\UI\Http;
 
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
+use Cms89\Cms\Blog\Application\ManageSeries;
+use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Application\PageQueries;
 use Cms89\Cms\Content\Contracts\EditorPage;
@@ -90,6 +92,55 @@ final class RevisionHistoryTest extends WebTestCase
         $history = self::getContainer()->get(RevisionQueries::class)->list('page', $page->id);
         self::assertCount(4, $history);
         self::assertNotNull($history[0]->actorId);
+    }
+
+    public function testRestoringThePublishedRevisionWithEmptySeoLeavesNoPendingEdit(): void
+    {
+        $this->login();
+        $page = $this->page();
+        $editor = self::getContainer()->get(PageEditor::class);
+        $page = $editor->publish($page->id, $page->version);
+        $editor->save($page->id, $page->version, 'Changed', $page->slug, $page->document);
+        [$edited, $published] = self::getContainer()->get(RevisionQueries::class)->list('page', $page->id);
+        $this->browser->request('GET', $this->url($page->id).'?revision='.$published->id.'&compare='.$edited->id);
+        self::assertResponseIsSuccessful();
+        $this->browser->submitForm('Restore to draft');
+        self::assertResponseRedirects();
+        self::assertFalse(self::getContainer()->get(PageEditor::class)->get($page->id)->hasUnpublishedChanges);
+        $library = self::getContainer()->get(\Cms89\Cms\Content\Contracts\PageLibrary::class);
+        self::assertFalse((bool) $library->list('Original title', 'published', 1)['items'][0]['hasUnpublishedChanges']);
+    }
+
+    public function testPostRecoveryRequiresConfirmationForDeletedAssignmentsAndKeepsExistingOnes(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(ManageTaxonomy::class);
+        $series = self::getContainer()->get(ManageSeries::class);
+        $removed = $terms->save(null, 'category', 'Old', 'old');
+        $kept = $terms->save(null, 'tag', 'Keep', 'keep');
+        $collection = $series->save(null, 0, 'First season', 'first-season', '');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $post = $posts->save(bin2hex(random_bytes(16)), 0, 'Original', 'story', $this->document('Old body'),
+            taxonomyIds: [$removed->id, $kept->id], reading: ['seriesId' => $collection['id'], 'showToc' => true]);
+        $revision = self::getContainer()->get(RevisionQueries::class)->list('post', $post->id)[0];
+        $draft = $posts->save($post->id, $post->version, 'Latest', 'story', $this->document('New body'), reading: []);
+        $terms->delete($removed->id, $removed->version);
+        $series->remove($collection['id'], $collection['version']);
+
+        $this->browser->request('GET', '/admin/history/post/'.$post->id.'?revision='.$revision->id);
+        self::assertSelectorTextContains('.history-detail', 'Unavailable series');
+        self::assertSelectorTextContains('.history-detail', 'Show table of contents');
+        self::assertSelectorExists('input[name="restore_revision[skipUnavailable]"]');
+        $this->browser->submitForm('Restore to draft');
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame($draft->version, self::getContainer()->get(PostEditor::class)->get($post->id)->version);
+        $this->browser->submitForm('Restore to draft', ['restore_revision[skipUnavailable]' => true]);
+        self::assertResponseStatusCodeSame(303);
+        $restored = self::getContainer()->get(PostEditor::class)->get($post->id);
+        self::assertSame('Original', $restored->title);
+        self::assertSame([$kept->id], $restored->taxonomyIds);
+        self::assertNull($restored->reading['seriesId']);
+        self::assertTrue($restored->reading['showToc']);
     }
 
     public function testInvalidCsrfAndStaleRestoresNeverOverwriteTheCurrentDraft(): void

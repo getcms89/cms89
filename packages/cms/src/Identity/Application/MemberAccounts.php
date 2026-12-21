@@ -72,19 +72,22 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
                 }
                 $this->users->save($user);
             } elseif ($existing->isActive() && !$existing->isEmailVerified()) {
-                if ($invited) {
-                    if ('user' !== $existing->getRole()) {
-                        throw new UserFacingError('Complete the setup of the existing account before accepting the invitation.');
-                    }
-                    $taken = $this->users->findByUsername($user->getUsername());
-                    if (null !== $taken && $taken->getId() !== $existing->getId()) {
-                        throw new UserFacingError('This username is already taken.');
-                    }
-                    $existing->setUsername($user->getUsername());
-                    $existing->setDisplayName($user->getDisplayName());
-                    $existing->changePassword($user->getPasswordHash());
-                    $this->users->save($existing);
+                if (!$invited) {
+                    $this->sendPasswordLink($existing, $returnPath);
+
+                    return;
                 }
+                if ('user' !== $existing->getRole()) {
+                    throw new UserFacingError('Complete the setup of the existing account before accepting the invitation.');
+                }
+                $taken = $this->users->findByUsername($user->getUsername());
+                if (null !== $taken && $taken->getId() !== $existing->getId()) {
+                    throw new UserFacingError('This username is already taken.');
+                }
+                $existing->setUsername($user->getUsername());
+                $existing->setDisplayName($user->getDisplayName());
+                $existing->changePassword($user->getPasswordHash());
+                $this->users->save($existing);
                 $user = $existing;
             } else {
                 if ($invited && !$existing->isActive()) {
@@ -96,7 +99,10 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
 
                 return;
             }
-            $this->sendVerification($user, $returnPath);
+            if (!$this->sendVerification($user, $returnPath) && $invited) {
+                // The caller rolls back pending credentials along with this invitation claim.
+                throw new UserFacingError('We could not send the verification email. Try again later.');
+            }
         } finally {
             $lock->release();
         }
@@ -106,7 +112,8 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
     {
         $user = $this->users->findByEmail($email);
         if (null !== $user && $user->isActive() && !$user->isEmailVerified()) {
-            $this->sendVerification($user, $returnPath);
+            // Only the mailbox owner can choose the password for a pending signup.
+            $this->sendPasswordLink($user, $returnPath);
         }
     }
 
@@ -124,8 +131,14 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
         if (null === $user || !$user->isActive() || !$user->isEmailVerified()) {
             return;
         }
-        $token = $this->issue($user, 'reset', '+1 hour');
-        $this->messages->passwordReset($user->getEmail(), $user->getDisplayName(), $token);
+        $this->sendPasswordLink($user);
+    }
+
+    private function sendPasswordLink(User $user, ?string $returnPath = null): void
+    {
+        $this->sendToken($user, 'reset', '+1 hour', fn (string $token) => $this->messages->passwordReset(
+            $user->getEmail(), $user->getDisplayName(), $token, !$user->isEmailVerified(), $returnPath,
+        ));
     }
 
     public function resetPassword(string $token, #[\SensitiveParameter] string $password): void
@@ -133,7 +146,10 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
         PasswordRules::validate($password);
         [$id, $hash] = $this->parse($token);
         $newHash = $this->hasher->hash($password);
-        if (!$this->tokens->consume($id, $hash, 'reset', new \DateTimeImmutable(), static fn (User $user) => $user->changePassword($newHash))) {
+        if (!$this->tokens->consume($id, $hash, 'reset', new \DateTimeImmutable(), static function (User $user) use ($newHash): void {
+            $user->changePassword($newHash);
+            $user->verifyEmail();
+        })) {
             throw new UserFacingError('This password reset link is invalid or expired. Request a new one.');
         }
     }
@@ -212,11 +228,13 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
             $current = bin2hex(random_bytes(5));
             $next = bin2hex(random_bytes(5));
             $hash = $this->emailProof($id, $email, $current, $next);
-            $this->messages->emailChange($user->getEmail(), $current, true);
-            $this->messages->emailChange($email, $next, false);
-
             $expires = new \DateTimeImmutable('+15 minutes');
-            $this->tokens->issue(new AccountToken($token, $hash, $user, 'email', $expires));
+            $this->tokens->issue(new AccountToken($token, $hash, $user, 'email', $expires), function () use ($user, $current, $email, $next): bool {
+                $this->messages->emailChange($user->getEmail(), $current, true);
+                $this->messages->emailChange($email, $next, false);
+
+                return true;
+            });
 
             return ['token' => $token, 'email' => $email, 'expires' => $expires->getTimestamp()];
         } finally {
@@ -245,19 +263,34 @@ final readonly class MemberAccounts implements InvitedAccountRegistration
         return hash('sha256', implode("\0", [$id, $email, strtolower($current), strtolower($next)]));
     }
 
-    private function sendVerification(User $user, ?string $returnPath): void
+    private function sendVerification(User $user, ?string $returnPath): bool
     {
-        $token = $this->issue($user, 'verify', '+24 hours');
-        $this->messages->verification($user->getEmail(), $user->getDisplayName(), $token, $returnPath);
+        return $this->sendToken($user, 'verify', '+24 hours', fn (string $token) => $this->messages->verification(
+            $user->getEmail(), $user->getDisplayName(), $token, $returnPath,
+        ));
     }
 
-    private function issue(User $user, string $purpose, string $interval): string
+    /** @param callable(string): bool $deliver */
+    private function sendToken(User $user, string $purpose, string $interval, callable $deliver): bool
     {
         $id = bin2hex(random_bytes(16));
         $secret = bin2hex(random_bytes(32));
-        $this->tokens->issue(new AccountToken($id, hash('sha256', $secret), $user, $purpose, new \DateTimeImmutable($interval)));
+        $token = new AccountToken($id, hash('sha256', $secret), $user, $purpose, new \DateTimeImmutable($interval));
+        $lock = $this->locks->createLock('member-token-'.$user->getId(), 180);
+        if (!$lock->acquire()) {
+            return false;
+        }
+        try {
+            // A stale request must not replace a link issued for a newer account revision.
+            $this->users->refresh($user);
+            if ($user->getVersion() !== $token->userVersion) {
+                return false;
+            }
 
-        return $id.'.'.$secret;
+            return $this->tokens->issue($token, fn () => $deliver($id.'.'.$secret));
+        } finally {
+            $lock->release();
+        }
     }
 
     /** @return array{string, string} */

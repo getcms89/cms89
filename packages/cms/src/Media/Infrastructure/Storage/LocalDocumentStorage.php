@@ -37,9 +37,10 @@ final readonly class LocalDocumentStorage implements DocumentStorage
         }
         $blobKey = hash_file('sha256', $temporaryPath).'.pdf';
         $path = $this->directory.'/'.$blobKey;
-        $this->filesystem->copy($temporaryPath, $path, true);
+        $created = !is_file($path);
+        $this->filesystem->dumpFile($path, file_get_contents($temporaryPath));
 
-        return new StoredDocument($blobKey, $path, 'application/pdf', $bytes, new \DateTimeImmutable());
+        return new StoredDocument($blobKey, $path, 'application/pdf', $bytes, new \DateTimeImmutable(), $created);
     }
 
     public function remove(string $blobKey): void

@@ -116,7 +116,8 @@ final class DocumentTest extends TestCase
     }
 
     #[DataProvider('unsupportedDocuments')]
-    public function testUnsupportedDocumentStructureIsRejected(array $document, string $message): void
+    #[DataProvider('documentsExceedingLimits')]
+    public function testUnsupportedDocumentStructureOrSizeIsRejected(array $document, string $message): void
     {
         $this->expectException(UserFacingError::class);
         $this->expectExceptionMessage($message);
@@ -195,14 +196,6 @@ final class DocumentTest extends TestCase
 
         self::assertSame($expected, $document->toArray());
         self::assertSame($expected, Document::fromArray($expected)->toArray());
-    }
-
-    #[DataProvider('documentsExceedingLimits')]
-    public function testDocumentLimitsApplyAcrossTheEntireTree(array $document, string $message): void
-    {
-        $this->expectException(UserFacingError::class);
-        $this->expectExceptionMessage($message);
-        Document::fromArray($document);
     }
 
     public static function documentsExceedingLimits(): iterable

@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Cms89\Cms\Publishing\UI\Http;
 
 use Cms89\Cms\Publishing\Application\PublicationSources;
+use Cms89\Cms\Publishing\Contracts\PreviewConflict;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
@@ -52,7 +53,7 @@ final class PublishingController extends AbstractController
         string $type,
         string $id,
         Request $request,
-        PublicationWorkflow $workflow,
+        PublicationOperations $workflow,
         SiteConfiguration $site,
         #[MapRequestPayload] ?PublishingPayload $payload = null,
     ): JsonResponse {
@@ -65,16 +66,21 @@ final class PublishingController extends AbstractController
         if (null === $payload) {
             return $this->json(['message' => 'Choose a publication action.'], 400);
         }
+        if ('schedule' === $payload->action && $payload->timezone !== ($site->get()->identity['timezone'] ?? 'UTC')) {
+            return $this->json(['message' => 'The publishing timezone changed. Reload the editor and check the time.'], Response::HTTP_CONFLICT);
+        }
         try {
             match ($payload->action) {
-                'schedule' => $workflow->schedule($type, $id, $payload->version, $this->date($payload->at, $site->get()->identity['timezone'] ?? 'UTC'), $payload->scheduleRevision),
+                'schedule' => $workflow->schedule($type, $id, $payload->version, $this->date($payload->at, $payload->timezone), $payload->scheduleRevision),
                 'cancel' => $workflow->cancel($type, $id, $payload->scheduleRevision),
-                'share' => $workflow->share($type, $id, $payload->version, $payload->days),
-                'revoke' => $workflow->revoke($type, $id),
+                'share' => $workflow->shareIfCurrent($type, $id, $payload->version, $payload->days, $payload->previewId),
+                'revoke' => $workflow->revokeIfCurrent($type, $id, $payload->previewId),
                 default => throw new UserFacingError('Choose a supported publication action.'),
             };
 
             return $this->json($workflow->state($type, $id), headers: ['Cache-Control' => 'private, no-store']);
+        } catch (PreviewConflict $e) {
+            return $this->json(['code' => 'preview_conflict', 'message' => $e->getMessage()], Response::HTTP_CONFLICT, headers: ['Cache-Control' => 'private, no-store']);
         } catch (ScheduleConflict $e) {
             return $this->json(['code' => 'schedule_conflict', 'message' => $e->getMessage(), 'schedule' => $e->schedule], Response::HTTP_CONFLICT, headers: ['Cache-Control' => 'private, no-store']);
         } catch (UserFacingError $e) {

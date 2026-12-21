@@ -311,28 +311,29 @@ test('default-area previews survive navigation and malformed sidebar preview val
     const malformed = setup(t, true, '', 'unexpected');
     assert.equal(malformed.document.querySelector('#post').getAttribute('href'), '/blog/post?theme_preview=editorial');
 });
-test('sidebar preview target selection keeps the same arrangement on another published page', (t) => {
-    const parent = new Window({ url: 'https://cms.test/admin/appearance/editorial/areas' });
-    t.after(() => parent.close());
-    const id = 'b'.repeat(32);
-    parent.document.body.innerHTML =
-        '<select data-theme-preview-target><option data-preview-id="home" value="/?theme_preview=editorial">Home</option><option data-preview-id="post-a" value="/blog/a-story?theme_preview=editorial">Story</option></select><a data-theme-preview-open>Open</a><iframe data-theme-preview-frame></iframe>';
-    const frame = parent.document.querySelector('iframe');
-    let url = 'https://cms.test/?theme_preview=editorial&sidebar_preview=' + id;
-    Object.defineProperty(frame, 'src', {
-        get: () => url,
-        set: (value) => {
-            url = value;
-        },
+for (const scope of ['b'.repeat(32), 'area&sidebar_area=navigationRail']) {
+    test('changing the preview page preserves sidebar_preview=' + scope, (t) => {
+        const parent = new Window({ url: 'https://cms.test/admin/appearance/editorial/areas' });
+        t.after(() => parent.close());
+        parent.document.body.innerHTML =
+            '<select data-theme-preview-target><option data-preview-id="home" value="/?theme_preview=editorial">Home</option><option data-preview-id="post-a" value="/blog/a-story?theme_preview=editorial">Story</option></select><a data-theme-preview-open>Open</a><iframe data-theme-preview-frame></iframe>';
+        const frame = parent.document.querySelector('iframe');
+        let url = 'https://cms.test/?theme_preview=editorial&sidebar_preview=' + scope;
+        Object.defineProperty(frame, 'src', {
+            get: () => url,
+            set: (value) => {
+                url = value;
+            },
+        });
+        Object.defineProperty(frame, 'contentDocument', { value: null });
+        new Function('window', 'document', source)(parent, parent.document);
+        const selector = parent.document.querySelector('select');
+        selector.value = '/blog/a-story?theme_preview=editorial';
+        selector.dispatchEvent(new parent.Event('change'));
+        assert.equal(frame.src, 'https://cms.test/blog/a-story?theme_preview=editorial&sidebar_preview=' + scope);
+        assert.equal(parent.document.querySelector('a').href, frame.src);
     });
-    Object.defineProperty(frame, 'contentDocument', { value: null });
-    new Function('window', 'document', source)(parent, parent.document);
-    const selector = parent.document.querySelector('select');
-    selector.value = '/blog/a-story?theme_preview=editorial';
-    selector.dispatchEvent(new parent.Event('change'));
-    assert.equal(frame.src, 'https://cms.test/blog/a-story?theme_preview=editorial&sidebar_preview=' + id);
-    assert.equal(parent.document.querySelector('a').href, frame.src);
-});
+}
 
 test('region-scoped previews keep that region across navigation and ignore malformed scopes', (t) => {
     const scoped = setup(t, true, '', 'area', 'navigationRail');
@@ -343,30 +344,6 @@ test('region-scoped previews keep that region across navigation and ignore malfo
     assert.equal(scoped.document.querySelector('#admin').getAttribute('href'), '/admin/appearance');
     const malformed = setup(t, true, '', 'area', '../wrong');
     assert.equal(malformed.document.querySelector('#post').getAttribute('href'), '/blog/post?theme_preview=editorial');
-});
-test('changing the preview page preserves the selected sidebar region', (t) => {
-    const parent = new Window({ url: 'https://cms.test/admin/appearance/editorial/areas' });
-    t.after(() => parent.close());
-    parent.document.body.innerHTML =
-        '<select data-theme-preview-target><option data-preview-id="home" value="/?theme_preview=editorial">Home</option><option data-preview-id="post-a" value="/blog/a-story?theme_preview=editorial">Story</option></select><a data-theme-preview-open>Open</a><iframe data-theme-preview-frame></iframe>';
-    const frame = parent.document.querySelector('iframe');
-    let url = 'https://cms.test/?theme_preview=editorial&sidebar_preview=area&sidebar_area=navigationRail';
-    Object.defineProperty(frame, 'src', {
-        get: () => url,
-        set: (value) => {
-            url = value;
-        },
-    });
-    Object.defineProperty(frame, 'contentDocument', { value: null });
-    new Function('window', 'document', source)(parent, parent.document);
-    const selector = parent.document.querySelector('select');
-    selector.value = '/blog/a-story?theme_preview=editorial';
-    selector.dispatchEvent(new parent.Event('change'));
-    assert.equal(
-        frame.src,
-        'https://cms.test/blog/a-story?theme_preview=editorial&sidebar_preview=area&sidebar_area=navigationRail',
-    );
-    assert.equal(parent.document.querySelector('a').href, frame.src);
 });
 
 test('site search keeps its query, filters and selected theme/sidebar region in a prefixed preview', (t) => {

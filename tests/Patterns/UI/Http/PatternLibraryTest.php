@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Patterns\UI\Http;
 
+use App\Tests\Support\JsonValue;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
@@ -69,7 +70,7 @@ final class PatternLibraryTest extends WebTestCase
         self::assertNull($list['items'][0]['document']);
         $this->browser->request('GET', '/admin/editor/patterns/'.$saved['id']);
         self::assertResponseIsSuccessful();
-        self::assertSame($saved['document'], $this->response()['document']);
+        self::assertSame(JsonValue::canonical($saved['document']), JsonValue::canonical($this->response()['document']));
         $updated = $this->send('PUT', '/admin/editor/patterns/'.$saved['id'], [
             'name' => 'Updated introduction', 'version' => $saved['version'], 'document' => $this->document('Updated rich content'),
         ]);

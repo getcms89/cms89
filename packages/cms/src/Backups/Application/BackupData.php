@@ -8,13 +8,28 @@ interface BackupData
 {
     public function schema(): string;
 
-    /** Processes each table inside the same database snapshot, keyed by table name. */
+    public function acceptsSchema(string $hash): bool;
+
+    /**
+     * Processes each table inside the same database snapshot, keyed by table name.
+     *
+     * @template T
+     *
+     * @param callable(string, iterable<array<string, mixed>>): T $consumeTable
+     *
+     * @return array<string, T>
+     */
     public function export(callable $consumeTable): array;
 
     public function fingerprint(): string;
 
+    /** @param array<string, mixed> $tables Untrusted archive data, checked before replacement. */
     public function restore(array $tables, string $expectedFingerprint): void;
 
-    /** @return array<string, int> Number of validated rows in each table. */
+    /**
+     * @param array<string, mixed> $tables untrusted archive data, including legacy JSON tables
+     *
+     * @return array<string, int> number of validated rows in each table
+     */
     public function validate(array $tables, ?int $maxRowsPerTable = null): array;
 }

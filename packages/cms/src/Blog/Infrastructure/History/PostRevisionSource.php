@@ -8,6 +8,7 @@ use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Contracts\PostMissing;
+use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
@@ -23,6 +24,7 @@ final readonly class PostRevisionSource implements RevisionSource
         private PostEditor $editor,
         private UrlGeneratorInterface $urls,
         private TaxonomyCatalog $taxonomy,
+        private ?SeriesCatalog $series = null,
     ) {
     }
 
@@ -77,6 +79,9 @@ final readonly class PostRevisionSource implements RevisionSource
             $labels[$term->id] = ucfirst($term->type).': '.$term->name;
         }
 
-        return new RevisionDocument($item->id, $item->title, $item->version, $snapshot, $this->urls->generate('admin_post_editor_edit', ['id' => $item->id]), ['taxonomyIds' => $labels]);
+        return new RevisionDocument($item->id, $item->title, $item->version, $snapshot, $this->urls->generate('admin_post_editor_edit', ['id' => $item->id]), [
+            'taxonomyIds' => $labels,
+            'series' => array_column($this->series?->all() ?? [], 'title', 'id'),
+        ]);
     }
 }

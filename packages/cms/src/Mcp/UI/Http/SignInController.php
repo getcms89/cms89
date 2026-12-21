@@ -160,8 +160,14 @@ final class SignInController extends AbstractController
     public function token(
         Request $request,
         SignIn $signIn,
+        #[Target('mcp_token_exchange.limiter')] RateLimiterFactoryInterface $limiter,
         #[MapRequestPayload(acceptFormat: 'form', validationFailedStatusCode: 400)] TokenRequest $grant = new TokenRequest(),
     ): JsonResponse {
+        $limit = $limiter->create(ClientNetwork::of($request))->consume();
+        if (!$limit->isAccepted()) {
+            return new JsonResponse(['error' => 'temporarily_unavailable', 'error_description' => 'Too many token requests. Try again later.'], 429, self::NO_STORE + ['Retry-After' => (string) max(1, $limit->getRetryAfter()->getTimestamp() - time())]);
+        }
+
         // Public clients send client_id in the body; tolerate an app that uses HTTP Basic anyway.
         $clientId = $grant->clientId ?? $request->getUser() ?? '';
         try {

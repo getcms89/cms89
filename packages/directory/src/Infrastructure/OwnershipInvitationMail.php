@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Directory\Infrastructure;
 
+use Cms89\Cms\Identity\Contracts\MailDelivery;
 use Cms89\Directory\Application\InvitationMailer;
 use Cms89\Directory\Domain\Entry;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -22,16 +23,18 @@ final readonly class OwnershipInvitationMail implements InvitationMailer
         private TranslatorInterface $translations,
         #[Autowire('%env(MAILER_FROM)%')] private string $sender,
         #[Autowire('%env(DEFAULT_URI)%')] private string $baseUri,
+        #[Autowire('%env(MAILER_DSN)%')] private string $dsn,
     ) {
+    }
+
+    public function available(): bool
+    {
+        return MailDelivery::enabled($this->dsn) && null !== MailDelivery::origin($this->baseUri);
     }
 
     public function send(Entry $entry, string $address, #[\SensitiveParameter] string $token, string $language): void
     {
-        $parts = parse_url($this->baseUri);
-        if (false === $parts || !in_array($parts['scheme'] ?? '', ['https', 'http'], true) || !isset($parts['host'])) {
-            throw new \LogicException('Configure DEFAULT_URI before sending directory invitations.');
-        }
-        $origin = $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+        $origin = MailDelivery::origin($this->baseUri) ?? throw new \LogicException('Configure DEFAULT_URI before sending directory invitations.');
         $url = $origin.$this->urls->generate('directory_owner_invitation', ['token' => $token], UrlGeneratorInterface::ABSOLUTE_PATH);
         $subject = $this->translations->trans('Invitation to manage %entry%', ['%entry%' => $entry->name()], 'directory', $language);
         $body = $this->translations->trans(

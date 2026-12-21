@@ -8,6 +8,7 @@ use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\DeletePost;
 use Cms89\Cms\Blog\Application\EditPosts;
 use Cms89\Cms\Blog\Application\PostQueries;
+use Cms89\Cms\Blog\Contracts\BlogRoutes;
 use Cms89\Cms\Blog\Contracts\EditConflict;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostMissing;
@@ -149,6 +150,25 @@ final class PostManagementTest extends KernelTestCase
         self::assertSame(0, $this->queries->published()->total);
         $this->expectException(PostMissing::class);
         $this->queries->publishedBySlug('private-url');
+    }
+
+    public function testRepositoryRejectsAStalePublishThatWouldClaimAnotherDraftAddress(): void
+    {
+        $second = $this->entityManager();
+        try {
+            $posts = $this->repository($second);
+            self::assertNull($posts->findBySlug('claimed'));
+            $post = new Post(bin2hex(random_bytes(16)), 'Second', 'claimed', $this->document('Body'), 'Body');
+            $post->publish();
+            $post->revise('Second', 'different', $this->document('Body'), 'Body', true, true, '', null);
+            $this->draft(slug: 'claimed');
+
+            $this->expectException(DuplicateSlug::class);
+            $posts->save($post);
+        } finally {
+            $second->close();
+            $second->getConnection()->close();
+        }
     }
 
     public function testPublishedUrlsStayReservedWhileTheDraftUrlChanges(): void
@@ -366,8 +386,12 @@ final class PostManagementTest extends KernelTestCase
 
     private function navigationProvider(DoctrinePageRepository $pages): BlogNavigationTargetProvider
     {
+        // The isolated repository uses /blog regardless of the shared test database's landing page.
+        $urls = self::getContainer()->get(UrlGeneratorInterface::class);
+        $urls->getContext()->setParameter(BlogRoutes::PARAMETER, 'blog');
+
         return new BlogNavigationTargetProvider(
-            $this->em, self::getContainer()->get(UrlGeneratorInterface::class),
+            $this->em, $urls,
             new PublishedPageSource(new PageQueries($pages), $pages), new ContentPageEditor($pages, $this->documents),
         );
     }

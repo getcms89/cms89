@@ -6,6 +6,7 @@ namespace Cms89\Cms\Identity\Infrastructure\Mail;
 
 use Cms89\Cms\Identity\Application\AccountMessages;
 use Cms89\Cms\Identity\Application\LocalReturnPath;
+use Cms89\Cms\Identity\Contracts\MailDelivery;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteIdentityProvider;
 use Psr\Log\LoggerInterface;
@@ -27,25 +28,33 @@ final readonly class AccountMailer implements AccountMessages
         private LoggerInterface $logger,
         private SiteIdentityProvider $site,
         private TranslatorInterface $translator,
+        #[Autowire('%env(MAILER_DSN)%')] private string $dsn,
         #[Autowire('%env(MAILER_FROM)%')] private string $sender,
         #[Autowire('%env(DEFAULT_URI)%')] private string $baseUri,
     ) {
     }
 
-    public function verification(string $email, string $name, string $token, ?string $returnPath = null): void
+    public function verification(string $email, string $name, string $token, ?string $returnPath = null): bool
     {
         $parameters = ['token' => $token];
         if (null !== $returnPath = LocalReturnPath::validate($returnPath)) {
             $parameters['_target_path'] = $returnPath;
         }
         $url = $this->url('member_verify', $parameters);
-        $this->send($email, 'Verify your %site% account', $name, 'Verify your email address to finish creating your account:', $url, 'This link expires in 24 hours and can be used once. If you did not request an account, ignore this message.');
+
+        return $this->send($email, 'Verify your %site% account', $name, 'Verify your email address to finish creating your account:', $url, 'This link expires in 24 hours and can be used once. If you did not request an account, ignore this message.');
     }
 
-    public function passwordReset(string $email, string $name, string $token): void
+    public function passwordReset(string $email, string $name, string $token, bool $setup = false, ?string $returnPath = null): bool
     {
-        $url = $this->url('member_reset_password', ['token' => $token]);
-        $this->send($email, 'Reset your %site% password', $name, 'Choose a new password using this link:', $url, 'This link expires in one hour and can be used once. If you did not request it, ignore this message. Your password has not changed.');
+        $parameters = ['token' => $token];
+        if (null !== $returnPath = LocalReturnPath::validate($returnPath)) {
+            $parameters['_target_path'] = $returnPath;
+        }
+        $url = $this->url('member_reset_password', $parameters);
+
+        return $this->send($email, $setup ? 'Verify your %site% account' : 'Reset your %site% password', $name,
+            $setup ? 'Choose a password to verify your email and finish setting up your existing account:' : 'Choose a new password using this link:', $url, 'This link expires in one hour and can be used once. If you did not request it, ignore this message. Your password has not changed.');
     }
 
     public function emailChange(string $email, string $code, bool $current): void
@@ -59,17 +68,16 @@ final readonly class AccountMailer implements AccountMessages
 
     private function url(string $route, array $parameters): string
     {
-        $parts = parse_url($this->baseUri);
-        if (false === $parts || !in_array($parts['scheme'] ?? '', ['http', 'https'], true) || !isset($parts['host'])) {
-            throw new \LogicException('Configure a valid DEFAULT_URI for account emails.');
-        }
-        $origin = $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+        $origin = MailDelivery::origin($this->baseUri) ?? throw new \LogicException('Configure a valid DEFAULT_URI for account emails.');
 
         return $origin.$this->urls->generate($route, $parameters, UrlGeneratorInterface::ABSOLUTE_PATH);
     }
 
     private function send(string $recipient, string $subject, ?string $name, string $instruction, string $value, string $notice): bool
     {
+        if (!MailDelivery::enabled($this->dsn)) {
+            return false;
+        }
         $site = $this->site->get();
         $say = fn (string $text, array $parameters = []): string => $this->translator->trans($text, $parameters, 'site_member', $site['language']);
         $message = (new Email())->from($this->sender)->to($recipient)

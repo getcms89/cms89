@@ -130,7 +130,11 @@ final class EditorialReviewTest extends WebTestCase
         }
         $this->browser->jsonRequest('PUT', $editor['saveUrl'], $payload, ['HTTP_X_CSRF_TOKEN' => $editor['csrf']]);
         self::assertResponseIsSuccessful();
-        self::assertSame($draft->version, $this->json()['version']);
+        self::assertGreaterThan($next->version, $this->json()['version']);
+        $payload['version'] = $next->version;
+        $payload['title'] = 'Outdated edit';
+        $this->browser->jsonRequest('PUT', $editor['saveUrl'], $payload, ['HTTP_X_CSRF_TOKEN' => $editor['csrf']]);
+        self::assertResponseStatusCodeSame(409);
         $this->enable();
         $this->browser->request('GET', $url);
         self::assertResponseIsSuccessful();
@@ -160,7 +164,7 @@ final class EditorialReviewTest extends WebTestCase
         self::assertResponseStatusCodeSame(503);
         self::assertStringContainsString('save an API key', $this->json()['message']);
 
-        $this->browser->jsonRequest('POST', $editor['publicationUrl'], ['action' => 'schedule', 'version' => $page->version, 'at' => (new \DateTimeImmutable('+1 day'))->format('Y-m-d\TH:i')], ['HTTP_X_CSRF_TOKEN' => $editor['csrf']]);
+        $this->browser->jsonRequest('POST', $editor['publicationUrl'], ['action' => 'schedule', 'timezone' => $editor['publishingTimezone'], 'version' => $page->version, 'at' => (new \DateTimeImmutable('+1 day'))->format('Y-m-d\TH:i')], ['HTTP_X_CSRF_TOKEN' => $editor['csrf']]);
         self::assertResponseIsSuccessful();
         $revision = $this->json()['schedule']['revision'];
         $this->browser->jsonRequest('POST', $editor['publishUrl'], [
@@ -168,6 +172,29 @@ final class EditorialReviewTest extends WebTestCase
         ], ['HTTP_X_CSRF_TOKEN' => $editor['csrf']]);
         self::assertResponseIsSuccessful();
         self::assertSame('published', $this->json()['status']);
+    }
+
+    #[DataProvider('contentTypes')]
+    public function testADeletionStartingDuringTheProviderCallPreventsReviewStorage(string $type): void
+    {
+        $this->login('editor');
+        $this->enable();
+        $draft = $this->save($type);
+        $url = $this->editor($type, $draft->id);
+        $lock = self::getContainer()->get(\Symfony\Component\Lock\LockFactory::class)->createLock('publishing.'.$type.'.'.$draft->id);
+        $this->http->setResponseFactory(function () use ($lock): MockResponse {
+            self::assertTrue($lock->acquire());
+
+            return $this->providerReply([self::FINDING]);
+        });
+        try {
+            $this->postVersion($url['reviewUrl'], $draft->version, $url['csrf']);
+            self::assertResponseStatusCodeSame(409);
+        } finally {
+            $lock->release();
+        }
+        $this->browser->request('GET', $url['reviewUrl']);
+        self::assertNull($this->json()['review']);
     }
 
     public function testEditingAndDisablingDuringAReviewCannotAttachTheFeedbackToANewerVersion(): void

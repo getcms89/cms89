@@ -34,19 +34,22 @@ final class EventForm extends AbstractType
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $translate = $this->settings->labels();
         $date = ['widget' => 'single_text', 'input' => 'datetime_immutable', 'model_timezone' => 'UTC', 'view_timezone' => $options['timezone']];
         $builder
-            ->add('title', TextType::class, ['label' => $this->settings->translate('Event title'), 'attr' => ['maxlength' => 160]])
-            ->add('startsAt', DateTimeType::class, $date + ['label' => $this->settings->translate('Starts')])
-            ->add('endsAt', DateTimeType::class, $date + ['label' => $this->settings->translate('Ends'), 'required' => false])
+            ->add('timezone', HiddenType::class, ['mapped' => false, 'data' => $options['timezone']])
+            ->add('title', TextType::class, ['label' => $translate('Event title'), 'attr' => ['maxlength' => 160]])
+            ->add('startsAt', DateTimeType::class, $date + ['label' => $translate('Starts')])
+            ->add('endsAt', DateTimeType::class, $date + ['label' => $translate('Ends'), 'required' => false])
             ->add('timeUnconfirmed', CheckboxType::class, [
-                'label' => $this->settings->translate('Time to be confirmed'), 'required' => false,
-                'help' => $this->settings->translate('Only the date is shown in the calendar until a time is set.'),
+                'label' => $translate('Time to be confirmed'), 'required' => false,
+                'help' => $translate('Only the date is shown in the calendar until a time is set.'),
             ])
-            ->add('location', TextType::class, ['label' => $this->settings->translate('Place or address'), 'attr' => ['maxlength' => 255]])
-            ->add('description', TextareaType::class, ['label' => $this->settings->translate('Description'), 'attr' => ['maxlength' => 5000, 'rows' => 6]])
-            ->add('url', UrlType::class, ['label' => $this->settings->translate('Information or booking link'), 'required' => false, 'default_protocol' => 'https']);
-        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (PreSubmitEvent $event): void {
+            ->add('location', TextType::class, ['label' => $translate('Place or address'), 'attr' => ['maxlength' => 255]])
+            ->add('description', TextareaType::class, ['label' => $translate('Description'), 'attr' => ['maxlength' => 5000, 'rows' => 6]])
+            ->add('url', UrlType::class, ['label' => $translate('Information or booking link'), 'required' => false, 'default_protocol' => 'https']);
+        $timezone = new \DateTimeZone($options['timezone']);
+        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (PreSubmitEvent $event) use ($timezone): void {
             $data = $event->getData();
             if (!is_array($data) || !is_string($data['timeUnconfirmed'] ?? null) || '' === $data['timeUnconfirmed']) {
                 return;
@@ -54,12 +57,13 @@ final class EventForm extends AbstractType
 
             $start = $data['startsAt'] ?? null;
             if (is_string($start) && preg_match('/\A([1-9]\d{3}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::00)?)?\z/D', $start, $match)) {
-                $data['startsAt'] = $match[1].'T00:00';
+                // Some time zones start the day at 01:00. Never normalize an invalid date into another day.
+                $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $match[1], $timezone);
+                $data['startsAt'] = $match[1].'T'.($day && $day->format('Y-m-d') === $match[1] ? $day->format('H:i') : '00:00');
             }
             $data['endsAt'] = '';
             $event->setData($data);
         });
-        $timezone = new \DateTimeZone($options['timezone']);
         foreach (['startsAt', 'endsAt'] as $field) {
             $builder->get($field)->addEventListener(FormEvents::PRE_SUBMIT, function (PreSubmitEvent $event) use ($timezone): void {
                 $this->checkLocalTime($event, $timezone);
@@ -72,9 +76,9 @@ final class EventForm extends AbstractType
         if ($options['administrator']) {
             $builder->add('status', ChoiceType::class, [
                 'mapped' => false, 'data' => $options['status'], 'choices' => EventStatus::cases(),
-                'choice_label' => fn (EventStatus $status): string => $this->settings->translate('status.'.$status->value),
+                'choice_label' => fn (EventStatus $status): string => $translate('status.'.$status->value),
                 'choice_value' => static fn (?EventStatus $status): ?string => $status?->value,
-                'label' => $this->settings->translate('Publication status'),
+                'label' => $translate('Publication status'),
                 'constraints' => [new Assert\NotNull()],
             ]);
         } elseif (null === $options['version']) {
@@ -84,43 +88,43 @@ final class EventForm extends AbstractType
                 'choice_label' => static fn (Organizer $organizer): string => $organizer->name.' · '.$organizer->address,
                 'choice_value' => static fn (?Organizer $organizer): ?string => $organizer?->reference,
                 'choice_translation_domain' => false,
-                'label' => $this->settings->translate('Organizer'),
-                'placeholder' => $this->settings->translate('Choose a directory entry'),
+                'label' => $translate('Organizer'),
+                'placeholder' => $translate('Choose a directory entry'),
                 'constraints' => [new Assert\NotNull()],
             ]);
         }
-        $this->addCoverFields($builder, $options['administrator'], $options['cover']);
-        $builder->add('save', SubmitType::class, ['label' => $this->settings->translate($options['administrator'] ? 'Save event' : 'Submit for review'),
+        $this->addCoverFields($builder, $options['administrator'], $options['cover'], $translate);
+        $builder->add('save', SubmitType::class, ['label' => $translate($options['administrator'] ? 'Save event' : 'Submit for review'),
             'attr' => ['class' => 'button'], ]);
         if (!$options['administrator'] && null !== $options['version'] && EventStatus::Cancelled !== $options['status']) {
-            $builder->add('cancel', SubmitType::class, ['label' => $this->settings->translate('Cancel event'), 'attr' => ['class' => 'button button-secondary']]);
+            $builder->add('cancel', SubmitType::class, ['label' => $translate('Cancel event'), 'attr' => ['class' => 'button button-secondary']]);
         }
     }
 
-    private function addCoverFields(FormBuilderInterface $builder, bool $administrator, ?EventCover $cover): void
+    private function addCoverFields(FormBuilderInterface $builder, bool $administrator, ?EventCover $cover, \Closure $translate): void
     {
         if ($administrator) {
             $builder->add('coverPicker', EventCoverPickerType::class, [
                 'mapped' => false, 'required' => false, 'data' => $cover,
-                'invalid_message' => $this->settings->translate('Choose an available image from the media library.'),
+                'invalid_message' => $translate('Choose an available image from the media library.'),
             ]);
 
             return;
         }
         $builder->add('coverFile', FileType::class, [
-            'mapped' => false, 'required' => false, 'label' => $this->settings->translate('Cover image'),
-            'help' => $this->settings->translate('JPEG, PNG or WebP, up to 2 MB.'),
+            'mapped' => false, 'required' => false, 'label' => $translate('Cover image'),
+            'help' => $translate('JPEG, PNG or WebP, up to 2 MB.'),
             'attr' => ['accept' => 'image/jpeg,image/png,image/webp'],
             'constraints' => [new Assert\Image(maxSize: '2M', maxPixels: 20000000, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'])],
         ])->add('coverAlt', TextType::class, [
-            'mapped' => false, 'required' => false, 'label' => $this->settings->translate('Image description'),
-            'help' => $this->settings->translate('Describe the useful information shown in the image.'),
+            'mapped' => false, 'required' => false, 'label' => $translate('Image description'),
+            'help' => $translate('Describe the useful information shown in the image.'),
             'data' => $cover->alt ?? '', 'empty_data' => '', 'attr' => ['maxlength' => EventCover::ALT_LIMIT],
             'constraints' => [new Assert\Length(max: EventCover::ALT_LIMIT)],
         ]);
         if (null !== $cover) {
             $builder->add('removeCover', CheckboxType::class, [
-                'mapped' => false, 'required' => false, 'label' => $this->settings->translate('Remove the current image'),
+                'mapped' => false, 'required' => false, 'label' => $translate('Remove the current image'),
             ]);
         }
     }

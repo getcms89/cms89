@@ -284,6 +284,10 @@ to list installed relative CSS paths. If you provide a `settingsRoute`, its URL
 must work without parameters. The ZIP installer checks this link before migrations.
 
 normalizeSettings() supplies defaults and validates the complete settings object.
+Since plugin API 4.6, `PublicationOperations::withContentLock()` lets plugins
+check a draft and store related data under the lock shared with content deletion.
+Run external requests before taking this lock.
+
 Since plugin API 4.5, `PluginDefinition::initialSettings` supplies optional
 defaults when a plugin has no stored state. The first state change saves those
 defaults unless an explicit configuration replaces them. Normalization still

@@ -12,6 +12,7 @@ use Cms89\Cms\Identity\Application\PasswordVerifier;
 use Cms89\Cms\Identity\Application\RegistrationSettings;
 use Cms89\Cms\Identity\Application\UserConflict;
 use Cms89\Cms\Identity\Contracts\RegistrationConflict;
+use Cms89\Cms\Identity\Domain\AccountToken;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineAccountSettingsRepository;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineAccountTokenRepository;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineUserRepository;
@@ -115,17 +116,109 @@ final class MemberAccountsTest extends KernelTestCase
         self::assertSame($hash, $reader->getPasswordHash());
         self::assertSame('Reader', $reader->getDisplayName());
         self::assertSame('reader', $reader->getUsername());
-        $second = $this->messages->verificationToken;
+        $second = $this->messages->resetToken;
         self::assertNotSame($first, $second);
         try {
             $this->accounts->verify($first);
             self::fail('A replaced verification token must fail.');
         } catch (UserFacingError) {
         }
-        $this->accounts->verify($second);
+        self::assertFalse($reader->isEmailVerified());
+        $this->accounts->resetPassword($second, 'mailbox-owner-password');
+        self::assertTrue(self::getContainer()->get(PasswordVerifier::class)->verify($reader->getPasswordHash(), 'mailbox-owner-password'));
         self::assertTrue($reader->isEmailVerified());
         $this->accounts->register('reader@example.test', 'Attacker', 'different-password-123');
-        self::assertSame($second, $this->messages->verificationToken);
+        self::assertSame($second, $this->messages->resetToken);
+    }
+
+    public function testPendingAccountCanFinishSetupAfterARoleChange(): void
+    {
+        $this->register();
+        $reader = $this->users->findByEmail('reader@example.test');
+        $reader->revise($reader->getEmail(), 'editor', true);
+        $this->users->save($reader);
+        $this->accounts->requestVerification($reader->getEmail());
+        $this->accounts->resetPassword($this->messages->resetToken, 'mailbox-confirmed-password');
+        self::assertTrue($reader->isEmailVerified());
+        self::assertSame('editor', $reader->getRole());
+    }
+
+    public function testResetDeliveryCannotRetireVerificationForANewerAccountRevision(): void
+    {
+        $this->register();
+        $user = $this->users->findByEmail('reader@example.test');
+        $tokens = new DoctrineAccountTokenRepository($this->em);
+        $secret = bin2hex(random_bytes(32));
+        $verificationId = bin2hex(random_bytes(16));
+        $reset = new AccountToken(bin2hex(random_bytes(16)), hash('sha256', 'reset'), $user, 'reset', new \DateTimeImmutable('+1 hour'));
+
+        $tokens->issue($reset, function () use ($user, $tokens, $verificationId, $secret): bool {
+            // An invitation finishes updating the account while the older message is in flight.
+            $user->setDisplayName('Invited reader');
+            $this->users->save($user);
+            $tokens->issue(new AccountToken($verificationId, hash('sha256', $secret), $user, 'verify', new \DateTimeImmutable('+1 hour')));
+
+            return true;
+        });
+
+        $this->accounts->verify($verificationId.'.'.$secret);
+        self::assertTrue($user->isEmailVerified());
+    }
+
+    public function testStaleResetRequestCannotReplaceANewerLink(): void
+    {
+        $this->register();
+        $this->accounts->verify($this->messages->verificationToken);
+        $email = 'reader@example.test';
+        $stale = $this->users->findByEmail($email);
+        $other = new EntityManager($this->em->getConnection(), $this->em->getConfiguration());
+        $users = new DoctrineUserRepository($other);
+        $current = $users->find($stale->getId());
+        $current->setDisplayName('Updated');
+        $users->save($current);
+
+        $this->accounts->requestPasswordReset($email);
+        self::assertSame('', $this->messages->resetToken);
+        $this->accounts->requestPasswordReset($email);
+        self::assertNotSame('', $this->messages->resetToken);
+    }
+
+    public function testFailedTokenWriteSendsNoResetLink(): void
+    {
+        $this->register();
+        $this->accounts->verify($this->messages->verificationToken);
+        $this->em->getEventManager()->addEventListener(['prePersist'], new class {
+            public function prePersist(): void
+            {
+                throw new \RuntimeException('Token storage unavailable');
+            }
+        });
+
+        try {
+            $this->accounts->requestPasswordReset('reader@example.test');
+            self::fail('Token persistence should fail.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('Token storage unavailable', $error->getMessage());
+        }
+        self::assertSame('', $this->messages->resetToken);
+    }
+
+    public function testFailedDeliveryPreservesTheLastUsableLink(): void
+    {
+        $this->register();
+        $first = $this->messages->verificationToken;
+        $this->messages->delivered = false;
+        $this->accounts->requestVerification('reader@example.test');
+        $this->accounts->verify($first);
+        $this->messages->delivered = true;
+        $this->accounts->requestPasswordReset('reader@example.test');
+        $reset = $this->messages->resetToken;
+        $this->messages->delivered = false;
+        $this->accounts->requestPasswordReset('reader@example.test');
+        self::assertNotSame($reset, $this->messages->resetToken);
+        self::assertSame([explode('.', $reset)[0]], $this->em->getConnection()->fetchFirstColumn('SELECT id FROM identity_account_tokens'));
+        $this->accounts->resetPassword($reset, 'a-recovered-password');
+        self::assertTrue($this->users->findByEmail('reader@example.test')->isEmailVerified());
     }
 
     public function testRegistrationRejectsAUsernameAlreadyUsedByAnotherEmail(): void
@@ -274,6 +367,13 @@ final class MemberAccountsTest extends KernelTestCase
         $old = $this->messages->codes;
         $second = $request();
         $codes = $this->messages->codes;
+        $this->messages->delivered = false;
+        try {
+            $request();
+            self::fail('Delivery to the new address should fail.');
+        } catch (UserFacingError) {
+            self::assertSame([$second['token']], $this->em->getConnection()->fetchFirstColumn("SELECT id FROM identity_account_tokens WHERE purpose = 'email'"));
+        }
         foreach ([[$first, $old, 'new@example.test'], [$second, $codes, 'other@example.test']] as [$change, $pair, $target]) {
             try {
                 $this->accounts->confirmEmailChange($user->getId(), $change['token'], $target, $pair['reader@example.test'], $pair['new@example.test']);
@@ -300,10 +400,13 @@ final class CapturedAccountMessages implements AccountMessages
 {
     public string $verificationToken = '';
     public string $resetToken = '';
+    public bool $delivered = true;
 
-    public function verification(string $email, string $name, string $token, ?string $returnPath = null): void
+    public function verification(string $email, string $name, string $token, ?string $returnPath = null): bool
     {
         $this->verificationToken = $token;
+
+        return $this->delivered;
     }
 
     /** @var array<string, string> */
@@ -311,11 +414,16 @@ final class CapturedAccountMessages implements AccountMessages
 
     public function emailChange(string $email, string $code, bool $current): void
     {
+        if (!$current && !$this->delivered) {
+            throw new UserFacingError('Delivery failed.');
+        }
         $this->codes[$email] = $code;
     }
 
-    public function passwordReset(string $email, string $name, string $token): void
+    public function passwordReset(string $email, string $name, string $token, bool $setup = false, ?string $returnPath = null): bool
     {
         $this->resetToken = $token;
+
+        return $this->delivered;
     }
 }

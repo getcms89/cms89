@@ -15,4 +15,24 @@ final readonly class RevisionDocument
         public array $valueLabels = [],
     ) {
     }
+
+    /**
+     * @param array<string, mixed> $snapshot
+     *
+     * @return array<string, mixed>
+     */
+    public function withoutUnavailableAssignments(array $snapshot): array
+    {
+        if (isset($snapshot['taxonomyIds'], $this->valueLabels['taxonomyIds'])) {
+            $snapshot['taxonomyIds'] = array_values(array_filter(
+                $snapshot['taxonomyIds'], fn (string $id): bool => isset($this->valueLabels['taxonomyIds'][$id]),
+            ));
+        }
+        if (isset($snapshot['reading']['seriesId'], $this->valueLabels['series'])
+            && !isset($this->valueLabels['series'][$snapshot['reading']['seriesId']])) {
+            $snapshot['reading']['seriesId'] = null;
+        }
+
+        return $snapshot;
+    }
 }

@@ -6,7 +6,9 @@ namespace Cms89\Cms\Mcp\Application;
 
 use Cms89\Cms\Mcp\Domain\Action;
 use Cms89\Cms\Mcp\Domain\McpStore;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
+use Cms89\Cms\Media\Contracts\GalleryImageLock;
+use Cms89\Cms\Media\Contracts\UploadTransaction;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -18,7 +20,9 @@ final readonly class ToolRunner
         private McpStore $store,
         private ClockInterface $clock,
         private LockFactory $locks,
-        private PublicationWorkflow $publishing,
+        private PublicationOperations $publishing,
+        private UploadTransaction $uploads,
+        private GalleryImageLock $galleries,
     ) {
     }
 
@@ -56,6 +60,16 @@ final readonly class ToolRunner
             // Scheduling uses the latest saved version. Protect both the edit and its receipt.
             if ('update_draft' === $tool) {
                 return $this->publishing->whileUnscheduled($input['type'], $input['id'], $commit);
+            }
+
+            if (in_array($tool, ['share_draft_preview', 'revoke_draft_preview'], true)) {
+                return $this->publishing->withContentLock($input['type'], $input['id'], $commit);
+            }
+            if ('create_gallery' === $tool) {
+                return $this->galleries->withImages(fn () => $this->store->transaction($commit));
+            }
+            if ('upload_image' === $tool) {
+                return $this->uploads->run(fn () => $this->store->transaction($commit));
             }
 
             return $this->store->transaction($commit);

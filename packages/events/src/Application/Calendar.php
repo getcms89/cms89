@@ -31,12 +31,12 @@ final readonly class Calendar
         $period = in_array($query->eventsPeriod, MonthQuery::PERIODS, true) ? $query->eventsPeriod : ($validMonth ? 'month' : 'upcoming');
         $month = $validMonth && 'month' === $period
             ? new \DateTimeImmutable($query->eventsMonth.'-01', $timezone)
-            : $today->modify('first day of this month');
-        $monthEnd = $month->modify('first day of next month');
-        $saturday = $today->modify(sprintf('%+d days', 6 - (int) $today->format('N')));
+            : $today->modify('first day of this month')->setTime(0, 0);
+        $monthEnd = $month->modify('first day of next month')->setTime(0, 0);
+        $saturday = $today->modify(sprintf('%+d days', 6 - (int) $today->format('N')))->setTime(0, 0);
         [$start, $end] = match ($period) {
-            'today' => [$today, $today->modify('+1 day')],
-            'weekend' => [$saturday, $saturday->modify('+2 days')],
+            'today' => [$today, $today->modify('+1 day')->setTime(0, 0)],
+            'weekend' => [$saturday, $saturday->modify('+2 days')->setTime(0, 0)],
             'month' => [$month, $monthEnd],
             default => [$now, $now->modify('+90 days')],
         };
@@ -75,7 +75,7 @@ final readonly class Calendar
             'today' => $now->format('Y-m-j'),
             'timezone' => $timezone->getName(), 'language' => $this->settings->language(),
             'preview' => $preview, 'showGrid' => $showGrid, 'pageSlug' => $pageSlug,
-            'canSubmit' => !$preview && [] !== $this->organizers->owned(),
+            'canSubmit' => !$preview && $this->organizers->hasOwned(),
         ];
     }
 
@@ -90,7 +90,7 @@ final readonly class Calendar
             $firstDay = max($start, $details->startsAt->setTimezone($start->getTimezone())->setTime(0, 0));
             $lastMoment = null === $details->endsAt ? $details->startsAt : $details->endsAt->modify('-1 second');
             $lastDay = min($end->modify('-1 day'), $lastMoment->setTimezone($start->getTimezone())->setTime(0, 0));
-            for ($day = $firstDay; $day <= $lastDay; $day = $day->modify('+1 day')) {
+            for ($day = $firstDay; $day <= $lastDay; $day = $day->modify('+1 day')->setTime(0, 0)) {
                 $days[(int) $day->format('j')][] = $event;
             }
         }

@@ -739,6 +739,7 @@ final class ThemePackagesTest extends KernelTestCase
     private function entityManager(): EntityManager
     {
         $config = ORMSetup::createConfig(true);
+        $config->setUseSchemaEditorApi(true);
         $config->enableNativeLazyObjects(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([dirname(__DIR__, 4).'/packages/cms/src/Themes/Infrastructure/Persistence/Mapping' => 'Cms89\Cms\Themes\Domain']));
 

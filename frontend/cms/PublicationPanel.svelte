@@ -121,6 +121,7 @@
         const capturesDraft = action === 'schedule' || action === 'share';
         if (!loaded || busy || disabled || (capturesDraft && draftBlocked)) return;
         const scheduleRevision = schedule?.revision ?? null;
+        const previewId = state.preview?.id ?? null;
         busy = true;
         error = '';
         message = '';
@@ -130,6 +131,8 @@
                 ? { action, version: await prepare(), at, days: Number(days) }
                 : { action, version };
             if (action === 'schedule' || action === 'cancel') payload.scheduleRevision = scheduleRevision;
+            else payload.previewId = previewId;
+            if (action === 'schedule') payload.timezone = timezone;
             const updated = await submit(payload);
             ++latestRead;
             accept(updated);

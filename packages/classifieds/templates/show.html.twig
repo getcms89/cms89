@@ -5,8 +5,8 @@
 {% set breadcrumb_label = listing.title %}
 {% set catalogue_url = boardUrl|default(path('cms89_classifieds_index')) %}
 {% set breadcrumb_parents = breadcrumb_parents|default([{label: 'Classifieds'|trans({}, 'site_navigation', board.locale), url: catalogue_url}]) %}
-{% set show_route = pageSlug|default(null) ? 'cms89_classifieds_page_show' : 'cms89_classifieds_show' %}
-{% set listing_params = pageSlug|default(null) ? {pageSlug, id: listing.id} : {id: listing.id} %}
+{% set show_route = pageSlug|default(null) is not null ? 'cms89_classifieds_page_show' : 'cms89_classifieds_show' %}
+{% set listing_params = pageSlug|default(null) is not null ? {pageSlug, id: listing.id} : {id: listing.id} %}
 
 {% block title %}{{ listing.title }} · {{ site_identity().name }}{% endblock %}
 {% block page_meta %}
@@ -50,7 +50,7 @@
                         </div>
                     {% endif %}
                     {% if can_contact %}
-                        <a class="button" href="{{ path(pageSlug|default(null) ? 'cms89_classifieds_page_contact' : 'cms89_classifieds_contact', listing_params) }}">{{ 'contact.title'|trans({}, 'classifieds', board.locale) }}{{ icons.icon('arrow', 17) }}</a>
+                        <a class="button" href="{{ path(pageSlug|default(null) is not null ? 'cms89_classifieds_page_contact' : 'cms89_classifieds_contact', listing_params) }}">{{ 'contact.title'|trans({}, 'classifieds', board.locale) }}{{ icons.icon('arrow', 17) }}</a>
                     {% endif %}
                 </div>
             {% endif %}

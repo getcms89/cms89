@@ -64,7 +64,9 @@ test('replace all preserves structure and first-character formatting and is a si
     const original = editor.state.doc.toJSON();
     editor.run(configureSearch({ query: 'idea', index: 0 }));
     assert.equal(searchKey.getState(editor.state).matches.length, 3);
+    const matches = searchKey.getState(editor.state).matches;
     editor.run(configureSearch({ index: -1 }, true));
+    assert.equal(searchKey.getState(editor.state).matches, matches);
     assert.equal(searchKey.getState(editor.state).index, 2);
     assert.equal(editor.run(replaceMatches('story', true)), true);
     assert.equal(editor.state.doc.firstChild.textContent, 'story story');

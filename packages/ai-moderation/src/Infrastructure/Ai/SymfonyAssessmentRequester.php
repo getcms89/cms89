@@ -5,18 +5,12 @@ declare(strict_types=1);
 namespace Cms89\AiModeration\Infrastructure\Ai;
 
 use Cms89\AiModeration\Application\AssessmentResult;
-use Cms89\Cms\Shared\Error\UserFacingError;
-use Symfony\AI\Platform\Bridge\Anthropic\Factory as Anthropic;
-use Symfony\AI\Platform\Bridge\Mistral\Factory as Mistral;
-use Symfony\AI\Platform\Bridge\OpenAi\Factory as OpenAi;
+use Cms89\Cms\Ai\Contracts\StructuredAi;
 use Symfony\AI\Platform\FinishReason\FinishReason;
 use Symfony\AI\Platform\FinishReason\FinishReasonCase;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
-use Symfony\AI\Platform\PlatformOptions;
-use Symfony\AI\Platform\StructuredOutput\PlatformSubscriber;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class SymfonyAssessmentRequester
@@ -34,32 +28,12 @@ final readonly class SymfonyAssessmentRequester
         string $instructions,
         string $body,
     ): AssessmentResult {
-        $httpClient = $this->httpClient;
-        $options = ['response_format' => AssessmentResult::class, PlatformOptions::MAX_OUTPUT_TOKENS => 512];
-        if ('mistral' === $provider && in_array($model, ['mistral-large-latest', 'mistral-large-4'], true)) {
-            // Large 4 spends part of the output budget on reasoning before returning the JSON answer.
-            $options['reasoning_effort'] = 'low';
-            $options[PlatformOptions::MAX_OUTPUT_TOKENS] = 1536;
-            $httpClient = $httpClient->withOptions(['timeout' => 45, 'max_duration' => 45]);
-        }
-
-        $events = new EventDispatcher();
-        $events->addSubscriber(new PlatformSubscriber());
-        $platform = match ($provider) {
-            'openai' => OpenAi::createPlatform($apiKey, $httpClient, eventDispatcher: $events),
-            'anthropic' => Anthropic::createPlatform($apiKey, $httpClient, eventDispatcher: $events, cacheRetention: 'none'),
-            'mistral' => Mistral::createPlatform($apiKey, $httpClient, eventDispatcher: $events),
-            default => throw new UserFacingError('Choose a supported moderation provider.'),
-        };
         $messages = new MessageBag(
             Message::forSystem($instructions),
             Message::ofUser($body),
         );
         try {
-            if ('openai' === $provider) {
-                $options['store'] = false;
-            }
-            $response = $platform->invoke($model, $messages, $options);
+            $response = StructuredAi::invoke($this->httpClient, $provider, $model, $apiKey, $messages, AssessmentResult::class, tokens: 512, reasoningTokens: 1536, reasoningTimeout: 45);
             $result = $response->asObject(AssessmentResult::class);
             $finish = $response->getMetadata()->get('finish_reason');
             if ($finish instanceof FinishReason && !$finish->is(FinishReasonCase::STOP)) {

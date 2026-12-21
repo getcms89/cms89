@@ -9,6 +9,7 @@ use Cms89\Classifieds\Domain\ListingConflict;
 use Cms89\Classifieds\Domain\ListingRepository;
 use Cms89\Classifieds\Domain\ListingStatus;
 use Cms89\Classifieds\Domain\SearchText;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
@@ -130,20 +131,28 @@ final readonly class DoctrineListingRepository implements ListingRepository
             ->getQuery()->getSingleScalarResult();
     }
 
-    public function save(Listing $listing, ?int $expectedVersion = null): void
+    public function save(Listing $listing, ?int $expectedVersion = null, ?int $topicVersion = null): void
     {
         try {
-            if (null !== $expectedVersion) {
-                $this->em->lock($listing, LockMode::OPTIMISTIC, $expectedVersion);
-            }
-            $this->em->persist($listing);
-            $this->em->flush();
+            $this->em->getConnection()->transactional(function () use ($listing, $expectedVersion, $topicVersion): void {
+                if (null !== $topicVersion && null !== $topic = $listing->getTopic()) {
+                    $this->em->refresh($topic, LockMode::PESSIMISTIC_READ);
+                    if ($topicVersion !== $topic->getVersion()) {
+                        throw new ListingConflict('The topic changed.');
+                    }
+                }
+                if (null !== $expectedVersion) {
+                    $this->em->lock($listing, LockMode::OPTIMISTIC, $expectedVersion);
+                }
+                $this->em->persist($listing);
+                $this->em->flush();
+            });
         } catch (\Throwable $error) {
             if ($this->em->isOpen()) {
                 $this->em->clear();
             }
 
-            throw $error instanceof OptimisticLockException ? new ListingConflict('The listing changed.', previous: $error) : $error;
+            throw $error instanceof OptimisticLockException || $error instanceof RetryableException ? new ListingConflict('The listing changed.', previous: $error) : $error;
         }
     }
 

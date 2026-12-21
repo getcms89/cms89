@@ -30,6 +30,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
 
 #[Group('database')]
 final class PublicationWorkflowTest extends WebTestCase
@@ -61,6 +62,69 @@ final class PublicationWorkflowTest extends WebTestCase
     private function workflow(): PublicationWorkflow
     {
         return self::getContainer()->get(PublicationWorkflow::class);
+    }
+
+    public function testRestoreExcludesScheduleAndPreviewWritesAndDefersDueItems(): void
+    {
+        $pages = self::getContainer()->get(PageEditor::class);
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->doc('Body.'));
+        $due = $pages->save(bin2hex(random_bytes(16)), 0, 'Due', 'due', $this->doc('Body.'));
+        $this->workflow()->schedule('page', $due->id, $due->version, $this->clock->now()->modify('+1 minute'));
+        $this->clock->sleep(61);
+        $worker = self::getContainer()->get(ManagePublications::class);
+        $backup = self::getContainer()->get(LockFactory::class)->createLock('cms89.content-backup');
+        self::assertTrue($backup->acquire());
+        try {
+            foreach ([
+                fn () => $this->workflow()->schedule('page', $page->id, $page->version, $this->clock->now()->modify('+1 day')),
+                fn () => $this->workflow()->share('page', $page->id, $page->version),
+            ] as $action) {
+                try {
+                    $action();
+                    self::fail('A restore must block publication changes.');
+                } catch (UserFacingError $error) {
+                    self::assertStringContainsString('backup or restore', $error->getMessage());
+                }
+            }
+            self::assertSame(['schedule' => null, 'preview' => null], $this->workflow()->state('page', $page->id));
+            self::assertSame(['published' => 0, 'failed' => 0], $worker->publishDue());
+            self::assertSame('scheduled', $this->workflow()->state('page', $due->id)['schedule']['status']);
+        } finally {
+            $backup->release();
+        }
+        self::assertSame(['published' => 1, 'failed' => 0], $worker->publishDue());
+        self::assertNotNull($this->workflow()->share('page', $page->id, $page->version)['preview']);
+    }
+
+    #[DataProvider('contentTypes')]
+    public function testDeleteWaitsForPublicationAndThenRemovesScheduleAndPreview(string $type, string $editor): void
+    {
+        (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
+        $item = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->doc('Body.'));
+        $this->workflow()->schedule($type, $item->id, $item->version, $this->clock->now()->modify('+1 day'));
+        $this->workflow()->share($type, $item->id, $item->version);
+        $this->browser->request('GET', '/login');
+        $this->browser->submitForm('Sign in', ['_username' => 'publisher@example.test', '_password' => 'test-password-123']);
+        $url = '/admin/'.$type.'s/'.$item->id.'/delete';
+        $this->browser->request('GET', $url);
+        $lock = self::getContainer()->get(LockFactory::class)->createLock('publishing.'.$type.'.'.$item->id);
+        self::assertTrue($lock->acquire());
+        try {
+            $this->browser->submitForm('Delete permanently');
+            self::assertResponseStatusCodeSame(303);
+            self::assertSame('Draft', self::getContainer()->get($editor)->get($item->id)->title);
+            $state = $this->workflow()->state($type, $item->id);
+            self::assertNotNull($state['schedule']);
+            self::assertNotNull($state['preview']);
+        } finally {
+            $lock->release();
+        }
+        $this->browser->request('GET', $url);
+        $this->browser->submitForm('Delete permanently');
+        self::assertResponseStatusCodeSame(303);
+        self::assertSame(['schedule' => null, 'preview' => null], $this->workflow()->state($type, $item->id));
+        $this->browser->request('GET', $url);
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testPageSchedulePublishesTheDraftSavedLastAtTheScheduledTime(): void
@@ -331,11 +395,14 @@ final class PublicationWorkflowTest extends WebTestCase
         $endpoint = $config['publicationUrl'];
         $this->browser->jsonRequest('POST', $endpoint, ['action' => 'schedule', 'version' => $page->version, 'at' => '2030-06-01T10:00'], ['HTTP_X_CSRF_TOKEN' => 'bad']);
         self::assertResponseStatusCodeSame(403);
-        $this->browser->jsonRequest('POST', $endpoint, ['action' => 'schedule', 'version' => $page->version, 'at' => '2030-06-01T10:00'], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
+        $request = ['action' => 'schedule', 'version' => $page->version, 'at' => '2030-06-01T10:00'];
+        $this->browser->jsonRequest('POST', $endpoint, $request + ['timezone' => 'UTC'], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
+        self::assertResponseStatusCodeSame(409);
+        $this->browser->jsonRequest('POST', $endpoint, $request + ['timezone' => $config['publishingTimezone']], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
         self::assertResponseIsSuccessful();
         $state = json_decode($this->browser->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame('2030-06-01T08:00:00+00:00', $state['schedule']['at']);
-        $this->browser->jsonRequest('POST', $endpoint, ['action' => 'schedule', 'version' => $page->version + 1, 'at' => '2030-06-01T11:00', 'scheduleRevision' => $state['schedule']['revision']], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
+        $this->browser->jsonRequest('POST', $endpoint, ['action' => 'schedule', 'version' => $page->version + 1, 'at' => '2030-06-01T11:00', 'timezone' => $config['publishingTimezone'], 'scheduleRevision' => $state['schedule']['revision']], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
         self::assertResponseStatusCodeSame(422);
         self::assertStringContainsString('saved draft changed', $this->browser->getResponse()->getContent());
         $this->browser->jsonRequest('POST', $endpoint, ['action' => 'cancel', 'version' => $page->version, 'scheduleRevision' => $state['schedule']['revision']], ['HTTP_X_CSRF_TOKEN' => $config['csrf']]);
@@ -367,13 +434,23 @@ final class PublicationWorkflowTest extends WebTestCase
         $blockEditor = $this->browser->request('GET', $path);
         $config = json_decode($blockEditor->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
         $headers = ['HTTP_X_CSRF_TOKEN' => $config['csrf']];
-        $schedule = ['action' => 'schedule', 'at' => '2030-06-01T10:00', 'version' => $draft->version];
+        $schedule = ['action' => 'schedule', 'timezone' => $config['publishingTimezone'], 'at' => '2030-06-01T10:00', 'version' => $draft->version];
         $this->browser->jsonRequest('POST', $config['publicationUrl'], $schedule, $headers);
         self::assertResponseIsSuccessful();
         $first = $this->response()['schedule'];
         $this->browser->jsonRequest('POST', $config['publicationUrl'], ['action' => 'share', 'version' => $draft->version], $headers);
         self::assertResponseIsSuccessful();
         $preview = $this->response()['preview'];
+        $request = ['version' => $draft->version, 'previewId' => $preview['id']];
+        $this->browser->jsonRequest('POST', $config['publicationUrl'], ['action' => 'share'] + $request, $headers);
+        self::assertResponseIsSuccessful();
+        $preview = $this->response()['preview'];
+        self::assertNotSame($request['previewId'], $preview['id']);
+        foreach (['revoke', 'share'] as $action) {
+            $this->browser->jsonRequest('POST', $config['publicationUrl'], ['action' => $action] + $request, $headers);
+            self::assertResponseStatusCodeSame(409);
+            self::assertSame('preview_conflict', $this->response()['code']);
+        }
 
         $this->browser->submit($staleForm);
         self::assertResponseRedirects($path.'#publication', 303);
@@ -421,6 +498,53 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertSame('Latest saved title', $this->response()['title']);
         $this->browser->request('GET', $config['publicationUrl']);
         self::assertSame(['schedule' => null, 'preview' => null], $this->response());
+    }
+
+    #[DataProvider('contentTypes')]
+    public function testUnpublishingRequiresConfirmationOfTheCurrentSchedule(string $type, string $editor): void
+    {
+        (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
+        $pages = self::getContainer()->get($editor);
+        $draft = $pages->save(bin2hex(random_bytes(16)), 0, 'Live original', 'unpublish-safely', $this->doc('Live.'));
+        $live = $pages->publish($draft->id, $draft->version);
+        $path = '/admin/editor/'.$type.'s/'.$live->id;
+        $libraryUrl = '/admin/'.$type.'s';
+        $selector = 'form[action$="/'.$live->id.'/unpublish"]';
+
+        $this->browser->request('GET', '/login');
+        $this->browser->submitForm('Sign in', ['_username' => 'publisher@example.test', '_password' => 'test-password-123']);
+        $staleForm = $this->browser->request('GET', $libraryUrl)->filter($selector)->form();
+        $blockEditor = $this->browser->request('GET', $path);
+        $config = json_decode($blockEditor->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $config['csrf']];
+        $version = ['version' => $live->version];
+        $first = $this->workflow()->schedule($type, $live->id, $live->version, $this->clock->now()->modify('+1 day'))['schedule'];
+        $updated = $this->workflow()->schedule($type, $live->id, $live->version, $this->clock->now()->modify('+2 days'), $first['revision'])['schedule'];
+        $state = $this->workflow()->share($type, $live->id, $live->version);
+
+        $this->browser->submit($staleForm);
+        self::assertResponseRedirects($path.'#publication', 303);
+        $this->browser->request('GET', $libraryUrl);
+        self::assertSelectorNotExists($selector);
+        foreach ([$version, [...$version, 'scheduleRevision' => $first['revision']]] as $payload) {
+            $this->browser->jsonRequest('POST', $config['unpublishUrl'], $payload, $headers);
+            self::assertResponseStatusCodeSame(409);
+            self::assertSame('schedule_conflict', $this->response()['code']);
+            self::assertSame($updated, $this->response()['schedule']);
+        }
+        self::assertSame('published', self::getContainer()->get($editor)->get($live->id)->status);
+        self::assertSame($state, $this->workflow()->state($type, $live->id));
+
+        $this->browser->jsonRequest('POST', $config['unpublishUrl'], [...$version, 'scheduleRevision' => $updated['revision']], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame('draft', $this->response()['status']);
+        self::assertSame(['schedule' => null, 'preview' => null], $this->workflow()->state($type, $live->id));
+
+        $draftVersion = $this->response()['version'];
+        $schedule = $this->workflow()->schedule($type, $live->id, $draftVersion, $this->clock->now()->modify('+1 day'))['schedule'];
+        $this->browser->jsonRequest('POST', $config['unpublishUrl'], ['version' => $draftVersion, 'scheduleRevision' => $schedule['revision']], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->workflow()->state($type, $live->id)['schedule']);
     }
 
     private function response(): array

@@ -74,19 +74,18 @@ journal in memory (tests/Support/UnsyncedSqliteMiddleware.php): the file is
 written for every test, and waiting for the disk took about half of the run.
 The first reset of a run rebuilds the schema from the current mappings; later
 resets only empty those tables, which is about 100 times faster on SQLite and
-10 times faster on PostgreSQL. MySQL still rebuilds for every test. With a PostgreSQL or MySQL `DATABASE_URL`, the test environment uses
+10 times faster on PostgreSQL. MySQL clears mapped tables with foreign key checks suspended only on the test connection during reset. With a PostgreSQL or MySQL `DATABASE_URL`, the test environment uses
 a database named after it with a `_test` suffix (create it once with
 `php bin/console doctrine:database:create --env=test`), and TestDatabase refuses
 any other name. Run PHP suites serially; separate PHP test processes must not reset
 that same database concurrently. Migration, overlapping-writer and plugin tests use
 isolated temporary SQLite databases. Migrations written after the December 2026
-baselines run on every supported database, so check new ones on SQLite and
-PostgreSQL (the CI job does); use `$this->platform` for statements that differ.
+baselines run on every supported database, so check new ones on SQLite, PostgreSQL and MySQL in CI and use `$this->platform` for statements that differ.
 Migration tests check that a fresh install reaches the current mappings; keep a
 data-upgrade test only until every site that could still run that migration has.
 Tests whose queries could behave differently on another database (search,
 sorting, pagination, counts, time zones, backups) carry `#[Group('database')]`.
-The CI PostgreSQL job runs only that group (`vendor/bin/phpunit --group database`);
+The PostgreSQL and MySQL jobs run only that group (`vendor/bin/phpunit --group database`);
 tag a new test with it when it reads the shared test database that way.
 Credential storage is also checked with PHP opcode caching enabled, protecting
 immediate key replacement/removal even when timestamp validation is disabled.
@@ -170,3 +169,22 @@ unregistered new saves and omits unavailable renderers. New feature blocks can
 therefore be implemented by a module without adding Blog conditions to the
 core editor or Content document validator. This is a developer extension API;
 the admin does not accept executable code or arbitrary HTML blocks.
+
+## Symfony maintenance
+
+Keep the development app on patched releases of its Symfony minor. Check
+`php bin/console about` for the installed version and support window at each
+release. Schedule the next minor upgrade before that window closes, even if the
+next long-term support release is still pending.
+
+For the next LTS, test the root project, CMS and plugins together on an upgrade
+branch. Check compatibility with `composer prohibits symfony/framework-bundle <version>`.
+Update the root Symfony pins and Flex constraint together, review package
+constraints and recipe changes, and refresh the lockfile. Run the full CI matrix
+and test a fresh install and an upgrade from the previous release before tagging.
+
+## Package releases
+
+Pushes to main and version tags run the full CI suite. Only a successful push build can call the split workflow. Pull requests and manual CI runs never publish. The split workflow discovers manifests in `packages/*/composer.json`. Add the corresponding write deploy key before merging a package. For example, `contact-form` uses `SPLIT_KEY_CONTACT_FORM`. The workflow checks every split and performs a dry run of every push before enabling the publishing jobs. If a remote becomes unavailable during publication, fix access and rerun the workflow for the same commit or tag. Each split produces the same commit on retry. Git cannot make pushes to separate repositories atomic.
+
+For a fresh MySQL install that failed partway through the old baseline, use a new empty database and run all migrations there. Keep the failed database until you have verified that no site data needs to be recovered. Never mark an incomplete migration as executed.

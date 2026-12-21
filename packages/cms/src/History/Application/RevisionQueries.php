@@ -27,9 +27,15 @@ final readonly class RevisionQueries implements RevisionReader
     /** @return list<RevisionView> */
     public function list(string $type, string $id): array
     {
-        $this->current($type, $id);
+        return $this->overview($type, $id)[1];
+    }
 
-        return array_map($this->view(...), $this->revisions->forContent($type, $id));
+    /** @return array{RevisionDocument, list<RevisionView>} */
+    public function overview(string $type, string $id): array
+    {
+        $current = $this->current($type, $id);
+
+        return [$current, array_map($this->view(...), $this->revisions->forContent($type, $id))];
     }
 
     public function get(string $type, string $id, string $revisionId): RevisionView

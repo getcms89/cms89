@@ -14,6 +14,7 @@ use Cms89\Classifieds\Domain\ListingStatus;
 use Cms89\Classifieds\Domain\Topic;
 use Cms89\Classifieds\Domain\TopicRepository;
 use Cms89\Classifieds\Infrastructure\ClassifiedsAiModeration;
+use Cms89\Classifieds\UI\BrowseQuery;
 use Cms89\Classifieds\UI\ContactType;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -75,6 +76,13 @@ final class ClassifiedsPluginTest extends WebTestCase
         }
     }
 
+    public function testWeekStartsAtMidnightEvenWhenTodayStartedAtOne(): void
+    {
+        $now = new \DateTimeImmutable('2031-09-07 12:00 America/Santiago');
+        $since = (new BrowseQuery(classifiedsPeriod: 'week'))->since($now, 'America/Santiago');
+        self::assertSame('2031-09-01 00:00', $since?->format('Y-m-d H:i'));
+    }
+
     public function testSubmissionModerationContactAndWithdrawalThroughTheWebsite(): void
     {
         $this->browser->request('GET', '/features/classifieds');
@@ -90,9 +98,12 @@ final class ClassifiedsPluginTest extends WebTestCase
         self::assertSelectorNotExists('[name="classifieds_listing[pickup]"]');
         $fields = [
             'title' => 'Vintage bicycle', 'description' => 'A blue bicycle in good working order.', 'author' => 'Neighborhood cyclist',
+            'currency' => $crawler->filter('input[name="classifieds_listing[currency]"]')->attr('value'),
             'price' => '45,50', 'itemCondition' => 'good',
             '_token' => $crawler->filter('input[name="classifieds_listing[_token]"]')->attr('value'),
         ];
+        $this->browser->request('POST', '/classifieds/new/sale', ['classifieds_listing' => ['currency' => 'OLD'] + $fields]);
+        self::assertResponseStatusCodeSame(409);
         $this->fixture = tempnam(sys_get_temp_dir(), 'cms89-listing-photo-');
         imagepng(imagecreatetruecolor(8, 8), $this->fixture);
         $file = new UploadedFile($this->fixture, 'bicycle.png', 'image/png', test: true);
@@ -164,8 +175,14 @@ final class ClassifiedsPluginTest extends WebTestCase
             ]);
             self::assertResponseStatusCodeSame(422);
         }
-        $this->browser->submitForm('Send reply', ['classifieds_contact[email]' => 'visitor@example.test', 'classifieds_contact[message]' => 'Is it still available?']);
-        self::assertResponseStatusCodeSame(503);
+        $dsn = $_SERVER['MAILER_DSN'];
+        try {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = 'null://null';
+            $this->browser->submitForm('Send reply', ['classifieds_contact[email]' => 'visitor@example.test', 'classifieds_contact[message]' => 'Is it still available?']);
+            self::assertResponseStatusCodeSame(503);
+        } finally {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = $dsn;
+        }
 
         $this->login(self::OWNER);
         $this->browser->request('GET', '/account/classifieds/'.$id.'/edit');
@@ -192,6 +209,41 @@ final class ClassifiedsPluginTest extends WebTestCase
     {
         $form = self::getContainer()->get(FormFactoryInterface::class)->create(ContactType::class, null, ['language' => 'fr', 'csrf_protection' => false]);
         self::assertSame('Laissez ce champ vide', $form->createView()->children['protection']->children['reference']->vars['label']);
+    }
+
+    public function testTopicChangesAfterFormValidationBlockTheListingWrite(): void
+    {
+        $this->enable();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $topic = new Topic('equipment', 'Equipment');
+        $em->persist($topic);
+        $em->flush();
+        $owner = self::getContainer()->get(ActiveAccounts::class)->idByEmail(self::OWNER);
+        $now = new \DateTimeImmutable();
+        $content = new ListingContent('Looking for tools', 'Looking for garden tools.', 'Neighbour');
+        $listing = new Listing($owner, Category::Wanted, 'EUR', $now, $content, $topic);
+        $writer = new \Doctrine\ORM\EntityManager(\Doctrine\DBAL\DriverManager::getConnection($em->getConnection()->getParams()), $em->getConfiguration());
+        $writer->find(Topic::class, 'equipment')->revise('Equipment', '', false);
+        $writer->flush();
+        try {
+            self::getContainer()->get(\Cms89\Classifieds\Application\ListingWorkflow::class)->save($listing, $content, [], [], $now, topic: $topic);
+            self::fail('A listing must not use a stale topic.');
+        } catch (\Cms89\Classifieds\Domain\ListingConflict) {
+            self::assertNull($em->find(Listing::class, $listing->getId()));
+        }
+    }
+
+    public function testTheTopicPickerPreservesTheSlugZero(): void
+    {
+        $this->enable();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $em->persist(new Topic('0', '0'));
+        $em->flush();
+        $this->login(self::OWNER);
+        $this->browser->request('GET', '/classifieds/new?intent=sale&topic=0&select=1');
+        self::assertResponseRedirects('/classifieds/new/sale?topic=0');
+        $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
     }
 
     public function testAdminsConfigureTopicsAndMembersCanOnlySaveFieldsOfTheSelectedTopic(): void
@@ -466,7 +518,7 @@ final class ClassifiedsPluginTest extends WebTestCase
         $em->flush();
 
         $pages = self::getContainer()->get(PageEditor::class);
-        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Petites annonces', 'annonces', [
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Petites annonces', '0', [
             'version' => 1, 'type' => 'doc', 'content' => [
                 ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Le voisinage']]],
                 ['type' => 'dynamicBlock', 'attrs' => ['name' => 'classifieds.listings', 'settings' => []]],
@@ -477,12 +529,12 @@ final class ClassifiedsPluginTest extends WebTestCase
         $site->save($site->get()->version, null, [[
             'id' => bin2hex(random_bytes(16)), 'type' => 'page', 'target' => $page->id, 'label' => 'Annonces', 'children' => [],
         ]]);
-        $this->browser->request('GET', '/annonces?classifiedsCategory=help&classifiedsSearch=partage');
+        $this->browser->request('GET', '/0?classifiedsCategory=help&classifiedsSearch=partage');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-classifieds-board]', 'Déposer une annonce');
         self::assertSelectorTextContains('[data-classifieds-results]', $visible->getTitle());
         self::assertSelectorTextNotContains('[data-classifieds-results]', $expired->getTitle());
-        $mounted = '/annonces/listings/'.$visible->getId();
+        $mounted = '/0/listings/'.$visible->getId();
         self::assertSelectorExists('a[href="'.$mounted.'"]');
         $this->browser->request('GET', $mounted);
         self::assertResponseIsSuccessful();
@@ -490,8 +542,8 @@ final class ClassifiedsPluginTest extends WebTestCase
         self::assertSelectorTextSame('main h1', $visible->getTitle());
         self::assertSelectorTextNotContains('main', 'Le voisinage');
         self::assertSelectorNotExists('[data-classifieds-board], .embedded-block');
-        self::assertSelectorExists('.public-breadcrumbs a[href="/annonces"]');
-        self::assertSelectorExists('[data-site-navigation] a[href="/annonces"][aria-current="location"]');
+        self::assertSelectorExists('.public-breadcrumbs a[href="/0"]');
+        self::assertSelectorExists('[data-site-navigation] a[href="/0"][aria-current="location"]');
         self::assertSelectorTextContains('.classifieds-record-main', 'Proposition de jardinage.');
         self::assertSelectorTextContains('.classifieds-record-practical', 'Type d’entraide');
         self::assertSelectorExists('link[rel="canonical"][href$="'.$mounted.'"]');
@@ -502,16 +554,16 @@ final class ClassifiedsPluginTest extends WebTestCase
         self::assertSelectorTextNotContains('main', 'Le voisinage');
         self::assertSelectorExists('main .classifieds-panel form[name="classifieds_contact"]');
         self::assertSelectorExists('.public-breadcrumbs a[href="'.$mounted.'"]');
-        $this->browser->request('GET', '/annonces/listings/new');
-        self::assertResponseRedirects('/login?_target_path=/annonces/listings/new');
-        $this->browser->request('GET', '/annonces/listings/new/help');
-        self::assertResponseRedirects('/login?_target_path=/annonces/listings/new/help', 303);
+        $this->browser->request('GET', '/0/listings/new');
+        self::assertResponseRedirects('/login?_target_path=/0/listings/new');
+        $this->browser->request('GET', '/0/listings/new/help');
+        self::assertResponseRedirects('/login?_target_path=/0/listings/new/help', 303);
         $this->login(self::OWNER);
-        $this->browser->request('GET', '/annonces/listings/new');
+        $this->browser->request('GET', '/0/listings/new');
         self::assertSelectorTextSame('main h1', 'Déposer une annonce');
         self::assertSelectorTextNotContains('main', 'Le voisinage');
-        self::assertSelectorExists('main .classifieds-panel a[href="/annonces/listings/new/help"]');
-        $this->browser->request('GET', '/annonces/listings/new/help');
+        self::assertSelectorExists('main .classifieds-panel a[href="/0/listings/new/help"]');
+        $this->browser->request('GET', '/0/listings/new/help');
         self::assertSelectorTextSame('main h1', 'Déposer une annonce');
         self::assertSelectorExists('main .classifieds-panel form[name="classifieds_listing"]');
         $this->browser->request('GET', '/missing/listings/'.$visible->getId());
@@ -522,7 +574,7 @@ final class ClassifiedsPluginTest extends WebTestCase
 
         $plugins = self::getContainer()->get(PluginManager::class);
         $plugins->disable('classifieds', $plugins->get('classifieds')->version);
-        $this->browser->request('GET', '/annonces');
+        $this->browser->request('GET', '/0');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('[data-classifieds-board]');
         $this->browser->request('GET', '/classifieds/'.$visible->getId());

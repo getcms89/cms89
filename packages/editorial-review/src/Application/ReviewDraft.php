@@ -7,6 +7,7 @@ namespace Cms89\EditorialReview\Application;
 use Cms89\Cms\Ai\Contracts\AiConfiguration;
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\ReviewDraft as SavedDraft;
 use Cms89\Cms\Publishing\Contracts\ReviewDrafts;
 use Cms89\Cms\Shared\Error\UserFacingError;
@@ -26,6 +27,7 @@ final readonly class ReviewDraft
         private DraftReviews $reviews,
         private LockFactory $locks,
         private AiSettings $ai,
+        private PublicationOperations $publishing,
     ) {
     }
 
@@ -99,7 +101,7 @@ final readonly class ReviewDraft
         $lock = $this->locks->createLock(PluginManager::CHANGE_LOCK);
         $lock->acquire(true);
         try {
-            return $this->reviews->transactional(function () use ($type, $id, $draft, $hash, $usageVersion, $configuration, $findings): array {
+            return $this->publishing->withContentLock($type, $id, function () use ($type, $id, $draft, $hash, $usageVersion, $configuration, $findings): array {
                 $current = $this->plugins->get(EditorialReviewPlugin::ID);
                 if (!$this->plugins->isEnabled(EditorialReviewPlugin::ID)) {
                     throw new \OutOfBoundsException('Editorial review was turned off.');

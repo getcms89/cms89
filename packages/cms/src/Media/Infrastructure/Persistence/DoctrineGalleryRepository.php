@@ -9,6 +9,7 @@ use Cms89\Cms\Media\Domain\Gallery;
 use Cms89\Cms\Media\Domain\GalleryRepository;
 use Cms89\Cms\Shared\Persistence\JsonText;
 use Cms89\Cms\Shared\Persistence\LikePattern;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\QueryBuilder;
@@ -29,6 +30,7 @@ final readonly class DoctrineGalleryRepository implements GalleryRepository
     public function save(Gallery $gallery): void
     {
         try {
+            VersionedWrite::touch($this->em, $gallery, $gallery->getUpdatedAt());
             $this->em->persist($gallery);
             $this->em->flush();
         } catch (OptimisticLockException) {

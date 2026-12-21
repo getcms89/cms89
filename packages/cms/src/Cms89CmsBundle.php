@@ -19,6 +19,14 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
  */
 final class Cms89CmsBundle extends AbstractBundle
 {
+    public function boot(): void
+    {
+        if ('prod' === $this->container->getParameter('kernel.environment')
+            && in_array(trim((string) $this->container->getParameter('kernel.secret')), ['', 'local-development-only-change-in-production'], true)) {
+            throw new \LogicException('Configure a unique APP_SECRET before running CMS89 in production.');
+        }
+    }
+
     public function prependExtension(ContainerConfigurator $configurator, ContainerBuilder $container): void
     {
         $path = $this->getPath();
@@ -53,6 +61,7 @@ final class Cms89CmsBundle extends AbstractBundle
                 'ai_provider_test' => ['policy' => 'sliding_window', 'limit' => 10, 'interval' => '1 hour'],
                 // Anyone may register an AI app for sign-in; unused registrations are removed after a day.
                 // Hosted apps such as Claude register from shared addresses, so the limit leaves room for many editors.
+                'mcp_token_exchange' => ['policy' => 'sliding_window', 'limit' => 120, 'interval' => '1 minute'],
                 'mcp_client_registration' => ['policy' => 'sliding_window', 'limit' => 60, 'interval' => '1 hour'],
             ],
         ]);

@@ -14,10 +14,14 @@ final readonly class ArchiveReader
 {
     public const MAX_ZIP_BYTES = 268435456;
     public const MAX_EXPANDED_BYTES = 1073741824;
+    private const MAX_LOCAL_BYTES = 64 * self::MAX_EXPANDED_BYTES;
     private const MAX_JSON_BYTES = 52428800;
 
-    public function __construct(private Filesystem $files, private LoggerInterface $logger = new NullLogger())
-    {
+    public function __construct(
+        private Filesystem $files,
+        private LoggerInterface $logger = new NullLogger(),
+        private int $maxLocalBytes = self::MAX_LOCAL_BYTES,
+    ) {
     }
 
     /** Calls the reader only after every file and checksum has been validated. */
@@ -63,6 +67,9 @@ final readonly class ArchiveReader
                 $total += $size;
                 if ($isTable || 'content.json' === $name) {
                     $tableBytes += $size;
+                }
+                if (!$uploaded && $total > $this->maxLocalBytes) {
+                    throw new UserFacingError('The local archive exceeds its expanded size limit.');
                 }
                 if ($uploaded && ($total > self::MAX_EXPANDED_BYTES || $tableBytes > self::MAX_JSON_BYTES || $size > 65536 && $size > max(1, $stat['comp_size']) * 250)) {
                     throw new UserFacingError('The archive exceeds its expanded size or compression limits.');

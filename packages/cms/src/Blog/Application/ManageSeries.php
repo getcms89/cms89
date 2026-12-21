@@ -86,9 +86,6 @@ final readonly class ManageSeries implements SeriesCatalog
         if ($item->getVersion() !== $version) {
             throw new UserFacingError('This series changed. Reload it before deleting.');
         }
-        if ($this->series->members($id, false)) {
-            throw new UserFacingError('Remove this series from its posts before deleting it.');
-        }
         $this->series->remove($item);
     }
 }

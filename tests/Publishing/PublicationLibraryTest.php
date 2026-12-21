@@ -16,10 +16,12 @@ use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\MockClock;
 
+#[Group('database')]
 final class PublicationLibraryTest extends WebTestCase
 {
     public static function libraries(): iterable
@@ -53,7 +55,7 @@ final class PublicationLibraryTest extends WebTestCase
                 ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Body content.']]],
             ]];
             $draft = $editor->save(bin2hex(random_bytes(16)), 0, 'Ordinary draft', 'ordinary-draft', $document);
-            $live = $editor->save(bin2hex(random_bytes(16)), 0, 'Live original', 'live-original', $document);
+            $live = $editor->save(bin2hex(random_bytes(16)), 0, 'Scheduled Update', 'live-original', $document);
             $live = $editor->publish($live->id, $live->version);
             $live = $editor->save($live->id, $live->version, 'Scheduled update', 'live-original', $document);
             $future = $clock->now()->modify('+1 hour');

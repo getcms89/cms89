@@ -38,6 +38,7 @@ final class ThemeSidebarPublicationTest extends KernelTestCase
     protected function setUp(): void
     {
         $config = ORMSetup::createConfig(true);
+        $config->setUseSchemaEditorApi(true);
         $config->enableNativeLazyObjects(true);
         $config->setMetadataDriverImpl(new SimplifiedXmlDriver([dirname(__DIR__, 3).'/packages/cms/src/Themes/Infrastructure/Persistence/Mapping' => 'Cms89\\Cms\\Themes\\Domain']));
         $this->em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), $config);

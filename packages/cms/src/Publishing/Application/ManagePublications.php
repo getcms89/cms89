@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Publishing\Application;
 
+use Cms89\Cms\Publishing\Contracts\PreviewConflict;
 use Cms89\Cms\Publishing\Contracts\PublicationDraft;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Publishing\Domain\DraftPreview;
@@ -17,9 +19,11 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(PublicationWorkflow::class)]
-final class ManagePublications implements PublicationWorkflow
+#[AsAlias(PublicationOperations::class)]
+final class ManagePublications implements PublicationOperations
 {
     private ?string $executing = null;
+    private ?string $locked = null;
 
     public function __construct(
         private readonly PublicationSources $sources,
@@ -82,7 +86,7 @@ final class ManagePublications implements PublicationWorkflow
 
     public function whileUnscheduled(string $type, string $id, callable $save): mixed
     {
-        return $this->locked($type, $id, function () use ($type, $id, $save): mixed {
+        return $this->withContentLock($type, $id, function () use ($type, $id, $save): mixed {
             if (null !== $this->records->schedule($type, $id)) {
                 throw new UserFacingError('This draft has a publication schedule. Ask the editor to review it in the CMS before making changes.');
             }
@@ -98,7 +102,7 @@ final class ManagePublications implements PublicationWorkflow
         \DateTimeImmutable $at,
         ?string $scheduleRevision = null,
     ): array {
-        $this->locked($type, $id, function () use ($type, $id, $at, $version, $scheduleRevision): void {
+        $this->withContentLock($type, $id, function () use ($type, $id, $at, $version, $scheduleRevision): void {
             $item = $this->expectSchedule($type, $id, $scheduleRevision);
             if ($at <= $this->clock->now()) {
                 throw new UserFacingError('Choose a publication time in the future.');
@@ -117,7 +121,7 @@ final class ManagePublications implements PublicationWorkflow
 
     public function cancel(string $type, string $id, ?string $scheduleRevision = null): void
     {
-        $this->locked($type, $id, function () use ($type, $id, $scheduleRevision): void {
+        $this->withContentLock($type, $id, function () use ($type, $id, $scheduleRevision): void {
             if ($item = $this->expectSchedule($type, $id, $scheduleRevision)) {
                 $this->records->removeSchedule($item);
             }
@@ -126,23 +130,39 @@ final class ManagePublications implements PublicationWorkflow
 
     public function publishNow(string $type, string $id, ?string $scheduleRevision, callable $publish): mixed
     {
-        return $this->locked($type, $id, function () use ($type, $id, $scheduleRevision, $publish): mixed {
+        return $this->withContentLock($type, $id, function () use ($type, $id, $scheduleRevision, $publish): mixed {
             $this->expectSchedule($type, $id, $scheduleRevision);
 
-            return $publish();
+            $result = $publish();
+            // Idempotent transitions may emit no event, but a confirmed schedule
+            // must still be cancelled in this transaction.
+            if (null !== $scheduleRevision) {
+                $this->changed($type, $id);
+            }
+
+            return $result;
         });
     }
 
     public function share(string $type, string $id, int $version, int $days = 7): array
     {
+        return $this->sharePreview($type, $id, $version, $days, false);
+    }
+
+    public function shareIfCurrent(string $type, string $id, int $version, int $days, ?string $previewId): array
+    {
+        return $this->sharePreview($type, $id, $version, $days, $previewId);
+    }
+
+    /** @return array<string, mixed> */
+    private function sharePreview(string $type, string $id, int $version, int $days, string|false|null $previewId): array
+    {
         if ($days < 1 || $days > 30) {
             throw new UserFacingError('Preview links can last from one to thirty days.');
         }
-        $this->locked($type, $id, function () use ($type, $id, $version, $days): void {
+        $this->withContentLock($type, $id, function () use ($type, $id, $version, $days, $previewId): void {
             $draft = $this->draft($type, $id, $version);
-            if ($old = $this->records->preview($type, $id)) {
-                $this->records->removePreview($old);
-            }
+            $this->removePreview($type, $id, $previewId);
             $this->records->savePreview(new DraftPreview($type, $id, $draft->title, $draft->version, $draft->snapshot, $this->clock->now()->modify('+'.$days.' days')));
         });
 
@@ -151,11 +171,25 @@ final class ManagePublications implements PublicationWorkflow
 
     public function revoke(string $type, string $id): void
     {
-        $this->locked($type, $id, function () use ($type, $id): void {
-            if ($item = $this->records->preview($type, $id)) {
-                $this->records->removePreview($item);
-            }
-        });
+        $this->withContentLock($type, $id, fn () => $this->removePreview($type, $id, false));
+    }
+
+    public function revokeIfCurrent(string $type, string $id, ?string $previewId): void
+    {
+        $this->withContentLock($type, $id, fn () => $this->removePreview($type, $id, $previewId));
+    }
+
+    /** Legacy calls are unconditional (false). A null ID expects no active preview. */
+    private function removePreview(string $type, string $id, string|false|null $previewId): void
+    {
+        $preview = $this->records->preview($type, $id);
+        $activeId = $preview?->isActive($this->clock->now()) ? $preview->id : null;
+        if (false !== $previewId && $activeId !== $previewId) {
+            throw new PreviewConflict();
+        }
+        if ($preview) {
+            $this->records->removePreview($preview);
+        }
     }
 
     public function changed(string $type, string $id): void
@@ -172,6 +206,21 @@ final class ManagePublications implements PublicationWorkflow
     }
 
     public function publishDue(): array
+    {
+        $backup = $this->locks->createLock('cms89.content-backup', 1800);
+        if (!$backup->acquireRead()) {
+            // Leave due items untouched for the next worker run.
+            return ['published' => 0, 'failed' => 0];
+        }
+        try {
+            return $this->publishBatch();
+        } finally {
+            $backup->release();
+        }
+    }
+
+    /** @return array{published: int, failed: int} */
+    private function publishBatch(): array
     {
         $result = ['published' => 0, 'failed' => 0];
         foreach ($this->records->due($this->clock->now()) as $row) {
@@ -236,14 +285,31 @@ final class ManagePublications implements PublicationWorkflow
      *
      * @return T
      */
-    private function locked(string $type, string $id, callable $action): mixed
+    public function withContentLock(string $type, string $id, callable $action): mixed
     {
-        $lock = $this->locks->createLock('publishing.'.$type.'.'.$id, 300);
+        // MCP holds this same lock from the draft lookup through the receipt commit.
+        $key = 'publishing.'.$type.'.'.$id;
+        if ($key === $this->locked) {
+            return $action();
+        }
+        $lock = $this->locks->createLock($key, 300);
         if (!$lock->acquire()) {
             throw new UserFacingError('This publication is being updated. Try again in a moment.');
         }
         try {
-            return $this->records->transaction($action);
+            // A restore can replace the draft between a plain SELECT and the schedule or preview INSERT.
+            $backup = $this->locks->createLock('cms89.content-backup', 1800);
+            if (!$backup->acquireRead()) {
+                throw new UserFacingError('A backup or restore is running. Try again shortly.');
+            }
+            $previous = $this->locked;
+            $this->locked = $key;
+            try {
+                return $this->records->transaction($action);
+            } finally {
+                $this->locked = $previous;
+                $backup->release();
+            }
         } finally {
             $lock->release();
         }

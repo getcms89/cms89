@@ -5,12 +5,22 @@ declare(strict_types=1);
 namespace Cms89\Cms\Content\Contracts;
 
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\JsonValue;
 
 final class SeoMetadata
 {
     public static function defaults(): array
     {
         return ['title' => '', 'description' => '', 'socialTitle' => '', 'socialDescription' => '', 'socialImage' => null, 'noIndex' => false];
+    }
+
+    /**
+     * @param array<string, mixed> $draft
+     * @param array<string, mixed> $published
+     */
+    public static function matches(array $draft, array $published): bool
+    {
+        return JsonValue::equals($draft ?: self::defaults(), $published ?: self::defaults());
     }
 
     public static function normalize(array $data, DocumentFormat $documents): array

@@ -90,6 +90,7 @@
 'This category is empty and can be deleted.': 'Cette catégorie est vide et peut être supprimée.'
 'Reload confirmation': 'Recharger la confirmation'
 'Invite an owner': 'Inviter un propriétaire'
+'Configure email delivery and the site URL before sending invitations.': 'Configurez l’envoi des e-mails et l’URL du site avant d’envoyer des invitations.'
 'Send invitation': 'Envoyer l’invitation'
 'Revoke invitation': 'Révoquer l’invitation'
 'Ownership invitation revoked.': 'Invitation révoquée.'
@@ -142,3 +143,4 @@
 'Sign in with the invited address to accept the invitation.': 'Connectez-vous avec l’adresse invitée pour accepter l’invitation.'
 'No matching entries. Try a different keyword.': 'Aucune fiche trouvée. Essayez un autre mot-clé.'
 'No published entries in this category.': 'Aucune fiche publiée dans cette catégorie.'
+'We could not send the verification email. Try again later.': 'Impossible d’envoyer le message de vérification. Réessayez plus tard.'

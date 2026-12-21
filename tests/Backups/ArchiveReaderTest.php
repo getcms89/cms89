@@ -6,6 +6,7 @@ namespace App\Tests\Backups;
 
 use Cms89\Cms\Backups\Application\ArchiveReader;
 use Cms89\Cms\Backups\Contracts\BackupReviewChanged;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -14,6 +15,15 @@ use Symfony\Component\Filesystem\Filesystem;
 final class ArchiveReaderTest extends KernelTestCase
 {
     private const ARCHIVE = __DIR__.'/fixtures/content-v1.zip';
+
+    public function testLocalRestoreChecksItsOwnExpansionLimitBeforeCallingTheReader(): void
+    {
+        $reader = new ArchiveReader(new Filesystem(), maxLocalBytes: 1);
+
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('local archive exceeds its expanded size limit');
+        $reader->read(self::ARCHIVE, static fn () => self::fail('Oversized archive reached restore.'), uploaded: false);
+    }
 
     public function testCleanupFailureDoesNotHideASuccessfulResult(): void
     {

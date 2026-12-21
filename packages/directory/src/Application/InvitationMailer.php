@@ -9,6 +9,8 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 interface InvitationMailer
 {
+    public function available(): bool;
+
     /**
      * Sends the link that lets the recipient manage the entry.
      *

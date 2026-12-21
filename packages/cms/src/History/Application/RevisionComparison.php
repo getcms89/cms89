@@ -13,7 +13,13 @@ final readonly class RevisionComparison
     {
     }
 
-    /** @return list<array{label: string, before: string, after: string, changed: bool}> */
+    /**
+     * @param array<string, mixed>                 $before
+     * @param array<string, mixed>                 $after
+     * @param array<string, array<string, string>> $valueLabels
+     *
+     * @return list<array{label: string, before: string, after: string, changed: bool}>
+     */
     public function compare(array $before, array $after, array $valueLabels = []): array
     {
         if (array_key_exists('sidebar', $before) || array_key_exists('sidebar', $after)) {
@@ -33,6 +39,12 @@ final readonly class RevisionComparison
         return $rows;
     }
 
+    /**
+     * @param array<string, mixed>                 $snapshot
+     * @param array<string, array<string, string>> $valueLabels
+     *
+     * @return array<string, string>
+     */
     private function fields(array $snapshot, array $valueLabels): array
     {
         $fields = [
@@ -44,6 +56,9 @@ final readonly class RevisionComparison
             'Show publication date' => ($snapshot['showDate'] ?? true) ? 'Yes' : 'No',
         ];
         if (array_key_exists('excerpt', $snapshot)) {
+            $seriesId = $snapshot['reading']['seriesId'] ?? null;
+            $fields['Series'] = null === $seriesId ? 'None' : ($valueLabels['series'][$seriesId] ?? 'Unavailable series ('.substr($seriesId, 0, 8).')');
+            $fields['Show table of contents'] = ($snapshot['reading']['showToc'] ?? false) ? 'Yes' : 'No';
             $fields['Excerpt'] = $snapshot['excerpt'];
             $fields['Featured image'] = null === ($snapshot['featuredImage'] ?? null) ? 'None' : $this->describe($snapshot['featuredImage']);
             $fields['Categories and tags'] = implode("\n", array_map(
@@ -64,13 +79,17 @@ final readonly class RevisionComparison
         return $fields;
     }
 
+    /** @param array<string, mixed> $document */
     private function layout(array $document): string
     {
         $lines = [];
-        $visit = function (array $node, int $depth = 0) use (&$visit, &$lines): void {
+        $offset = 0;
+        $visit = function (array $node, int $depth = 0) use (&$visit, &$lines, &$offset): void {
             if ('text' === $node['type']) {
+                $start = $offset + 1;
+                $offset += mb_strlen($node['text']);
                 if ([] !== ($node['marks'] ?? [])) {
-                    $lines[] = str_repeat('  ', $depth).'Text styling: '.implode(', ', array_map(
+                    $lines[] = str_repeat('  ', $depth).sprintf('Text styling (characters %d-%d): ', $start, $offset).implode(', ', array_map(
                         fn (array $mark): string => $this->label($mark['type']).([] !== ($mark['attrs'] ?? []) ? ' ('.$this->describe($mark['attrs']).')' : ''),
                         $node['marks'],
                     ));
@@ -99,6 +118,7 @@ final readonly class RevisionComparison
         return implode("\n", $lines);
     }
 
+    /** @param array<array-key, mixed> $values */
     private function describe(array $values): string
     {
         $parts = [];

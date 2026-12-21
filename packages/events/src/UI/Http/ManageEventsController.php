@@ -34,13 +34,17 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 final class ManageEventsController extends AbstractController
 {
+    private const TIMEZONE_LOCK = 'cms89.events.timezone';
+
     public function __construct(
+        private readonly LockFactory $locks,
         private readonly Events $events,
         private readonly PluginListContext $list,
         private readonly PluginManager $plugins,
@@ -63,14 +67,26 @@ final class ManageEventsController extends AbstractController
         $form = $this->createForm(CalendarSettingsForm::class, [...$plugin->settings, 'version' => (string) $plugin->version])->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
+            $timezoneLock = null;
             try {
                 $values = $form->getData();
-                $this->plugins->configure(EventsPlugin::ID, (int) $values['version'], array_diff_key($values, ['version' => true]));
+                $save = fn () => $this->plugins->configure(EventsPlugin::ID, (int) $values['version'], array_diff_key($values, ['version' => true]));
+                if ($plugin->settings['timezone'] !== $values['timezone']) {
+                    $timezoneLock = $this->locks->createLock(self::TIMEZONE_LOCK);
+                    if (!$timezoneLock->acquire()) {
+                        throw new PluginConflict();
+                    }
+                    $this->events->changeCalendarTimezone(new \DateTimeZone($plugin->settings['timezone']), new \DateTimeZone($values['timezone']), $save);
+                } else {
+                    $save();
+                }
                 $this->addFlash('success', $this->settings->translate('Calendar settings saved.'));
 
                 return $this->redirectToRoute('admin_events', $query->parameters() + $this->list->parameters(), status: Response::HTTP_SEE_OTHER);
             } catch (PluginConflict|UserFacingError $error) {
                 $form->addError(new FormError($error->getMessage()));
+            } finally {
+                $timezoneLock?->release();
             }
         }
 
@@ -164,7 +180,7 @@ final class ManageEventsController extends AbstractController
                 throw $this->createAccessDeniedException();
             }
 
-            return $this->proposalGuide($mount);
+            return $this->proposalGuide($mount, false);
         }
 
         return $this->edit($request, null, false, $organizers, $mount);
@@ -197,8 +213,9 @@ final class ManageEventsController extends AbstractController
         $listContext += $pluginContext;
         $location = 1 === count($organizers) ? reset($organizers)->address : '';
         $data = $event?->details() ?? new EventDetails(location: $location);
+        $timezone = $this->settings->timezone();
         $form = $this->createForm(EventForm::class, $data, [
-            'timezone' => $this->settings->timezone(),
+            'timezone' => $timezone,
             'csrf_token_id' => 'event:'.($administrator ? 'staff:' : 'member:').($event?->id() ?? 'new'),
             'administrator' => $administrator, 'version' => $event?->version(), 'organizers' => $organizers, 'cover' => $event?->cover(),
             'status' => $event?->status() ?? ($administrator ? EventStatus::Published : EventStatus::Pending),
@@ -206,7 +223,12 @@ final class ManageEventsController extends AbstractController
 
         $responseStatus = $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK;
         if ($form->isSubmitted() && $form->isValid()) {
+            $timezoneLock = $this->locks->createLock(self::TIMEZONE_LOCK);
             try {
+                // A form bound before a calendar change still contains dates in the previous timezone.
+                if ($form->get('timezone')->getData() !== $timezone || !$timezoneLock->acquireRead() || $timezone !== $this->settings->timezone()) {
+                    throw new EventConflict();
+                }
                 $version = null !== $event ? (int) $form->get('version')->getData() : null;
                 $cancelButton = $form->has('cancel') ? $form->get('cancel') : null;
                 $cancel = $cancelButton instanceof ClickableInterface && $cancelButton->isClicked();
@@ -243,6 +265,8 @@ final class ManageEventsController extends AbstractController
                 $form->addError(new FormError($this->settings->translate('This event changed. Reload before editing again.')));
             } catch (UserFacingError $error) {
                 $form->addError(new FormError($this->settings->translate($error->getMessage())));
+            } finally {
+                $timezoneLock->release();
             }
         }
 
@@ -280,7 +304,7 @@ final class ManageEventsController extends AbstractController
             ? null : new EventCover($current->assetId, $alt);
     }
 
-    private function proposalGuide(?BlockPage $mount): Response
+    private function proposalGuide(?BlockPage $mount, ?bool $canSubmit = null): Response
     {
         $calendarUrl = $mount->url ?? $this->calendarUrl();
         $contact = null;
@@ -290,7 +314,7 @@ final class ManageEventsController extends AbstractController
 
         return $this->render('@Cms89Events/propose.html.twig', $this->view() + [
             'calendarUrl' => $calendarUrl, 'submissionUrl' => $this->submissionUrl($mount), 'contactUrl' => $contact,
-            'can_submit' => [] !== $this->directory->owned(), 'directory_available' => $this->directory->available(),
+            'can_submit' => $canSubmit ?? $this->directory->hasOwned(), 'directory_available' => $this->directory->available(),
             'breadcrumb_parents' => [['label' => $mount->page->title ?? $this->settings->heading(), 'url' => $calendarUrl]],
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }

@@ -487,8 +487,101 @@ test('a recovered draft can be compared with newer server work and only an expli
     assert.equal(target.querySelector('[aria-label="Review recovered draft"]'), null);
 });
 
+for (const node of [
+    { type: 'futureBlock' },
+    { type: 'paragraph', attrs: { futureOption: 'local edit' }, content: [{ type: 'text', text: 'Welcome home' }] },
+]) {
+    test('an unsupported ' + node.type + ' draft remains downloadable without losing data', async (t) => {
+        const config = configuration();
+        const draft = { ...config.page, document: { version: 1, type: 'doc', content: [node] } };
+        window.localStorage.setItem(config.recoveryKey, JSON.stringify({ id: pageId, version: 3, draft }));
+        const { target, requests } = create(config);
+        await settle();
+        assert.equal(button(target, 'Restore local draft').disabled, true);
+        let downloaded;
+        t.mock.method(URL, 'createObjectURL', (blob) => {
+            downloaded = blob;
+            return 'blob:test';
+        });
+        t.mock.method(window.HTMLAnchorElement.prototype, 'click', () => {});
+        button(target, 'Download local copy').click();
+        assert.deepEqual(JSON.parse(await downloaded.text()), draft);
+        assert.ok(latestRecovery(config.recoveryKey));
+        assert.equal(requests.length, 0);
+    });
+}
+
+test('a rejected block restores neither metadata nor body and keeps the browser copy', async () => {
+    const config = configuration();
+    config.customBlocks = [{ name: 'example', label: 'Example', maxInstances: 1 }];
+    const block = { type: 'dynamicBlock', attrs: { name: 'example', settings: {} } };
+    const draft = {
+        ...config.page,
+        title: 'Local changes',
+        document: { version: 1, type: 'doc', content: [block, block] },
+    };
+    window.localStorage.setItem(config.recoveryKey, JSON.stringify({ id: pageId, version: 2, draft }));
+    const { target, requests } = create(config);
+    await settle();
+    button(target, 'Restore local draft').click();
+    await settle();
+    assert.match(target.textContent, /cannot be restored/);
+    assert.equal(target.querySelector('.document-title').value, config.page.title);
+    assert.match(target.querySelector('.ProseMirror').textContent, /Welcome home/);
+    assert.equal(JSON.parse(latestRecovery(config.recoveryKey)).draft.document.content.length, 2);
+    assert.equal(requests.length, 0);
+});
+
+test('a refused browser-only draft cannot change the identity of a new page', async () => {
+    const config = configuration({ version: 0, title: 'Events', slug: '' });
+    config.recoveryKey = 'test:display:new';
+    config.customBlocks = [{ name: 'example', label: 'Example', maxInstances: 1 }];
+    const block = { type: 'dynamicBlock', attrs: { name: 'example', settings: {} } };
+    const draft = {
+        ...config.page,
+        title: 'Other',
+        slug: 'other',
+        document: { version: 1, type: 'doc', content: [block, block] },
+    };
+    window.localStorage.setItem(config.recoveryKey, JSON.stringify({ id: 'b'.repeat(32), version: 0, draft }));
+    const { target, requests } = create(config, ({ options, payload }) =>
+        options.method === 'GET'
+            ? { ok: false, status: 404, json: async () => ({ message: 'Not saved' }) }
+            : { ok: true, status: 200, json: async () => ({ ...config.page, ...payload, version: 1 }) },
+    );
+    await settle();
+    button(target, 'Restore local draft').click();
+    await settle();
+    assert.match(target.textContent, /cannot be restored/);
+    button(target, 'Continue editing').click();
+    await settle();
+    await save(target);
+    assert.equal(requests.find(({ options }) => options.method === 'PUT').url, config.saveUrl);
+});
+
+test('a rejected switch back to the saved body keeps recovery review paused', async () => {
+    const config = configuration();
+    config.customBlocks = [{ name: 'example', label: 'Example', maxInstances: 1 }];
+    const block = { type: 'dynamicBlock', attrs: { name: 'example', settings: {} } };
+    const draft = { ...config.page, title: 'Browser copy' };
+    config.page.document = { version: 1, type: 'doc', content: [block, block] };
+    window.localStorage.setItem(config.recoveryKey, JSON.stringify({ id: pageId, version: 2, draft }));
+    const { target, requests } = create(config);
+    await settle();
+    button(target, 'Restore local draft').click();
+    await settle();
+    button(target, 'Review saved version').click();
+    await settle();
+    assert.match(target.textContent, /cannot be restored/);
+    assert.ok(button(target, 'Save recovered draft'));
+    assert.equal(target.querySelector('.document-title').value, 'Browser copy');
+    assert.equal(requests.length, 0);
+});
+
 test('choosing the server draft after reviewing the recovered copy sends no write', async () => {
     const config = configuration();
+    config.page.document.content[0].type = 'heading';
+    config.page.document.content[0].attrs = { level: 2 };
     window.localStorage.setItem(
         config.recoveryKey,
         JSON.stringify({
@@ -503,6 +596,7 @@ test('choosing the server draft after reviewing the recovered copy sends no writ
     await settle();
     button(target, 'Review saved version').click();
     await settle();
+    assert.equal(target.querySelector('.ProseMirror').lastElementChild.tagName, 'H2');
     button(target, 'Discard local copy').click();
     await settle();
     assert.equal(target.querySelector('.document-title').value, config.page.title);
@@ -2349,7 +2443,11 @@ test('malformed successful save responses preserve the draft and recovery until 
             status: 200,
             redirected: false,
             json: async () =>
-                fail ? malformed : { ...config.page, ...request.payload, version: request.payload.version + 1 },
+                fail
+                    ? malformed
+                    : request.options.method === 'GET'
+                      ? config.page
+                      : { ...config.page, ...request.payload, version: request.payload.version + 1 },
         }));
         await settle();
         await toggle(target, 'Show page title', false);
@@ -2362,7 +2460,8 @@ test('malformed successful save responses preserve the draft and recovery until 
         fail = false;
         button(target, 'Retry save').click();
         await settle();
-        assert.equal(requests[1].payload.version, 3);
+        assert.equal(requests[1].options.method, 'GET');
+        assert.equal(requests[2].payload.version, 3);
         assert.equal(target.querySelector('.editor-error[role="alert"]'), null);
         assert.equal(latestRecovery(config.recoveryKey), null);
     }
@@ -2548,6 +2647,7 @@ test('publication metadata uses its own response shape in the composed editor', 
     assert.equal(requests[0].options.method, 'GET');
     assert.deepEqual(requests[1].payload, {
         action: 'schedule',
+        timezone: 'Europe/Paris',
         version: 3,
         at: '2030-06-01T10:00',
         days: 7,
@@ -2940,4 +3040,216 @@ test('a concurrent review leaves matching feedback current and disabling the plu
     assert.ok(!target.textContent.includes('Review draft'));
     assert.match(target.textContent, /Editorial review is unavailable for this draft/);
     assert.equal(button(target, 'Publish').disabled, false);
+});
+
+for (const restore of [true, false]) {
+    test(
+        'a prefilled plugin page ' +
+            (restore
+                ? 'recovers an unsaved draft without offering a nonexistent server copy'
+                : 'autosaves after continuing past recovery'),
+        async () => {
+            const config = {
+                ...configuration({ version: 0, title: 'Events', slug: '' }),
+                recoveryKey: 'test:display:new',
+            };
+            const id = 'b'.repeat(32);
+            window.localStorage.setItem(
+                config.recoveryKey,
+                JSON.stringify({ id, version: 0, draft: { ...config.page, title: 'Offline', slug: 'offline' } }),
+            );
+            const { target, requests } = create(config, ({ options, payload }) =>
+                options.method === 'GET'
+                    ? { ok: false, status: 404, json: async () => ({ message: 'Not saved' }) }
+                    : {
+                          ok: true,
+                          status: 200,
+                          json: async () => ({ ...config.page, ...payload, id: restore ? id : pageId, version: 1 }),
+                      },
+            );
+            await settle();
+            if (restore) {
+                button(target, 'Restore local draft').click();
+                await settle();
+                assert.equal(target.querySelector('.document-title').value, 'Offline');
+                assert.doesNotMatch(target.querySelector('.recovery-banner').textContent, /Review saved version/);
+                button(target, 'Save recovered draft').click();
+                await settle();
+            } else {
+                button(target, 'Continue editing').click();
+                await new Promise((resolve) => setTimeout(resolve, 1250));
+            }
+            const writes = requests.filter(({ options }) => options.method === 'PUT');
+            assert.equal(writes.length, 1);
+            assert.equal(writes[0].payload.title, restore ? 'Offline' : 'Events');
+            assert.equal(writes[0].payload.version, 0);
+            assert.equal(writes[0].url, config.saveUrl.replace(pageId, restore ? id : pageId));
+            assert.equal(storedCopies(config.recoveryKey).length, restore ? 0 : 1);
+        },
+    );
+}
+
+for (const title of ['', 'Events']) {
+    test(
+        'reviewing two browser-only drafts can return to the original ' + (title ? 'plugin page' : 'blank page'),
+        async () => {
+            const config = { ...configuration({ version: 0, title, slug: '' }), recoveryKey: 'test:display:new' };
+            for (const letter of ['b', 'c']) {
+                const id = letter.repeat(32);
+                window.localStorage.setItem(
+                    config.recoveryKey + ':copy:' + id,
+                    JSON.stringify({
+                        id,
+                        version: 0,
+                        draft: {
+                            ...config.page,
+                            title: 'Draft ' + letter,
+                            slug: 'custom-' + letter,
+                            document: {
+                                version: 1,
+                                type: 'doc',
+                                content: [{ type: 'paragraph', content: [{ type: 'text', text: letter }] }],
+                            },
+                        },
+                    }),
+                );
+            }
+            const { target, requests } = create(config, ({ options, payload }) =>
+                options.method === 'GET'
+                    ? { ok: false, status: 404, json: async () => ({ message: 'Not saved' }) }
+                    : { ok: true, status: 200, json: async () => ({ ...config.page, ...payload, version: 1 }) },
+            );
+            await settle();
+            for (const letter of ['b', 'c']) {
+                const picker = target.querySelector('.recovery-banner select');
+                picker.selectedIndex = [...picker.options].findIndex((option) =>
+                    option.textContent.includes('Draft ' + letter),
+                );
+                picker.dispatchEvent(new window.Event('change', { bubbles: true }));
+                await settle();
+                button(target, 'Restore local draft').click();
+                await settle();
+                assert.equal(target.querySelector('.document-title').value, 'Draft ' + letter);
+                assert.equal(requests.at(-1).url, config.saveUrl.replace(pageId, letter.repeat(32)));
+                const editor = target.querySelector('.tiptap').editor;
+                assert.equal(editor.getText(), letter);
+                assert.equal(editor.can().undo(), false);
+                button(target, 'Back to browser drafts').click();
+                await settle();
+                assert.equal(target.querySelector('.document-title').value, title);
+                assert.equal(editor.can().undo(), false);
+                assert.equal(editor.can().redo(), false);
+                assert.equal(storedCopies(config.recoveryKey).length, 2);
+            }
+            assert.equal(requests.filter(({ options }) => options.method === 'PUT').length, 0);
+            button(target, 'Continue editing').click();
+            await settle();
+            if (!title) await enterTitle(target, 'Fresh');
+            await save(target);
+            const writes = requests.filter(({ options }) => options.method === 'PUT');
+            assert.equal(writes.length, 1);
+            assert.equal(writes[0].url, config.saveUrl);
+            assert.equal(writes[0].payload.title, title || 'Fresh');
+            assert.equal(writes[0].payload.slug, title ? 'events' : 'fresh');
+            assert.equal(storedCopies(config.recoveryKey).length, 2);
+        },
+    );
+}
+
+test('editing a recovered browser-only title preserves its custom slug', async () => {
+    const config = { ...configuration({ version: 0, title: '', slug: '' }), recoveryKey: 'test:display:new' };
+    const id = 'b'.repeat(32);
+    window.localStorage.setItem(
+        config.recoveryKey,
+        JSON.stringify({
+            id,
+            version: 0,
+            draft: { ...config.page, title: 'Offline', slug: 'custom-path' },
+        }),
+    );
+    const { target, requests } = create(config, ({ options, payload }) =>
+        options.method === 'GET'
+            ? { ok: false, status: 404, json: async () => ({ message: 'Not saved' }) }
+            : { ok: true, status: 200, json: async () => ({ ...config.page, ...payload, id, version: 1 }) },
+    );
+    await settle();
+    button(target, 'Restore local draft').click();
+    await settle();
+    await enterTitle(target, 'Changed title');
+    button(target, 'Save recovered draft').click();
+    await settle();
+    assert.equal(requests.at(-1).payload.slug, 'custom-path');
+});
+
+for (const version of [0, 3]) {
+    test('retry after reverting an offline change settles without writing, version ' + version, async () => {
+        const config = version ? configuration() : configuration({ version: 0, title: '', slug: '' });
+        const { target, requests } = create(config, ({ options }) => {
+            if (options.method === 'PUT') throw new Error('Offline');
+            return { ok: !!version, status: version ? 200 : 404, json: async () => config.page };
+        });
+        await settle();
+        await toggle(target, 'Show page title', false);
+        await save(target);
+        await toggle(target, 'Show page title', true);
+        button(target, 'Retry save').click();
+        await settle();
+        assert.deepEqual(
+            requests.map(({ options }) => options.method),
+            ['PUT', 'GET'],
+        );
+        assert.equal(target.querySelector('.editor-error[role="alert"]'), null);
+        assert.doesNotMatch(target.querySelector('.editor-save-status').textContent, /Saving|Unsaved/);
+    });
+}
+
+test('a lost save can be reconciled after the server omits default paragraph attributes', async () => {
+    const config = configuration();
+    let remote;
+    const { target, requests } = create(config, ({ options, payload }) => {
+        if (options.method === 'PUT') {
+            remote = { ...config.page, ...payload, version: 4 };
+            delete remote.document.content[0].attrs;
+            throw new Error('Response lost');
+        }
+        return { ok: true, status: 200, json: async () => remote };
+    });
+    await settle();
+    await enterTitle(target, 'Revised');
+    await save(target);
+    button(target, 'Retry save').click();
+    await settle();
+    assert.deepEqual(
+        requests.map(({ options }) => options.method),
+        ['PUT', 'GET'],
+    );
+    assert.equal(latestRecovery(config.recoveryKey), null);
+    assert.equal(target.querySelector('.editor-error[role="alert"]'), null);
+});
+
+test('returning from a failed recovered save never schedules a write of the old baseline', async () => {
+    const config = configuration();
+    window.localStorage.setItem(
+        config.recoveryKey,
+        JSON.stringify({
+            id: pageId,
+            version: 3,
+            draft: { ...config.page, title: 'Offline copy' },
+        }),
+    );
+    const { target, requests } = create(config, () => {
+        throw new Error('Disconnected');
+    });
+    await settle();
+    button(target, 'Restore local draft').click();
+    await settle();
+    button(target, 'Save recovered draft').click();
+    await settle();
+    button(target, 'Review saved version').click();
+    await settle();
+    button(target, 'Continue editing').click();
+    await new Promise((resolve) => setTimeout(resolve, 1250));
+    assert.equal(requests.length, 1);
+    assert.equal(target.querySelector('.document-title').value, config.page.title);
+    assert.equal(JSON.parse(latestRecovery(config.recoveryKey)).draft.title, 'Offline copy');
 });

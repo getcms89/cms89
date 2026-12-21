@@ -12,8 +12,8 @@ use Cms89\Cms\Blog\Contracts\PostMissing;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Content\Contracts\PageLibrary;
+use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
-use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Http\LibraryQuery;
@@ -82,7 +82,7 @@ final class AdminPostController extends AbstractController
         Request $request,
         PostEditor $posts,
         DeletePost $delete,
-        PublicationWorkflow $workflow,
+        PublicationOperations $workflow,
         #[MapQueryString(validationFailedStatusCode: 400)] LibraryQuery $query = new LibraryQuery(),
     ): Response {
         if (!$this->isCsrfTokenValid('post_'.$action.'_'.$id, $request->request->getString('_token'))) {
@@ -95,8 +95,8 @@ final class AdminPostController extends AbstractController
         try {
             match ($action) {
                 'publish' => $workflow->publishNow('post', $id, null, fn () => $posts->publish($id, (int) $version)),
-                'unpublish' => $posts->unpublish($id, (int) $version),
-                'delete' => $delete($id, (int) $version),
+                'unpublish' => $workflow->publishNow('post', $id, null, fn () => $posts->unpublish($id, (int) $version)),
+                'delete' => $workflow->withContentLock('post', $id, fn () => $delete($id, (int) $version)),
                 default => throw $this->createNotFoundException(),
             };
         } catch (EditConflict $e) {
@@ -104,7 +104,7 @@ final class AdminPostController extends AbstractController
         } catch (PostMissing) {
             throw $this->createNotFoundException();
         } catch (ScheduleConflict) {
-            $this->addFlash('error', 'This post has a publication schedule. Review it in the editor before publishing now.');
+            $this->addFlash('error', 'This post has a publication schedule. Review it in the editor before changing publication.');
 
             $parameters = $query->parameters();
 

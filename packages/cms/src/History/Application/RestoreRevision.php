@@ -14,12 +14,12 @@ final readonly class RestoreRevision
     {
     }
 
-    public function __invoke(string $type, string $id, string $revisionId, int $version): RevisionDocument
+    public function __invoke(string $type, string $id, string $revisionId, int $version, bool $skipUnavailable = false): RevisionDocument
     {
         $source = $this->sources->get($type);
-        $source->current($id);
+        $current = $source->current($id);
         $revision = $this->revisions->find($type, $id, $revisionId) ?? throw new RevisionMissing();
 
-        return $source->restore($id, $version, $revision->snapshot);
+        return $source->restore($id, $version, $skipUnavailable ? $current->withoutUnavailableAssignments($revision->snapshot) : $revision->snapshot);
     }
 }

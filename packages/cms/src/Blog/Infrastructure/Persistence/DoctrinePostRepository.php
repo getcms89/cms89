@@ -14,17 +14,24 @@ use Cms89\Cms\Blog\Domain\Post;
 use Cms89\Cms\Blog\Domain\PostRepository;
 use Cms89\Cms\Blog\Domain\PostStatus;
 use Cms89\Cms\Blog\Domain\PostTaxonomyReference;
+use Cms89\Cms\Blog\Domain\Series;
 use Cms89\Cms\Blog\Domain\TaxonomyTerm;
 use Cms89\Cms\Blog\Infrastructure\Media\PostMediaReferences;
 use Cms89\Cms\Blog\Infrastructure\Routing\BlogAddress;
 use Cms89\Cms\History\Contracts\RevisionRecorder;
 use Cms89\Cms\Identity\Contracts\CurrentIdentity;
+use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\SlugClaims;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Cms89\Cms\Site\Contracts\PublishedUrlHistory;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 #[AsAlias(PostRepository::class)]
@@ -39,6 +46,7 @@ final readonly class DoctrinePostRepository implements PostRepository
         private ?PublishedUrlHistory $urls = null,
         private ?EventDispatcherInterface $events = null,
         private ?BlogAddress $address = null,
+        private LockFactory $locks = new LockFactory(new FlockStore()),
     ) {
     }
 
@@ -51,7 +59,7 @@ final readonly class DoctrinePostRepository implements PostRepository
     {
         return $this->em->createQueryBuilder()->select('p')->from(Post::class, 'p')
             ->where('p.slug = :slug OR p.publishedSlug = :slug')->setParameter('slug', $slug)
-            ->setMaxResults(1)->getQuery()->getOneOrNullResult();
+            ->orderBy('p.id', 'ASC')->setMaxResults(1)->getQuery()->getOneOrNullResult();
     }
 
     public function findPublishedBySlug(string $slug): ?Post
@@ -122,14 +130,28 @@ final readonly class DoctrinePostRepository implements PostRepository
 
     public function save(Post $post): void
     {
+        $claims = new SlugClaims('blog_posts', $post->getSlug(), $post->getPublishedSlug());
         try {
-            $this->em->getConnection()->transactional(function () use ($post): void {
+            $claims->acquire($this->locks);
+            $this->em->getConnection()->transactional(function () use ($post, $claims): void {
+                if ($claims->belongsToAnother($this->em->getConnection(), $post->getId())) {
+                    throw new DuplicateSlug();
+                }
                 $original = $this->em->getUnitOfWork()->getOriginalEntityData($post);
+                // Keep newly assigned series alive until the post commits.
+                foreach ([$post->getReading()['seriesId'], $post->getPublishedReading()['seriesId']] as $seriesId) {
+                    if (null !== $seriesId && !in_array($seriesId, [$original['seriesId'] ?? null, $original['publishedSeriesId'] ?? null], true)
+                        && !$this->em->createQuery('SELECT s.id FROM '.Series::class.' s WHERE s.id = :id')
+                            ->setParameter('id', $seriesId)->setLockMode(LockMode::PESSIMISTIC_READ)->getOneOrNullResult()) {
+                        throw new UserFacingError('This series is no longer available.');
+                    }
+                }
                 $before = $original['publishedSlug'] ?? null;
                 $wasPublished = in_array($original['status'] ?? null, [PostStatus::Published, PostStatus::Published->value], true);
                 $publishedChanged = ($original['publishedUpdatedAt'] ?? null) !== $post->getPublishedUpdatedAt();
                 $previous = is_string($before) ? $before : null;
                 $current = PostStatus::Published === $post->getStatus() ? $post->getPublishedSlug() : null;
+                VersionedWrite::touch($this->em, $post, $post->getUpdatedAt());
                 $this->em->persist($post);
                 $this->em->flush();
                 if ($previous !== $current) {
@@ -155,6 +177,8 @@ final readonly class DoctrinePostRepository implements PostRepository
                 $error instanceof OptimisticLockException => new EditConflict(),
                 default => $error,
             };
+        } finally {
+            $claims->release();
         }
     }
 

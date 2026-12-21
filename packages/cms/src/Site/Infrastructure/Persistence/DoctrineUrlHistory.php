@@ -23,6 +23,7 @@ final readonly class DoctrineUrlHistory implements PublishedUrlHistory, UrlHisto
     public function remember(string $path, string $targetType, string $targetId): void
     {
         $entry = new UrlHistory($path, $targetType, $targetId);
+        $path = self::key($path);
         $values = ['target_type' => $entry->targetType, 'target_id' => $entry->targetId, 'recorded_at' => $entry->recordedAt];
         $types = ['recorded_at' => Types::DATETIME_IMMUTABLE];
         if (0 < $this->connection->update('site_url_history', $values, ['path' => $path], $types)) {
@@ -40,8 +41,14 @@ final readonly class DoctrineUrlHistory implements PublishedUrlHistory, UrlHisto
         if (!UrlHistory::validPath($path)) {
             return null;
         }
-        $row = $this->connection->fetchAssociative('SELECT * FROM site_url_history WHERE path = ?', [$path]);
+        $row = $this->connection->fetchAssociative('SELECT * FROM site_url_history WHERE path = ?', [self::key($path)]);
 
-        return false === $row ? null : new UrlHistory($row['path'], $row['target_type'], $row['target_id'], new \DateTimeImmutable($row['recorded_at']));
+        return false === $row ? null : new UrlHistory($path, $row['target_type'], $row['target_id'], new \DateTimeImmutable($row['recorded_at']));
+    }
+
+    private static function key(string $path): string
+    {
+        // Keep existing paths readable. Two 160-character slugs can exceed the 255-character primary key.
+        return strlen($path) <= 255 ? $path : 'sha256:'.hash('sha256', $path);
     }
 }

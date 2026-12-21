@@ -253,39 +253,50 @@ test('a concurrent change requires re-review of the current name and version bef
     ]);
 });
 
-test('an interrupted replacement is left open for re-review instead of being treated as cancelled', async () => {
-    const write = deferred();
-    let signal,
-        detailReads = 0;
-    const dialog = create('save', async (url, options) => {
-        if (url.includes('/patterns?')) return response(library);
-        if (options.method === 'PUT') {
-            signal = options.signal;
-            return write.promise;
-        }
-        return response(pattern(++detailReads === 1 ? 4 : 5));
-    });
-    await settle();
-    await openReplacement(dialog.target);
-    button(dialog.target, 'Replace pattern').click();
-    await settle();
-    const close = dialog.target.querySelector('[aria-label="Close patterns"]');
-    assert.equal(close.disabled, true);
-    const modal = dialog.target.querySelector('dialog');
-    modal.dispatchEvent(new window.Event('cancel', { cancelable: true }));
-    await settle();
-    assert.equal(modal.open, true);
-    assert.equal(signal.aborted, false);
+for (const failure of ['connection lost', 'unreadable success response', 'unchanged version']) {
+    test('a replacement needs re-review after ' + failure, async () => {
+        const write = deferred();
+        let signal,
+            detailReads = 0;
+        const dialog = create('save', async (url, options) => {
+            if (url.includes('/patterns?')) return response(library);
+            if (options.method === 'PUT') {
+                signal = options.signal;
+                return write.promise;
+            }
+            return response(pattern(++detailReads === 1 ? 4 : 5));
+        });
+        await settle();
+        await openReplacement(dialog.target);
+        button(dialog.target, 'Replace pattern').click();
+        await settle();
+        const close = dialog.target.querySelector('[aria-label="Close patterns"]');
+        assert.equal(close.disabled, true);
+        const modal = dialog.target.querySelector('dialog');
+        modal.dispatchEvent(new window.Event('cancel', { cancelable: true }));
+        await settle();
+        assert.equal(modal.open, true);
+        assert.equal(signal.aborted, false);
 
-    write.reject(new TypeError('Connection lost'));
-    await settle();
-    assert.equal(close.disabled, false);
-    assert.match(dialog.target.querySelector('[role="alert"]').textContent, /replacement could not be confirmed/);
-    button(dialog.target, 'Review latest version').click();
-    await settle();
-    assert.equal(detailReads, 2);
-    assert.ok(button(dialog.target, 'Replace pattern'));
-});
+        if (failure === 'connection lost') write.reject(new TypeError('Connection lost'));
+        else if (failure === 'unchanged version') write.resolve(response(pattern(4)));
+        else
+            write.resolve({
+                ok: true,
+                status: 200,
+                json: async () => {
+                    throw new SyntaxError('Truncated JSON');
+                },
+            });
+        await settle();
+        assert.equal(close.disabled, false);
+        assert.match(dialog.target.querySelector('[role="alert"]').textContent, /replacement could not be confirmed/);
+        button(dialog.target, 'Review latest version').click();
+        await settle();
+        assert.equal(detailReads, 2);
+        assert.ok(button(dialog.target, 'Replace pattern'));
+    });
+}
 
 test('a removed pattern leaves the selected blocks available to create a new pattern', async () => {
     const writes = [];

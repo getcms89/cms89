@@ -67,7 +67,13 @@ final class MemberAccountTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
         $this->browser->restart();
         $this->signIn('admin');
-        $this->browser->request('GET', '/admin/site/settings');
+        $dsn = $_SERVER['MAILER_DSN'];
+        try {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = 'null://null';
+            $this->browser->request('GET', '/admin/site/settings');
+        } finally {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = $dsn;
+        }
         self::assertSelectorTextContains('body', 'Visitor accounts');
         self::assertSelectorTextContains('body', 'Email delivery is disabled');
         self::assertSelectorNotExists('a[href="/admin/settings/accounts"]');
@@ -102,6 +108,33 @@ final class MemberAccountTest extends WebTestCase
             self::assertSelectorExists('body[data-theme="after-hours"] .after-main .account-page', $url);
             self::assertSelectorNotExists('link[href*="/cms.css"]', $url);
         }
+    }
+
+    public function testRepeatRegistrationRequiresTheMailboxOwnerToChooseANewPassword(): void
+    {
+        $this->enableRegistration();
+        foreach (['first-password-123', 'second-password-123'] as $password) {
+            $this->browser->request('GET', '/register?_target_path=%2Fblog%2Fstory');
+            $this->browser->submitForm('Create account', [
+                'registration[username]' => 'new-reader', 'registration[displayName]' => 'New reader',
+                'registration[email]' => 'new@example.test',
+                'registration[plainPassword][first]' => $password, 'registration[plainPassword][second]' => $password,
+            ]);
+            self::assertResponseIsSuccessful();
+        }
+        $messages = self::getMailerMessages();
+        $email = end($messages);
+        self::assertInstanceOf(Email::class, $email);
+        self::assertSame(1, preg_match('~https?://[^\s]+(/reset-password\?[^\s]+)~', $email->getTextBody(), $matches));
+        $this->browser->request('GET', $matches[1]);
+        $this->browser->submitForm('Reset password', [
+            'reset_password[plainPassword][first]' => 'confirmed-password-123',
+            'reset_password[plainPassword][second]' => 'confirmed-password-123',
+        ]);
+        self::assertResponseRedirects('/login?_target_path=/blog/story');
+        $this->browser->followRedirect();
+        $this->browser->submitForm('Sign in', ['_username' => 'new@example.test', '_password' => 'confirmed-password-123']);
+        self::assertResponseRedirects('/blog/story');
     }
 
     public function testRegistrationVerificationAndSafeReturnToCommentPage(): void
@@ -179,6 +212,16 @@ final class MemberAccountTest extends WebTestCase
         preg_match('~https?://[^\s]+/reset-password\?[^\s]+~', $email->getTextBody(), $matches);
         self::assertNotEmpty($matches);
         $path = parse_url($matches[0], PHP_URL_PATH).'?'.parse_url($matches[0], PHP_URL_QUERY);
+        $dsn = $_SERVER['MAILER_DSN'];
+        try {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = 'null://null';
+            $this->browser->request('GET', '/forgot-password');
+            $this->browser->submitForm('Send reset link', ['account_email[email]' => 'reader@example.test']);
+            self::assertEmailCount(1);
+        } finally {
+            $_SERVER['MAILER_DSN'] = $_ENV['MAILER_DSN'] = $dsn;
+        }
+
         $this->browser->request('GET', $path);
         $this->browser->submitForm('Reset password', [
             'reset_password[plainPassword][first]' => 'updated-password-123',

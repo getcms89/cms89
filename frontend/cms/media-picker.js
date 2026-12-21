@@ -118,3 +118,13 @@ export function uploadError(file, kind = 'all') {
         return pdf ? 'Choose a PDF below 10 MB.' : 'Choose an image below 2 MB.';
     return '';
 }
+
+export function mediaPage(page, { items, firstOffset, nextOffset, kindFilter, earlier, reset }) {
+    const compatible = page.items.filter((item) => kindFilter === 'all' || mediaKind(item) === kindFilter);
+    return {
+        items: reset ? compatible : earlier ? mergeMediaPage(compatible, items) : mergeMediaPage(items, compatible),
+        total: page.total,
+        firstOffset: reset || earlier ? page.offset : firstOffset,
+        nextOffset: earlier ? nextOffset : page.offset + page.items.length,
+    };
+}

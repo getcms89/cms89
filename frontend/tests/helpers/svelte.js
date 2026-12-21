@@ -35,8 +35,10 @@ export async function compileModule({ entry, source, plugins = [] }) {
     const output = Array.isArray(bundle) ? bundle[0].output : bundle.output;
     const directory = await mkdtemp(join(tmpdir(), 'cms89-component-test-'));
     const file = join(directory, 'component.mjs');
-    await writeFile(file, output.find((item) => item.type === 'chunk' && item.isEntry).code);
+    const code = output.find((item) => item.type === 'chunk' && item.isEntry).code;
+    await writeFile(file, code);
     return {
+        code,
         load: () => import(pathToFileURL(file).href),
         async cleanup() {
             await unlink(file);

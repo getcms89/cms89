@@ -23,9 +23,8 @@
         onreload,
     } = $props();
     // A confirmation covers the exact selection it was asked for; any change asks again.
-    let confirmedSelection = $state('');
-    const selection = $derived(selected.map((item) => item.id + ':' + item.version).join(','));
-    const confirmDelete = $derived(!!selection && confirmedSelection === selection);
+    let confirmedSelection = $state.raw(null);
+    const confirmDelete = $derived(selected.length > 0 && confirmedSelection === selected);
     const usedCount = $derived(selected.filter((item) => (item.usages || []).length).length);
     const totalBytes = $derived(selected.reduce((total, item) => total + (item.bytes || 0), 0));
 </script>
@@ -92,7 +91,7 @@
                             class="media-text-button"
                             disabled={busy}
                             onclick={() => {
-                                confirmedSelection = '';
+                                confirmedSelection = null;
                             }}>Keep files</button
                         ></div
                     ></div
@@ -101,7 +100,7 @@
                     class="media-text-button media-danger-text"
                     disabled={busy || conflict || usedCount > 0}
                     onclick={() => {
-                        confirmedSelection = selection;
+                        confirmedSelection = selected;
                     }}>Delete selected…</button
                 >{#if usedCount}<p class="media-bulk-note"
                         >{usedCount} of the selected files {usedCount === 1 ? 'is' : 'are'} still used. Only unused files

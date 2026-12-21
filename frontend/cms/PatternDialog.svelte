@@ -186,7 +186,7 @@
         error = '';
         writingReplacement = replacing;
         try {
-            await api(replacing ? config.patternsUrl + '/' + replacement.id : config.patternsUrl, {
+            const saved = await api(replacing ? config.patternsUrl + '/' + replacement.id : config.patternsUrl, {
                 method: replacing ? 'PUT' : 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': config.csrf },
                 body: JSON.stringify({
@@ -196,6 +196,15 @@
                 }),
             });
             if (!alive) return;
+            if (
+                typeof saved?.id !== 'string' ||
+                !/^[a-f0-9]{32}$/.test(saved.id) ||
+                !Number.isInteger(saved.version) ||
+                saved.version < 1 ||
+                (replacing && (saved.id !== replacement.id || saved.version !== replacement.version + 1))
+            ) {
+                throw new Error('The save could not be confirmed. Check the pattern library before trying again.');
+            }
             if (replacing) {
                 mode = 'done';
                 await focusHeading();

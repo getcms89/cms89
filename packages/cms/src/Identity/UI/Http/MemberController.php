@@ -125,7 +125,9 @@ final class MemberController extends AbstractController
                 $accounts->resetPassword($data['token'], $data['plainPassword']);
                 $this->addFlash('success', $this->translator->trans('Your password was changed. Sign in with your new password.', domain: 'site_member'));
 
-                return $this->redirectToRoute('cms89_login');
+                $return = LocalReturnPath::validate($query->_target_path, $request->getBaseUrl());
+
+                return $this->redirectToRoute('cms89_login', null === $return ? [] : ['_target_path' => $return]);
             } catch (UserFacingError $error) {
                 $form->addError($this->refusal($error->getMessage()));
             }

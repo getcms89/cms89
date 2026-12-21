@@ -1,6 +1,6 @@
 # CMS89 Analytics
 
-Use CMS89 plugin API 4.5 or later in the 4.x series. If using Consent Manager,
+Use CMS89 plugin API 4.6 or later in the 4.x series. If using Consent Manager,
 update it alongside Analytics. Install the bundle with Flex, run Doctrine migrations
 and install Symfony bundle assets. Review the [privacy checklist](PRIVACY.md)
 before enabling Analytics in **Extensions → Plugins**. Purge external HTML and

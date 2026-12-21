@@ -1,13 +1,18 @@
 <script>
-    // Confirms publishing immediately when the content is already scheduled.
+    // Confirm before changing the live version and cancelling the schedule.
     let { dialog = $bindable(), idPrefix, contentLabel, proposal, timezone, locked, onconfirm } = $props();
 </script>
 
 <dialog bind:this={dialog} class="publish-now-dialog" aria-labelledby={idPrefix + '-publish-now-title'}>
     {#if proposal}
-        <h2 id={idPrefix + '-publish-now-title'}>Publish this {contentLabel} now?</h2>
+        {@const unpublishing = proposal.action === 'unpublish'}
+        <h2 id={idPrefix + '-publish-now-title'}>{unpublishing ? 'Unpublish' : 'Publish'} this {contentLabel} now?</h2>
         {#if proposal.message}<p role="status">{proposal.message}</p>{/if}
-        <p>Publishing now saves your draft, makes it live straight away, and cancels the schedule.</p>
+        {#if unpublishing}
+            <p>Unpublishing takes this {contentLabel} offline, keeps your draft and cancels the schedule.</p>
+        {:else}
+            <p>Publishing now saves your draft, makes it live straight away, and cancels the schedule.</p>
+        {/if}
         <p>
             {#if proposal.schedule.title}<strong>{proposal.schedule.title}</strong> ·
             {/if}
@@ -26,7 +31,7 @@
                 >Keep schedule</button
             >
             <button type="button" class="button button-small" disabled={locked} onclick={onconfirm}
-                >Publish now and cancel schedule</button
+                >{unpublishing ? 'Unpublish' : 'Publish now'} and cancel schedule</button
             >
         </div>
     {/if}

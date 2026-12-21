@@ -11,6 +11,8 @@ use Cms89\Cms\Media\Domain\Asset;
 use Cms89\Cms\Media\Domain\Folder;
 use Cms89\Cms\Media\Domain\MediaRepository;
 use Cms89\Cms\Shared\Persistence\LikePattern;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
+use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
@@ -29,8 +31,11 @@ final readonly class DoctrineMediaRepository implements MediaRepository
         'size' => ['bytes' => 'DESC', 'createdAt' => 'DESC', 'id' => 'DESC'],
     ];
 
-    public function __construct(private EntityManagerInterface $em, private ?EventDispatcherInterface $events = null)
-    {
+    public function __construct(
+        private EntityManagerInterface $em,
+        private ?EventDispatcherInterface $events = null,
+        private ?RetiredVersions $retired = null,
+    ) {
     }
 
     public function find(string $id): ?Asset
@@ -43,6 +48,7 @@ final readonly class DoctrineMediaRepository implements MediaRepository
         try {
             $this->em->getConnection()->transactional(function () use ($asset): void {
                 $original = $this->em->getUnitOfWork()->getOriginalEntityData($asset);
+                VersionedWrite::touch($this->em, $asset, $asset->getUpdatedAt());
                 $this->em->persist($asset);
                 $this->em->flush();
                 if ([] === $original) {
@@ -62,8 +68,14 @@ final readonly class DoctrineMediaRepository implements MediaRepository
     {
         try {
             $this->em->getConnection()->transactional(function () use ($asset): void {
-                $this->em->remove($asset);
-                $this->em->flush();
+                // Doctrine's normal remove checks only the identifier, even on versioned entities.
+                $deleted = $this->em->createQuery('DELETE FROM '.Asset::class.' a WHERE a.id = :id AND a.version = :version')
+                    ->setParameter('id', $asset->getId())->setParameter('version', $asset->getVersion())->execute();
+                if (1 !== $deleted) {
+                    throw new MediaConflict();
+                }
+                $this->retired?->remember('media_assets', $asset->getVersion());
+                $this->em->detach($asset);
             });
         } catch (\Throwable $error) {
             $this->em->clear();
@@ -98,6 +110,12 @@ final readonly class DoctrineMediaRepository implements MediaRepository
                     'source_url' => $asset->getSourceUrl(), 'folder_id' => $asset->getFolderId(), 'scope' => $asset->getScope(), 'created_at' => $asset->getCreatedAt(),
                 ], ['created_at' => Types::DATETIME_IMMUTABLE, 'updated_at' => Types::DATETIME_IMMUTABLE, 'archived' => Types::BOOLEAN]);
                 $inserted = true;
+                // Read after the insert, which waits for any deletion of this same ID.
+                $highest = $this->retired?->highest('media_assets', afterInsert: true) ?? 0;
+                if ($highest >= $asset->getVersion()) {
+                    $asset->startAfter($highest);
+                    $this->em->getConnection()->update('media_assets', ['version' => $asset->getVersion()], ['id' => $asset->getId()]);
+                }
                 $this->events?->dispatch(new MediaCreated($asset->getId(), $asset->getMimeType()));
 
                 return true;
@@ -112,6 +130,11 @@ final readonly class DoctrineMediaRepository implements MediaRepository
 
             throw $error;
         }
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->em->getConnection()->isTransactionActive();
     }
 
     public function hasBlob(string $blobKey): bool
@@ -197,6 +220,10 @@ final readonly class DoctrineMediaRepository implements MediaRepository
         return (int) $this->query($folderId, $search, $assetIds, $kind, $archived, $excludedIds)->select('COUNT(a.id)')->getQuery()->getSingleScalarResult();
     }
 
+    /**
+     * @param list<string>|null $assetIds
+     * @param list<string>      $excludedIds
+     */
     private function query(
         ?string $folderId,
         string $search,

@@ -118,7 +118,7 @@ final class EditorController extends AbstractController
     ): JsonResponse {
         return $this->result(function () use ($id, $action, $payload, $pages): EditorPage|array {
             if ('unpublish' === $action) {
-                return $pages->unpublish($id, $payload->version);
+                return $this->workflow->publishNow('page', $id, $payload->scheduleRevision, fn () => $pages->unpublish($id, $payload->version));
             }
             $published = $this->workflow->publishNow('page', $id, $payload->scheduleRevision, fn () => $pages->publish($id, $payload->version));
             $setupUrl = $this->homepageSetupUrl($published->id);

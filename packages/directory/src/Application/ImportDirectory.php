@@ -65,7 +65,7 @@ final readonly class ImportDirectory
                         throw new UserFacingError(sprintf('Entry %d: %s', $index + 1, $error->getMessage()), previous: $error);
                     }
                 }
-            });
+            }, withMedia: true);
         } catch (IOExceptionInterface|\JsonException|UserFacingError|DirectoryConflict|DuplicateRecord $error) {
             $io->error($error->getMessage());
 

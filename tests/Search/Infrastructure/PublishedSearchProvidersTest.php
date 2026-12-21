@@ -10,7 +10,9 @@ use Cms89\Cms\Search\Application\RegisteredSiteSearch;
 use Cms89\Cms\Site\Contracts\SiteNavigation;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Schema\Column;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
+use Doctrine\DBAL\Schema\Table;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -22,18 +24,16 @@ final class PublishedSearchProvidersTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $schema = new Schema();
+        $schema = $this->connection->createSchemaManager();
         foreach (['content_pages', 'blog_posts'] as $name) {
-            $table = $schema->createTable($name);
+            $table = Table::editor()->setUnquotedName($name);
             foreach (['id', 'status', 'title', 'published_title', 'published_slug', 'published_at', 'published_content', 'published_text', 'published_excerpt'] as $column) {
-                $table->addColumn($column, 'string', ['notnull' => 'id' === $column]);
+                $table->addColumn(Column::editor()->setUnquotedName($column)->setTypeName('string')->setNotNull('id' === $column)->create());
             }
-            $table->addColumn('published_show_date', 'boolean', ['default' => true]);
-            $table->addColumn('published_seo', 'json', ['notnull' => false]);
-            $table->setPrimaryKey(['id']);
-        }
-        foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
-            $this->connection->executeStatement($sql);
+            $table->addColumn(Column::editor()->setUnquotedName('published_show_date')->setTypeName('boolean')->setDefaultValue(true)->create());
+            $table->addColumn(Column::editor()->setUnquotedName('published_seo')->setTypeName('json')->setNotNull(false)->create());
+            $table->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+            $schema->createTable($table->create());
         }
         $site = $this->createStub(SiteNavigation::class);
         $site->method('homepageId')->willReturn('home');

@@ -51,5 +51,5 @@ interface ListingRepository
      *
      * @throws ListingConflict when someone else changed the listing first
      */
-    public function save(Listing $listing, ?int $expectedVersion = null): void;
+    public function save(Listing $listing, ?int $expectedVersion = null, ?int $topicVersion = null): void;
 }

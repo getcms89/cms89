@@ -22,13 +22,29 @@ final readonly class DoctrineAccountTokenRepository implements AccountTokenRepos
     {
     }
 
-    public function issue(AccountToken $token): void
+    public function issue(AccountToken $token, ?callable $deliver = null): bool
     {
-        $this->em->getConnection()->transactional(function () use ($token): void {
-            $this->em->getConnection()->delete('identity_account_tokens', ['user_id' => $token->userId, 'purpose' => $token->purpose]);
-            $this->em->persist($token);
-            $this->em->flush();
-        });
+        $db = $this->em->getConnection();
+        $this->em->persist($token);
+        $this->em->flush();
+
+        // Keep the previous link usable until the mailer accepts its replacement.
+        $sent = false;
+        try {
+            $sent = null === $deliver || $deliver();
+        } finally {
+            if (!$sent) {
+                $db->delete('identity_account_tokens', ['id' => $token->id]);
+            }
+        }
+        if ($sent) {
+            // A setup link supersedes verification only up to the revision it was issued for.
+            $db->executeStatement('DELETE FROM identity_account_tokens WHERE user_id = ? AND user_version <= ? AND id <> ? AND purpose IN (?, ?)', [
+                $token->userId, $token->userVersion, $token->id, $token->purpose, 'reset' === $token->purpose ? 'verify' : $token->purpose,
+            ]);
+        }
+
+        return $sent;
     }
 
     public function consume(string $id, string $hash, string $purpose, \DateTimeImmutable $now, callable $apply): bool

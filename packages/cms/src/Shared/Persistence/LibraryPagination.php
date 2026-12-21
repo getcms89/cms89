@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\Shared\Persistence;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Query\QueryBuilder;
 
 /** Paginate a module-owned projection of editorial titles and slugs. */
@@ -14,6 +15,12 @@ final readonly class LibraryPagination
 
     public function __construct(private Connection $db)
     {
+    }
+
+    /** MySQL's default collation ignores case and accents in editorial text. */
+    public function exact(string $expression): string
+    {
+        return $this->db->getDatabasePlatform() instanceof AbstractMySQLPlatform ? 'CAST('.$expression.' AS BINARY)' : $expression;
     }
 
     /** @return array{items: list<array<string, mixed>>, counts: array<string, int>, total: int, page: int, pages: int} */

@@ -123,6 +123,11 @@ final class Asset
         return $this->caption;
     }
 
+    public function startAfter(int $retiredVersion): void
+    {
+        $this->version = max($this->version, $retiredVersion + 1);
+    }
+
     public function getVersion(): int
     {
         return $this->version;

@@ -79,10 +79,10 @@ a database named after it with a `_test` suffix (create it once with
 `php bin/console doctrine:database:create --env=test`), and TestDatabase refuses
 any other name. Run PHP suites serially; separate PHP test processes must not reset
 that same database concurrently. Migration, overlapping-writer and plugin tests use
-isolated temporary SQLite databases. Migrations written after the December 2026
-baselines run on every supported database, so check new ones on SQLite, PostgreSQL and MySQL in CI and use `$this->platform` for statements that differ.
-Migration tests check that a fresh install reaches the current mappings; keep a
-data-upgrade test only until every site that could still run that migration has.
+isolated temporary SQLite databases. Each database-owning package has one initial
+migration. Keep these baselines immutable. Add future changes in new migrations
+and test on SQLite, PostgreSQL and MySQL. Check fresh installations and
+preserve regression coverage for data transformations until all sites have run them.
 Tests whose queries could behave differently on another database (search,
 sorting, pagination, counts, time zones, backups) carry `#[Group('database')]`.
 The PostgreSQL and MySQL jobs run only that group (`vendor/bin/phpunit --group database`);
@@ -187,4 +187,49 @@ and test a fresh install and an upgrade from the previous release before tagging
 
 Pushes to main and version tags run the full CI suite. Only a successful push build can call the split workflow. Pull requests and manual CI runs never publish. The split workflow discovers manifests in `packages/*/composer.json`. Add the corresponding write deploy key before merging a package. For example, `contact-form` uses `SPLIT_KEY_CONTACT_FORM`. The workflow checks every split and performs a dry run of every push before enabling the publishing jobs. If a remote becomes unavailable during publication, fix access and rerun the workflow for the same commit or tag. Each split produces the same commit on retry. Git cannot make pushes to separate repositories atomic.
 
-For a fresh MySQL install that failed partway through the old baseline, use a new empty database and run all migrations there. Keep the failed database until you have verified that no site data needs to be recovered. Never mark an incomplete migration as executed.
+## Beta SQLite checkpoint
+
+This one-time procedure is only for the two Composer-based SQLite sites that
+previously installed all nine database packages. Fresh installs use the normal
+migration command. Never use this procedure for ZIP-managed packages, whose
+receipts include migration hashes, or for partial or divergent installations.
+
+Rehearse steps 2–5 in isolation using a restored backup. For the actual switch,
+start at step 1 with the running site. Never deploy the rehearsal copy.
+
+1. Put the site in maintenance mode outside the application. Close editors,
+   suspend scheduled jobs and automatic restarts, then stop **all web and worker
+   containers**. Even a health check can publish scheduled content. Verify no
+   process has the database open. Keep the site stopped through step 4.
+2. Take a consistent SQLite backup including committed WAL changes. Preserve
+   files, plugin configuration, secrets and the previous release. Verify the
+   restore in isolation and keep the originals for rollback. On the restored
+   copy, finish pending migrations using the previous release (`428015d`).
+   Check the schema with all original packages registered. The checkpoint has
+   56 executed versions and includes `backup_retired_versions`.
+3. From this repository with Composer dependencies, PHP SQLite3 and PDO SQLite,
+   run the following against the offline checkpoint. Use a new private path.
+
+   ```sh
+   php tools/adopt-sqlite-baselines.php /private/checkpoint.db /private/candidate.db
+   ```
+
+   The tool compares the sorted SQLite schema and migration IDs with a fresh
+   install at the checkpoint. It changes only Doctrine metadata in the output
+   copy. A mismatch or an existing output file stops the operation.
+4. Require a successful exit. Discard any output from an interrupted run.
+   Verify SQLite integrity, foreign keys, every application row and media file.
+   Run `doctrine:migrations:status` with the new release against the candidate.
+   Expect nine recorded versions and zero pending. With three plugins removed,
+   six are available and three are unregistered. Keep their records and tables.
+   Never run schema cleanup or mark all versions executed to force a match.
+5. Switch the release and database together using a fresh path with the correct
+   owner and permissions. Never mix SQLite journal, WAL or SHM files from
+   different copies. Keep [request-time publishing](publishing.md) off during
+   smoke tests. Rebuild the cache and start the web containers behind maintenance
+   mode. Check the blog, sign-in, drafts, plugins and media.
+
+If verification fails, stop the containers again, restore the previous release,
+files and database together, rebuild its cache and verify the restored site.
+Only after verification, restore the usual publishing and restart settings,
+refresh the cache and resume workers, scheduled jobs and traffic.

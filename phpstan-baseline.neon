@@ -2887,18 +2887,6 @@ parameters:
 			path: packages/cms/src/Media/Infrastructure/Usage/GalleryMediaUsageProvider.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Migrations\\Version20261102224532\:\:plainDocument\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/migrations/Version20261102224532.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Migrations\\Version20261102232856\:\:plainDocument\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/migrations/Version20261102232856.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Patterns\\Application\\SavedPatterns\:\:save\(\) has parameter \$document with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

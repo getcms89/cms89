@@ -332,7 +332,7 @@ final class ThemeSidebarPublicationTest extends KernelTestCase
         }
 
         return new Theme($id, ucfirst($id), '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), null, ['sidebar' => $area, 'footer' => [...$area, 'label' => 'Footer']],
-            ['area' => 'sidebar', ...$policy]);
+            ['sidebar' => $policy]);
     }
 
     private function blocks(string $title, string $image = '', string $block = '1'): array

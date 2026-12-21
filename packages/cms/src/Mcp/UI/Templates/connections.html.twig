@@ -6,7 +6,7 @@
 
 <section class="settings-panel mcp-configurations mcp-connect" aria-labelledby="mcp-connect-heading">
 <h2 id="mcp-connect-heading">Connect an AI app</h2>
-{% if notice == 'setup' %}<p class="notice notice-warning" data-mcp-notice>Connecting AI apps isn’t switched on for this site yet. Whoever installed it needs to add the “mcp” firewall to config/packages/security.yaml, as the <a href="https://github.com/getcms89/cms89/blob/main/packages/cms/UPGRADE.md">upgrade guide</a> explains.{% if clients %} Until then, apps on this computer can use “Connect with a token” below.{% endif %}</p>
+{% if notice == 'setup' %}<p class="notice notice-warning" data-mcp-notice>Connecting AI apps isn’t switched on for this site yet. Whoever installed it needs to add the “mcp” firewall to config/packages/security.yaml, as the <a href="https://github.com/getcms89/cms89/blob/main/docs/mcp.md#what-the-site-needs">setup guide</a> explains.{% if clients %} Until then, apps on this computer can use “Connect with a token” below.{% endif %}</p>
 {% elseif notice == 'local' %}<p class="notice notice-warning" data-mcp-notice>This site runs on this computer, so Claude on the web and on phones can’t reach it. Apps on this computer can. For Claude Desktop, use “Connect with a token” below.</p>
 {% elseif notice == 'https' %}<p class="notice notice-warning" data-mcp-notice>This site doesn’t use HTTPS yet, so Claude and most AI apps won’t connect. Turn on HTTPS for the site first.</p>{% endif %}
 {% if apps %}

@@ -10,7 +10,7 @@
 <nav class="theme-section-nav" aria-label="Theme customization">
     <a href="{{ path('admin_theme_design', {id:theme.id}) }}">Design</a>
     <a href="{{ path('admin_theme_areas', {id:theme.id}) }}"{% if not sidebar_editing %} aria-current="page"{% endif %}>Theme areas</a>
-    {% if theme.pageSidebar or theme.sidebars %}<a href="{{ path('admin_theme_variations', {id:theme.id}) }}"{% if sidebar_editing %} aria-current="page"{% endif %}>Sidebars</a>{% endif %}
+    {% if theme.sidebars %}<a href="{{ path('admin_theme_variations', {id:theme.id}) }}"{% if sidebar_editing %} aria-current="page"{% endif %}>Sidebars</a>{% endif %}
 </nav>
 {% if sidebar_editing %}
     {% include '@themes/_sidebar_toolbar.html.twig' %}

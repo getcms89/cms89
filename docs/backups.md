@@ -22,14 +22,23 @@ are advanced so an old open editor cannot overwrite restored content. Reload
 open editors after restoring.
 
 Use archives only from a trusted site. Checksums detect damage, not authenticity.
-The archive schema and theme versions must match the destination. The schema
+Archives include every installed theme, even inactive ones. Restore with the same
+CMS release and matching theme versions. For example, an archive containing
+Evergreen or Mosaic 1.8.0 needs the release that shipped those files.
+
+Before upgrading, keep the current release and a full backup of the database,
+files, configuration and secrets. Test the restore on an isolated copy. After
+deploying, export and inspect a fresh content archive, then test restoring it
+on a copy of the new release. Keep the previous backup for rollback.
+
+The archive schema must match the destination. The schema
 check compares column types as the database reports them, so an archive restores
 only into the same kind of database (SQLite, PostgreSQL or MySQL). Existing theme
 or immutable media files must have identical contents. Missing theme/media files
 are copied; existing originals are never deleted. A missing original on the
 current site prevents creation of its recovery copy: repair it before restoring.
 
-Run the migration that creates `backup_retired_versions` before reopening the site. This table is local to the destination and records retired version numbers even after deletion. An archive never replaces it. Close editors opened before upgrading because the migration cannot reconstruct versions that were already deleted.
+The destination keeps retired version numbers in `backup_retired_versions` even after content is deleted. Restores preserve these numbers and raise them when needed to prevent stale edits.
 
 PostgreSQL and MySQL exports use a repeatable-read snapshot. Restore blocks writes to the content tables during final verification and replacement. A write committed before verification requires a fresh review. Avoid long-running write transactions during maintenance. Media uploads, deletions and legacy imports share a Symfony lock with backup operations.
 

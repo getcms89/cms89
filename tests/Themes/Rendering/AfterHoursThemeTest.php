@@ -85,7 +85,7 @@ final class AfterHoursThemeTest extends WebTestCase
         self::assertSelectorExists('.after-footer-base a.after-footer-top[href="#after-top"]');
         self::assertSelectorTextContains('.after-header .after-menu-toggle', 'Menu');
         self::assertSame($this->homepage->document, self::getContainer()->get(PageEditor::class)->get($this->homepage->id)->document);
-        self::assertNull(self::getContainer()->get(ThemeCatalog::class)->get('after-hours')->pageSidebar);
+        self::assertSame([], self::getContainer()->get(ThemeCatalog::class)->get('after-hours')->sidebars);
     }
 
     public function testTheFooterBandIntroducesTheSiteAndOffersItsContactLinksAsButtons(): void

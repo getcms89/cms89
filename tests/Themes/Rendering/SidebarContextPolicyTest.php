@@ -123,7 +123,7 @@ final class SidebarContextPolicyTest extends KernelTestCase
         $requests->push(Request::create('/?'.$query));
         $context = new RequestPageSidebarContext($current, $choices, $requests);
         self::assertSame($expected, $context->select([])['mode']);
-        self::assertSame($expected, $context->get()['mode']);
+        self::assertSame($expected, $context->all()['mainSidebar']['mode']);
     }
 
     public static function previewParameters(): iterable
@@ -168,7 +168,7 @@ final class SidebarContextPolicyTest extends KernelTestCase
     {
         $theme = new Theme('test', 'Test', '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), null, [
             'mainSidebar' => ['label' => 'Sidebar', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3, 'defaults' => [], 'aliases' => ['oldSidebar']],
-        ], ['area' => 'mainSidebar', 'allowNone' => true, 'allowVariations' => true, 'contexts' => $contexts]);
+        ], ['mainSidebar' => ['allowNone' => true, 'allowVariations' => true, 'contexts' => $contexts]]);
         $id = str_repeat('a', 32);
         $variations = [$id => ['id' => $id, 'name' => 'Support', 'area' => 'mainSidebar', 'blocks' => []]];
         $manager = $this->createStub(ThemeManager::class);

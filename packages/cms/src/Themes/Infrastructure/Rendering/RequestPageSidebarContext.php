@@ -46,11 +46,6 @@ final class RequestPageSidebarContext implements PageSidebarContext
         return $this->primary($selections);
     }
 
-    public function get(): array
-    {
-        return $this->primary($this->all());
-    }
-
     public function all(): array
     {
         $request = $this->requests->getMainRequest();

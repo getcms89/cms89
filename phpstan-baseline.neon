@@ -3541,24 +3541,6 @@ parameters:
 			path: packages/cms/src/Themes/Application/ThemeSidebarAssignments.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarAssignments\:\:selection\(\) has parameter \$assignments with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/ThemeSidebarAssignments.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarAssignments\:\:selection\(\) has parameter \$variations with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/ThemeSidebarAssignments.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarAssignments\:\:selection\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/ThemeSidebarAssignments.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarAssignments\:\:selections\(\) has parameter \$assignments with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -3602,18 +3584,6 @@ parameters:
 
 		-
 			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarConfiguration\:\:collectMediaIds\(\) has parameter \$variations with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/ThemeSidebarConfiguration.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarConfiguration\:\:definition\(\) has parameter \$areas with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/ThemeSidebarConfiguration.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\ThemeSidebarConfiguration\:\:definition\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Themes/Application/ThemeSidebarConfiguration.php
@@ -3739,12 +3709,6 @@ parameters:
 			path: packages/cms/src/Themes/Application/PageSidebarContext.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\PageSidebarContext\:\:get\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/PageSidebarContext.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Themes\\Application\\PageSidebarContext\:\:select\(\) has parameter \$choice with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -3823,12 +3787,6 @@ parameters:
 			path: packages/cms/src/Themes/Contracts/Theme.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Themes\\Contracts\\Theme\:\:__construct\(\) has parameter \$pageSidebar with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Contracts/Theme.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Themes\\Contracts\\Theme\:\:__construct\(\) has parameter \$settings with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -3848,12 +3806,6 @@ parameters:
 
 		-
 			message: '#^Method Cms89\\Cms\\Themes\\Contracts\\Theme\:\:__construct\(\) has parameter \$templates with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Contracts/Theme.php
-
-		-
-			message: '#^Property Cms89\\Cms\\Themes\\Contracts\\Theme\:\:\$pageSidebar type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Themes/Contracts/Theme.php
@@ -4352,12 +4304,6 @@ parameters:
 
 		-
 			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:all\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:get\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php

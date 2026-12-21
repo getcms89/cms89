@@ -34,23 +34,23 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
         $id = str_repeat('a', 32);
         $variations = [$id => ['area' => 'mainSidebar']];
         $assignments = ['page' => 'none', 'post' => $id, 'archive' => 'area', 'home' => 'theme'];
-        $pageHome = $rules->selection($theme, $assignments, $variations, 'page', true);
+        $pageHome = $rules->selections($theme, $assignments, $variations, 'page', true)['mainSidebar'];
         self::assertSame('none', $pageHome['mode']);
-        self::assertSame('area', $rules->selection($theme, $assignments, $variations, 'archive', true)['mode']);
-        self::assertSame($id, $rules->selection($theme, $assignments, $variations, 'post')['variationId']);
-        $explicit = $rules->selection($theme, [...$assignments, 'home' => 'area'], $variations, 'page', true);
+        self::assertSame('area', $rules->selections($theme, $assignments, $variations, 'archive', true)['mainSidebar']['mode']);
+        self::assertSame($id, $rules->selections($theme, $assignments, $variations, 'post')['mainSidebar']['variationId']);
+        $explicit = $rules->selections($theme, [...$assignments, 'home' => 'area'], $variations, 'page', true)['mainSidebar'];
         self::assertSame('area', $explicit['mode']);
-        self::assertSame('default', $rules->selection($theme, $assignments, $variations, 'future-kind')['mode']);
+        self::assertSame('default', $rules->selections($theme, $assignments, $variations, 'future-kind')['mainSidebar']['mode']);
     }
 
-    public function testLegacyThemesDoNotAcquirePostLayoutOverridesWithoutOptingIn(): void
+    public function testPostLayoutOverridesRequireAnExplicitContext(): void
     {
         $rules = new ThemeSidebarAssignments();
-        $theme = $this->theme(['area' => 'mainSidebar', 'allowNone' => true, 'allowVariations' => true]);
+        $theme = $this->theme(['allowNone' => true, 'allowVariations' => true]);
         self::assertSame(['page', 'archive', 'home'], $rules->contexts($theme));
-        self::assertSame('default', $rules->selection($theme, ['post' => 'none'], [], 'post')['mode']);
+        self::assertSame('default', $rules->selections($theme, ['post' => 'none'], [], 'post')['mainSidebar']['mode']);
         self::assertSame([], $rules->resolve($this->theme(null), ['page' => 'none']));
-        self::assertNull($rules->selection($this->theme(null), [], [], 'page')['area']);
+        self::assertSame([], $rules->selections($this->theme(null), [], [], 'page'));
     }
 
     #[DataProvider('invalidRules')]
@@ -74,7 +74,7 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
     public function testThemeRestrictionsApplyToBothNoneAndReusableChoices(): void
     {
         $rules = new ThemeSidebarAssignments();
-        $theme = $this->theme(['area' => 'mainSidebar', 'allowNone' => false, 'allowVariations' => false, 'contexts' => ['page']]);
+        $theme = $this->theme(['allowNone' => false, 'allowVariations' => false, 'contexts' => ['page']]);
         self::assertSame(['page' => ['mainSidebar' => 'area']], $rules->submit($theme, ['page' => 'area'], []));
         self::assertSame(['page' => ['mainSidebar' => 'theme']], $rules->resolve($theme, ['page' => 'none']));
         $this->expectException(ThemeInvalid::class);
@@ -85,7 +85,7 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
     public function testManifestContextsMustBeABoundedUniqueList(mixed $contexts): void
     {
         $this->expectException(ThemeInvalid::class);
-        ThemeSidebarConfiguration::definition(['area' => 'mainSidebar', 'allowNone' => true, 'allowVariations' => true, 'contexts' => $contexts], $this->theme()->areas);
+        ThemeSidebarConfiguration::definitions(['mainSidebar' => ['allowNone' => true, 'allowVariations' => true, 'contexts' => $contexts]], $this->theme()->areas);
     }
 
     public static function invalidContexts(): iterable
@@ -107,7 +107,6 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
         $legacy = $rules->resolve($theme, ['page' => 'none'], $variations);
         self::assertSame(['left' => 'none', 'right' => 'theme'], $legacy['page']);
         self::assertSame(['right' => 'theme'], $legacy['post']);
-        self::assertSame('left', $theme->pageSidebar['area']);
 
         $saved = $rules->submit($theme, [
             'page' => ['oldLeft' => 'area', 'right' => $right],
@@ -118,7 +117,7 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
         $home = $rules->selections($theme, $saved, $variations, 'page', true);
         self::assertSame('none', $home['left']['mode']);
         self::assertSame($right, $home['right']['variationId']);
-        self::assertSame('area', $rules->selection($theme, $saved, $variations, 'page')['mode']);
+        self::assertSame('area', $rules->selections($theme, $saved, $variations, 'page')['left']['mode']);
         self::assertSame($right, $rules->forArea($theme, $saved, 'right')['page']);
         self::assertSame(['page', 'home'], $rules->contexts($theme, 'left'));
         self::assertSame(['page', 'post', 'home'], $rules->contexts($theme, 'right'));
@@ -177,10 +176,10 @@ final class ThemeSidebarAssignmentsTest extends KernelTestCase
         ]);
     }
 
-    private function theme(?array $policy = ['area' => 'mainSidebar', 'allowNone' => true, 'allowVariations' => true, 'contexts' => ['page', 'post', 'archive', 'home']]): Theme
+    private function theme(?array $policy = ['allowNone' => true, 'allowVariations' => true, 'contexts' => ['page', 'post', 'archive', 'home']]): Theme
     {
         return new Theme('test', 'Test', '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), areas: [
             'mainSidebar' => ['label' => 'Sidebar', 'allowedBlocks' => [], 'maxBlocks' => 3, 'defaults' => [], 'aliases' => []],
-        ], pageSidebar: $policy);
+        ], sidebars: null === $policy ? [] : ['mainSidebar' => $policy]);
     }
 }

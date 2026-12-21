@@ -27,6 +27,7 @@ use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Domain\PublicationRepository;
 use Cms89\Cms\Publishing\Domain\PublicationStatus;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Themes\Contracts\ThemeCatalog;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException as DbalException;
@@ -225,6 +226,11 @@ final class BackupWorkflowTest extends WebTestCase
         $zip->open($archive);
         $manifest = json_decode($zip->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame(2, $manifest['version']);
+        foreach (['evergreen', 'mosaic'] as $id) {
+            $version = self::getContainer()->get(ThemeCatalog::class)->get($id)->version;
+            self::assertTrue(version_compare($version, '1.8.0', '>'), $id);
+            self::assertArrayHasKey("themes/$id/$version/theme.json", $manifest['files']);
+        }
         self::assertArrayNotHasKey('tables/identity_users.ndjson', $manifest['files']);
         self::assertArrayNotHasKey('tables/mcp_connections.ndjson', $manifest['files']);
         self::assertArrayNotHasKey('tables/mcp_actions.ndjson', $manifest['files']);

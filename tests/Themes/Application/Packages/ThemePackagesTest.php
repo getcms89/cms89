@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Themes\Application\Packages;
 
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Themes\Application\ManageThemes;
 use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
@@ -15,6 +16,7 @@ use Cms89\Cms\Themes\Contracts\ThemeDesign;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Contracts\ThemeMissing;
 use Cms89\Cms\Themes\Domain\ThemeSettings;
+use Cms89\Cms\Themes\Infrastructure\Backups\ThemeBackupFiles;
 use Cms89\Cms\Themes\Infrastructure\Packages\DirectoryThemeCatalog;
 use Cms89\Cms\Themes\Infrastructure\Packages\ThemeDirectories;
 use Cms89\Cms\Themes\Infrastructure\Packages\ThemeManifest;
@@ -129,7 +131,6 @@ final class ThemePackagesTest extends KernelTestCase
         $theme = $this->manager->install($this->zip($files));
 
         self::assertSame(['left', 'right'], array_keys($theme->sidebars));
-        self::assertSame('left', $theme->pageSidebar['area']);
         self::assertSame(['page', 'post'], $theme->sidebars['left']['contexts']);
         self::assertSame(['post'], $theme->sidebars['right']['contexts']);
         self::assertFalse($theme->sidebars['right']['allowNone']);
@@ -138,21 +139,31 @@ final class ThemePackagesTest extends KernelTestCase
         self::assertSame(0, $this->manager->state()->version);
     }
 
-    public function testMixingLegacyAndRegionSidebarDeclarationsIsRejectedBeforeInstallation(): void
+    public function testArchiveReportsTheRequiredThemeVersionBeforeParsingAnOldManifest(): void
     {
-        $files = $this->package('ambiguous-sidebars');
+        $path = $this->directory.'/archive/theme.json';
+        $this->files->dumpFile($path, '{"id":"mosaic","version":"0.9.0","pageSidebar":{}}');
+        $backups = new ThemeBackupFiles($this->catalog, $this->paths, new ThemeManifest(), $this->validator);
+
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('The archive requires mosaic 0.9.0. This site has 1.0.0.');
+        $backups->targets(['themes/mosaic/0.9.0/theme.json' => $path], ['theme_settings' => []]);
+    }
+
+    public function testLegacySidebarManifestIsRejectedBeforeInstallation(): void
+    {
+        $files = $this->package('legacy-sidebar');
         $manifest = json_decode($files['theme.json'], true, flags: JSON_THROW_ON_ERROR);
         $manifest['areas'] = ['sidebar' => ['label' => 'Sidebar', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3]];
         $policy = ['allowNone' => true, 'allowVariations' => true];
-        $manifest['sidebars'] = ['sidebar' => $policy];
         $manifest['pageSidebar'] = ['area' => 'sidebar', ...$policy];
         $files['theme.json'] = json_encode($manifest, JSON_THROW_ON_ERROR);
         try {
             $this->manager->install($this->zip($files));
-            self::fail('An ambiguous sidebar manifest must not be installed.');
+            self::fail('A legacy sidebar manifest must not be installed.');
         } catch (ThemeInvalid $error) {
-            self::assertStringContainsString('not both', $error->getMessage());
-            self::assertDirectoryDoesNotExist($this->paths->installed.'/ambiguous-sidebars');
+            self::assertStringContainsString('unsupported theme API or manifest field', $error->getMessage());
+            self::assertDirectoryDoesNotExist($this->paths->installed.'/legacy-sidebar');
             self::assertSame([], glob($this->paths->installed.'/.staging-*'));
         }
     }

@@ -1,4 +1,4 @@
-{% set sidebar_mode = pageSidebar.mode|default('default') %}
+{% set sidebar_mode = sidebarAreas.mainSidebar.mode|default('default') %}
 {% set page_layout = sidebar_mode in ['area','variation'] ? 'sidebar' : (sidebar_mode == 'none' ? 'reading' : settings.pageLayout) %}
 {% set sidebar_content %}{% if page_layout == 'sidebar' %}{{ theme_area('mainSidebar') }}{% endif %}{% endset %}
 {% set sidebar = sidebar_content|trim is not empty %}

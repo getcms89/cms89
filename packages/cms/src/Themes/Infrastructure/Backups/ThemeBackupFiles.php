@@ -57,19 +57,19 @@ final readonly class ThemeBackupFiles implements BackupFiles
                 throw new UserFacingError('An archive must contain one version per theme.');
             }
             $version = array_key_first($versions);
-            $theme = $this->manifests->read($versions[$version], false);
-            if ($theme->id !== $id || $theme->version !== $version) {
-                throw new UserFacingError('The theme manifest does not match the archive.');
-            }
-            $this->validator->validate($theme);
             try {
                 $installed = $this->catalog->get($id);
             } catch (\Cms89\Cms\Themes\Contracts\ThemeMissing) {
                 $installed = null;
             }
             if (null !== $installed && $installed->version !== $version) {
-                throw new UserFacingError('Theme '.$id.' has a different installed version. Install the matching version before restoring.');
+                throw new UserFacingError("The archive requires $id $version. This site has {$installed->version}. Restore on a copy of the matching release.");
             }
+            $theme = $this->manifests->read($versions[$version], false);
+            if ($theme->id !== $id || $theme->version !== $version) {
+                throw new UserFacingError('The theme manifest does not match the archive.');
+            }
+            $this->validator->validate($theme);
             $root = $installed->directory ?? $this->directories->installed.'/'.$id.'/'.$version;
             foreach (ThemeFiles::list($theme->directory) as $file) {
                 $targets['themes/'.$id.'/'.$version.'/'.$file] = $root.'/'.$file;

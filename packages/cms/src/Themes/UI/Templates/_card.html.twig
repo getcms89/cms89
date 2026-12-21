@@ -36,10 +36,10 @@
                 {% endif %}
             </div>
             {% set removable = theme.bundledVersion or not live %}
-            {% if theme.areas or theme.pageSidebar or theme.sidebars or removable %}
+            {% if theme.areas or theme.sidebars or removable %}
                 <div class="theme-card-links">
                     {% if theme.areas %}<a class="text-link" href="{{ path('admin_theme_areas', {id:theme.id}) }}" aria-label="{{ theme.name }} theme areas">Theme areas</a>{% endif %}
-                    {% if theme.pageSidebar or theme.sidebars %}<a class="text-link" href="{{ path('admin_theme_variations', {id:theme.id}) }}" aria-label="{{ theme.name }} sidebars">Sidebars</a>{% endif %}
+                    {% if theme.sidebars %}<a class="text-link" href="{{ path('admin_theme_variations', {id:theme.id}) }}" aria-label="{{ theme.name }} sidebars">Sidebars</a>{% endif %}
                     {% if theme.bundledVersion %}<a class="text-link theme-remove" href="{{ path('admin_theme_remove_confirm', {id:theme.id}) }}" aria-label="Use the version of {{ theme.name }} included with CMS89">Use included version</a>
                     {% elseif removable %}<a class="text-link danger-text theme-remove" href="{{ path('admin_theme_remove_confirm', {id:theme.id}) }}" aria-label="Remove {{ theme.name }}">Remove</a>{% endif %}
                 </div>

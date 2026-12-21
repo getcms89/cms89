@@ -15,13 +15,14 @@ final readonly class ThemeSidebarConfiguration
     {
     }
 
-    public static function definition(mixed $policy, array $areas): ?array
+    /**
+     * @param array<array-key, mixed> $policy
+     *
+     * @return array{area: string, allowNone: bool, allowVariations: bool, contexts: list<string>}
+     */
+    private static function definition(array $policy): array
     {
-        if (null === $policy) {
-            return null;
-        }
-        if (!is_array($policy) || [] !== array_diff(array_keys($policy), ['area', 'allowNone', 'allowVariations', 'contexts'])
-            || !is_string($policy['area'] ?? null) || !isset($areas[$policy['area']])
+        if ([] !== array_diff(array_keys($policy), ['area', 'allowNone', 'allowVariations', 'contexts'])
             || !is_bool($policy['allowNone'] ?? null) || !is_bool($policy['allowVariations'] ?? null)) {
             throw new ThemeInvalid('Declare a page sidebar area and its allowed choices.');
         }
@@ -43,12 +44,7 @@ final readonly class ThemeSidebarConfiguration
     /** @return array<string, array{area: string, allowNone: bool, allowVariations: bool, contexts: list<string>}> */
     public static function policies(Theme $theme): array
     {
-        if ([] !== $theme->sidebars) {
-            return self::definitions($theme->sidebars, $theme->areas);
-        }
-        $legacy = self::definition($theme->pageSidebar, $theme->areas);
-
-        return null === $legacy ? [] : [$legacy['area'] => $legacy];
+        return self::definitions($theme->sidebars, $theme->areas);
     }
 
     /** Validate a map keyed by the canonical area ID; labels and block rules stay in areas. */
@@ -63,7 +59,7 @@ final readonly class ThemeSidebarConfiguration
                 || array_key_exists('area', $policy) && $policy['area'] !== $area) {
                 throw new ThemeInvalid('Every sidebar region must name a declared theme area.');
             }
-            $result[$area] = self::definition([...$policy, 'area' => $area], $areas);
+            $result[$area] = self::definition([...$policy, 'area' => $area]);
         }
 
         return $result;

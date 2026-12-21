@@ -182,8 +182,7 @@ uploads are visible. Choosing a replacement batch, closing, or leaving with
 unfinished uploads requires an explicit choice; saved files always remain in the
 library. **Collections** are optional virtual organization: create or rename one from the library, move an
 asset there afterward, or upload while explicitly browsing that collection.
-Moving an asset never changes its URL or existing placements. Existing folders
-remain the same collections; no assets are moved during the upgrade.
+Moving an asset never changes its URL or existing placements.
 
 Use **/file** for a PDF download card (up to 10 MB), with a readable link title and
 file size. Use **/video** to paste a YouTube or Vimeo link, or paste a supported
@@ -224,9 +223,7 @@ is exposed. Unused files remain available in the library.
 
 The project's php.ini gives Symfony CLI uploads 10 MB per file and 12 MB per
 request; production PHP/FPM and the web server must allow those sizes too.
-Image validation remains 2 MB and 20 megapixels. The additive media migration
-keeps existing records, collections, URLs, and references; apply migrations before
-serving the updated application.
+Image validation limits uploads to 2 MB and 20 megapixels.
 
 Each editor save and publication request carries its expected version. Fallback
 forms and page-list actions also reject stale versions. Concurrent
@@ -238,9 +235,7 @@ to your local edits. **Save recovered draft** saves your choice and resumes auto
 On shared devices, use separate browser profiles for private content. Unsupported
 storage and failed saves are shown explicitly; keep the tab open or download a copy.
 
-Existing plain-text pages are converted to paragraph documents when read. The
-snapshot migration backfills already-published titles, URLs, and text. The development
-database backup made before this change is `var/data_dev.before-block-editor.db`.
+Existing plain-text pages are converted to paragraph documents when read.
 
 ## Media workspace and image placement
 
@@ -297,9 +292,8 @@ browser tab; name a homepage “Home” even when its title is hidden.
 
 The switches follow the same draft/publish workflow as content, including
 autosave, local recovery, preview, and conflict protection. Save a draft and
-**Publish / Update live page** to apply them publicly. Existing page titles/date
-visibility are preserved by the migration; the selected homepage keeps its
-previously hidden date. The plain-text fallback exposes the same choices.
+**Publish / Update live page** to apply them publicly. The plain-text fallback
+exposes the same choices.
 
 ## Blog
 
@@ -356,8 +350,7 @@ The public layout advertises the feeds automatically. Custom themes can use
 
 ## Editable Blog page and homepage
 
-The migration creates a published **Blog** page with the archive’s existing
-introduction and hidden publication date. Find it in **Pages**, or use
+New sites include a published **Blog** page. Find it in **Pages**, or use
 **Posts → Edit blog page**. It is a real Content page: use the shared editor for
 text, images, tables, and other rich blocks above the automatically paginated
 post list. Saving changes the draft; **Publish / Update live page** changes the
@@ -387,9 +380,7 @@ Content owns a nullable, immutable routeKey on feature pages and exposes only
 published page snapshots across modules. A tagged PagePresentationProvider in
 Blog renders the archive for blog.index; Content’s generic public controller
 knows no Blog classes. Other modules can provide their own feature-page
-presentation. The migration preserves ordinary pages and homepage/menu settings.
-Downgrading retains edited page content; upgrading recognizes that Blog page
-instead of creating a duplicate.
+presentation.
 
 ## Page composer
 
@@ -427,10 +418,7 @@ nest recursively.
 
 ## Blog posts block and featured images
 
-The Blog post list is now a real **Blog posts** block in the page document. The
-upgrade appends that block to both the existing draft and published Blog page,
-retaining its content, draft privacy, list layout, and ten-post pagination. The
-page version changes so a stale editor cannot silently overwrite the migration.
+The default Blog page includes a **Blog posts** block.
 
 In a page, type **/blog** or use the Insert menu, select **Blog posts**, and move
 it with the normal block grip. Put headings, images, calls to action, or other
@@ -497,7 +485,7 @@ uses the current version check and creates a draft; published content stays live
 until an editor publishes the restored version. Stale restores return a conflict.
 
 Snapshots are recorded in the same transaction as content and media-reference
-updates. The migration seeds an initial snapshot for existing pages and posts.
+updates.
 The independent History module discovers content adapters through a registry.
 Content and Blog depend only on its recording contract.
 

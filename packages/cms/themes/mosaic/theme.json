@@ -2,7 +2,7 @@
     "apiVersion": 1,
     "id": "mosaic",
     "name": "Mosaic",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "description": "A warm editorial design with a sculpted masthead, independent sidebars on both sides, comfortable article typography and three editable footer columns. Everyday sections become magazine parts: section kickers, ruled columns, a timeline, skill tiles, a framed portrait and a dark closing band.",
     "author": "CMS89",
     "templates": {

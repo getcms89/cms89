@@ -59,7 +59,6 @@ final class SandboxedThemeRendering implements ThemeRendering
                 ...$data,
                 'site' => $data['site'] ?? $this->siteIdentity?->get() ?? [...SiteIdentity::defaults(), 'homeUrl' => $this->assets->homeUrl()],
                 'settings' => $view->settings,
-                'pageSidebar' => $this->sidebars?->get() ?? ['mode' => 'default', 'area' => null, 'variationId' => null],
                 'sidebarAreas' => $this->sidebars?->all() ?? [],
                 'slots' => $slots,
             ];

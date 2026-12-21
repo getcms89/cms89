@@ -38,9 +38,9 @@ final readonly class DoctrineAccountTokenRepository implements AccountTokenRepos
             }
         }
         if ($sent) {
-            // A setup link also supersedes the original verification link.
-            $db->executeStatement('DELETE FROM identity_account_tokens WHERE user_id = ? AND id <> ? AND purpose IN (?, ?)', [
-                $token->userId, $token->id, $token->purpose, 'reset' === $token->purpose ? 'verify' : $token->purpose,
+            // A setup link supersedes verification only up to the revision it was issued for.
+            $db->executeStatement('DELETE FROM identity_account_tokens WHERE user_id = ? AND user_version <= ? AND id <> ? AND purpose IN (?, ?)', [
+                $token->userId, $token->userVersion, $token->id, $token->purpose, 'reset' === $token->purpose ? 'verify' : $token->purpose,
             ]);
         }
 

@@ -91,7 +91,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
             return $this->register($file, $name, $folderId, $uploadKey, $checkDuplicate);
         };
 
-        return $this->uploads->run(fn () => $this->withBlobs([$digest], $upload));
+        return $this->uploads->run(fn () => $this->uploads->withBlobs([$digest], $upload));
     }
 
     private function register(StoredDocument|StoredImage $file, string $name, ?string $folderId, ?string $uploadKey, bool $checkDuplicate): MediaItem
@@ -392,7 +392,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
                         $blobs[] = $blob;
                     }
                 }
-                $this->withBlobs($blobs, function () use ($assets): void {
+                $this->uploads->withBlobs($blobs, function () use ($assets): void {
                     $this->deleteUnused($assets);
                     $this->discardFiles($assets);
                 });
@@ -520,39 +520,6 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         }
     }
 
-    /**
-     * @template T
-     *
-     * @param list<string>  $blobs
-     * @param callable(): T $action
-     *
-     * @return T
-     */
-    private function withBlobs(array $blobs, callable $action): mixed
-    {
-        // Acquire every lock before writing so a busy file cannot leave a batch partially deleted.
-        $locks = [];
-        try {
-            foreach ($blobs as $blob) {
-                $digest = substr($blob, 0, 64);
-                if (isset($locks[$digest])) {
-                    continue;
-                }
-                $lock = $this->locks->createLock('cms89.media.'.$digest, 300);
-                if (!$lock->acquire()) {
-                    throw new UserFacingError('This file is being updated. Try again shortly.');
-                }
-                $locks[$digest] = $lock;
-            }
-
-            return $action();
-        } finally {
-            foreach ($locks as $lock) {
-                $this->uploads->release($lock);
-            }
-        }
-    }
-
     private function versioned(string $id, int $version): Asset
     {
         $asset = $this->repository->find($id);
@@ -603,7 +570,7 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         $imported = 0;
         $referenced = $this->uses();
         foreach ($this->storage->existing() as $file) {
-            $imported += $this->withBlobs([$file->blobKey], function () use ($file, $referenced): int {
+            $imported += $this->uploads->withBlobs([$file->blobKey], function () use ($file, $referenced): int {
                 if (null === $this->storage->find($file->blobKey) || null !== $this->repository->find($file->blobKey)
                     || ($this->repository->hasBlob($file->blobKey) && !isset($referenced[$file->blobKey]))) {
                     return 0;

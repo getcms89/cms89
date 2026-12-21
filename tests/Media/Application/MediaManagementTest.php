@@ -255,6 +255,22 @@ final class MediaManagementTest extends KernelTestCase
         }
     }
 
+    public function testRepeatedUploadInOneTransactionKeepsTheFileLockedUntilCommit(): void
+    {
+        $other = $this->locks->createLock('cms89.media.'.hash_file('sha256', $this->image));
+        $this->uploads->run(fn () => $this->em->getConnection()->transactional(function () use ($other): void {
+            $key = str_repeat('b', 32);
+            $first = $this->library->upload($this->image, 'First.png', uploadKey: $key);
+            $retry = $this->library->upload($this->image, 'Retry.png', uploadKey: $key);
+            self::assertSame($first->id, $retry->id);
+            self::assertFalse($other->acquire());
+        }));
+
+        self::assertTrue($other->acquire());
+        $other->release();
+        self::assertSame(1, $this->library->list()->total);
+    }
+
     public function testRepeatedUploadKeyRecoversTheSameItemWithoutResettingSavedMetadata(): void
     {
         $key = str_repeat('a', 32);

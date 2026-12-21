@@ -13,7 +13,7 @@ use Symfony\Component\Lock\SharedLockInterface;
 #[AsAlias(UploadTransaction::class)]
 final class UploadScope implements UploadTransaction
 {
-    /** @var list<SharedLockInterface>|null */
+    /** @var array<int|string, SharedLockInterface>|null */
     private ?array $locks = null;
 
     /** @var list<\Closure(): void> */
@@ -51,6 +51,43 @@ final class UploadScope implements UploadTransaction
             $this->locks = null;
             $this->rollback = [];
             foreach (array_reverse($locks) as $lock) {
+                $lock->release();
+            }
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param list<string>  $blobs
+     * @param callable(): T $action
+     *
+     * @return T
+     */
+    public function withBlobs(array $blobs, callable $action): mixed
+    {
+        // Acquire every lock before writing so a busy file cannot leave a batch partially deleted.
+        $local = [];
+        try {
+            foreach ($blobs as $blob) {
+                $digest = substr($blob, 0, 64);
+                if (isset($local[$digest]) || isset($this->locks[$digest])) {
+                    continue;
+                }
+                $lock = $this->factory->createLock('cms89.media.'.$digest, 300);
+                if (!$lock->acquire()) {
+                    throw new UserFacingError('This file is being updated. Try again shortly.');
+                }
+                if (null === $this->locks) {
+                    $local[$digest] = $lock;
+                } else {
+                    $this->locks[$digest] = $lock;
+                }
+            }
+
+            return $action();
+        } finally {
+            foreach ($local as $lock) {
                 $lock->release();
             }
         }

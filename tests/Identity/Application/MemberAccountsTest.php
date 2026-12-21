@@ -12,6 +12,7 @@ use Cms89\Cms\Identity\Application\PasswordVerifier;
 use Cms89\Cms\Identity\Application\RegistrationSettings;
 use Cms89\Cms\Identity\Application\UserConflict;
 use Cms89\Cms\Identity\Contracts\RegistrationConflict;
+use Cms89\Cms\Identity\Domain\AccountToken;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineAccountSettingsRepository;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineAccountTokenRepository;
 use Cms89\Cms\Identity\Infrastructure\Persistence\DoctrineUserRepository;
@@ -140,6 +141,28 @@ final class MemberAccountsTest extends KernelTestCase
         $this->accounts->resetPassword($this->messages->resetToken, 'mailbox-confirmed-password');
         self::assertTrue($reader->isEmailVerified());
         self::assertSame('editor', $reader->getRole());
+    }
+
+    public function testResetDeliveryCannotRetireVerificationForANewerAccountRevision(): void
+    {
+        $this->register();
+        $user = $this->users->findByEmail('reader@example.test');
+        $tokens = new DoctrineAccountTokenRepository($this->em);
+        $secret = bin2hex(random_bytes(32));
+        $verificationId = bin2hex(random_bytes(16));
+        $reset = new AccountToken(bin2hex(random_bytes(16)), hash('sha256', 'reset'), $user, 'reset', new \DateTimeImmutable('+1 hour'));
+
+        $tokens->issue($reset, function () use ($user, $tokens, $verificationId, $secret): bool {
+            // An invitation finishes updating the account while the older message is in flight.
+            $user->setDisplayName('Invited reader');
+            $this->users->save($user);
+            $tokens->issue(new AccountToken($verificationId, hash('sha256', $secret), $user, 'verify', new \DateTimeImmutable('+1 hour')));
+
+            return true;
+        });
+
+        $this->accounts->verify($verificationId.'.'.$secret);
+        self::assertTrue($user->isEmailVerified());
     }
 
     public function testStaleResetRequestCannotReplaceANewerLink(): void

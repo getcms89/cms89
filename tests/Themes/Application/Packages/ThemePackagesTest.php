@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Themes\Application\Packages;
 
 use App\Tests\Support\TestDatabase;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Themes\Application\ManageThemes;
 use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
@@ -15,6 +16,7 @@ use Cms89\Cms\Themes\Contracts\ThemeDesign;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Contracts\ThemeMissing;
 use Cms89\Cms\Themes\Domain\ThemeSettings;
+use Cms89\Cms\Themes\Infrastructure\Backups\ThemeBackupFiles;
 use Cms89\Cms\Themes\Infrastructure\Packages\DirectoryThemeCatalog;
 use Cms89\Cms\Themes\Infrastructure\Packages\ThemeDirectories;
 use Cms89\Cms\Themes\Infrastructure\Packages\ThemeManifest;
@@ -135,6 +137,17 @@ final class ThemePackagesTest extends KernelTestCase
         self::assertFalse($theme->sidebars['right']['allowVariations']);
         self::assertSame('Related content', $theme->areas['right']['label']);
         self::assertSame(0, $this->manager->state()->version);
+    }
+
+    public function testArchiveReportsTheRequiredThemeVersionBeforeParsingAnOldManifest(): void
+    {
+        $path = $this->directory.'/archive/theme.json';
+        $this->files->dumpFile($path, '{"id":"mosaic","version":"0.9.0","pageSidebar":{}}');
+        $backups = new ThemeBackupFiles($this->catalog, $this->paths, new ThemeManifest(), $this->validator);
+
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('The archive requires mosaic 0.9.0. This site has 1.0.0.');
+        $backups->targets(['themes/mosaic/0.9.0/theme.json' => $path], ['theme_settings' => []]);
     }
 
     public function testLegacySidebarManifestIsRejectedBeforeInstallation(): void

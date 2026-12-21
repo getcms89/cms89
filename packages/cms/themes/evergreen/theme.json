@@ -2,7 +2,7 @@
     "apiVersion": 1,
     "id": "evergreen",
     "name": "Evergreen",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "description": "A personal journal with a compact identity, quiet reading pages and open story cards. Everyday sections become friendly components: leaf labels, white cards, a timeline, skill tiles, a round portrait and a deep green call-to-action band.",
     "author": "CMS89",
     "templates": {

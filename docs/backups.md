@@ -22,7 +22,16 @@ are advanced so an old open editor cannot overwrite restored content. Reload
 open editors after restoring.
 
 Use archives only from a trusted site. Checksums detect damage, not authenticity.
-The archive schema and theme versions must match the destination. The schema
+Archives include every installed theme, even inactive ones. Restore with the same
+CMS release and matching theme versions. For example, an archive containing
+Evergreen or Mosaic 1.8.0 needs the release that shipped those files.
+
+Before upgrading, keep the current release and a full backup of the database,
+files, configuration and secrets. Test the restore on an isolated copy. After
+deploying, export and inspect a fresh content archive, then test restoring it
+on a copy of the new release. Keep the previous backup for rollback.
+
+The archive schema must match the destination. The schema
 check compares column types as the database reports them, so an archive restores
 only into the same kind of database (SQLite, PostgreSQL or MySQL). Existing theme
 or immutable media files must have identical contents. Missing theme/media files

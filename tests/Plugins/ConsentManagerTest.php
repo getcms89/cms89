@@ -16,21 +16,13 @@ use Cms89\Cms\Plugins\Contracts\PublicScript;
 use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Cms89\Cms\Plugins\Contracts\ScriptDisclosure;
 use Cms89\Cms\Plugins\Contracts\ScriptPermissions;
-use Cms89\Cms\Plugins\UI\Http\LegacyAnalyticsConsent;
 use Cms89\Cms\Plugins\UI\Twig\PublicScripts;
 use Cms89\Integrations\IntegrationsPlugin;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Asset\Packages;
-use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Event\RequestEvent;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\HttpKernel\KernelEvents;
 
 #[Group('database')]
 final class ConsentManagerTest extends WebTestCase
@@ -64,18 +56,14 @@ final class ConsentManagerTest extends WebTestCase
         $this->plugins->configure('integrations', $integration->version, ['googleEnabled' => true, 'google' => 'G-ABC12345']);
     }
 
-    public function testUpgradeIsExplicitAndDoesNotOverwriteDeliberateDisabling(): void
+    public function testOptionalScriptsRequireAnEnabledConsentManager(): void
     {
-        $command = new CommandTester((new Application(self::$kernel))->find('cms89:consent:migrate'));
-        $command->execute([]);
         self::assertFalse($this->plugins->isEnabled('consent'));
         $this->integration();
         $this->client->request('GET', '/about');
         self::assertSelectorNotExists('[data-privacy], [data-scripts]');
         self::assertStringNotContainsString('G-ABC12345', $this->client->getResponse()->getContent());
-        $command->execute([]);
-        $command->assertCommandIsSuccessful();
-        self::assertTrue($this->plugins->isEnabled('consent'));
+        $this->plugins->enable('consent', 0);
         $crawler = $this->client->request('GET', '/about');
         self::assertSelectorExists('script[data-policy="optin"][data-days="90"]');
         self::assertSelectorExists('[data-privacy][data-position="bottom"][data-palette="site"]');
@@ -84,48 +72,38 @@ final class ConsentManagerTest extends WebTestCase
             options: ['provider' => 'google', 'value' => 'G-ABC12345']);
         self::assertSame(hash('sha256', json_encode([$old], JSON_THROW_ON_ERROR)), $crawler->filter('[data-privacy]')->attr('data-privacy'));
         $this->plugins->disable('consent', $this->plugins->get('consent')->version);
-        $command->execute([]);
         $this->client->request('GET', '/about');
         self::assertSelectorNotExists('[data-privacy], [data-scripts]');
     }
 
-    public function testOlderAdvancedPluginAndCompetingIdentifierLimits(): void
+    public function testScriptDisclosureComesFromTheProviderEvenForKnownAssetNames(): void
     {
         $this->plugins->enable('consent', 0);
         $this->plugins->enable('integrations', 0);
-        $legacy = new PublicScript('Advanced', 'analytics', asset: 'bundles/cms89analytics/view.js', options: ['mode' => 'advanced']);
+        $container = self::getContainer();
+        $provider = $this->createStub(PublicScriptProvider::class);
+        $provider->method('definition')->willReturn($container->get(IntegrationsPlugin::class)->definition());
+        $provider->method('scripts')->willReturn([new PublicScript('Page counter', 'analytics', asset: 'bundles/cms89analytics/view.js', options: ['mode' => 'advanced'])]);
+        $registry = new PublicScripts($this->plugins, [$provider], $container->get(Packages::class), $container->get(ScriptPermissions::class));
+        $scripts = $registry->scripts('/about');
+        self::assertSame(['Page counter'], $scripts['choices']['analytics']);
+        self::assertSame([], $scripts['identifiers']);
+    }
+
+    public function testShortestDeclaredIdentifierLifetimeWins(): void
+    {
+        $this->plugins->enable('consent', 0);
+        $this->plugins->enable('integrations', 0);
+        $short = new PublicScript('Advanced', 'analytics', javascript: 'window.short = true;', disclosure: new ScriptDisclosure('Short', 'test', identifierDays: 90));
         $other = new PublicScript('Longer', 'analytics', javascript: 'window.extra = true;',
             disclosure: new ScriptDisclosure('Additional tool', 'test', identifierDays: 365));
         $container = self::getContainer();
-        foreach ([[$legacy], [$legacy, $other], [$other, $legacy]] as $scripts) {
+        foreach ([[$short], [$short, $other], [$other, $short]] as $scripts) {
             $provider = $this->createStub(PublicScriptProvider::class);
             $provider->method('definition')->willReturn($container->get(IntegrationsPlugin::class)->definition());
             $provider->method('scripts')->willReturn($scripts);
             $registry = new PublicScripts($this->plugins, [$provider], $container->get(Packages::class), $container->get(ScriptPermissions::class));
             self::assertSame(['analytics' => 90], $registry->scripts('/about')['identifiers']);
-        }
-    }
-
-    public function testOlderAnalyticsDisclosuresAreTranslatedWithoutChangingTheManifest(): void
-    {
-        $this->plugins->enable('consent', 0);
-        $this->plugins->enable('integrations', 0);
-        $container = self::getContainer();
-        foreach ([
-            'consent' => 'CMS89 compte les vues pour connaître les pages consultées.',
-            'enhanced' => 'CMS89 mesure les pages vues, les sources de trafic et l’activité de lecture.',
-            'advanced' => 'CMS89 mesure les pages vues et l’activité de lecture. Avec votre accord, un identifiant aléatoire du navigateur relie vos visites pendant 90 jours maximum.',
-        ] as $mode => $translation) {
-            $legacy = new PublicScript('Old English name', 'analytics', asset: 'bundles/cms89analytics/view.js', options: ['mode' => $mode]);
-            $provider = $this->createStub(PublicScriptProvider::class);
-            $provider->method('definition')->willReturn($container->get(IntegrationsPlugin::class)->definition());
-            $provider->method('scripts')->willReturn([$legacy]);
-            $registry = new PublicScripts($this->plugins, [$provider], $container->get(Packages::class), $container->get(ScriptPermissions::class));
-            $scripts = $registry->scripts('/about');
-            self::assertSame(hash('sha256', json_encode([$legacy], JSON_THROW_ON_ERROR)), $scripts['revision']);
-            $html = $container->get('twig')->render($scripts['consent']['banner'], ['scripts' => $scripts, 'public_locale' => 'fr', 'notices' => []]);
-            self::assertStringContainsString($translation, $html);
-            self::assertStringNotContainsString('Old English name', $html);
         }
     }
 
@@ -180,19 +158,6 @@ final class ConsentManagerTest extends WebTestCase
         }
     }
 
-    public function testOriginalBasicAnalyticsWithoutAModeStillCountsWithoutConsentManager(): void
-    {
-        $plugins = $this->createStub(PluginManager::class);
-        $plugins->method('isEnabled')->willReturn(true);
-        $plugins->method('settings')->willReturn([]);
-        $listener = new LegacyAnalyticsConsent($plugins, self::getContainer()->get(ScriptPermissions::class));
-        $request = Request::create('/_analytics/page/'.str_repeat('a', 32), 'POST');
-        $request->attributes->set('_route', 'analytics_view');
-        $event = new RequestEvent($this->client->getKernel(), $request, HttpKernelInterface::MAIN_REQUEST);
-        $listener($event);
-        self::assertFalse($event->hasResponse(), 'The original Basic controller must receive the request.');
-    }
-
     public function testDisabledManagerLinkLeadsToItsPluginRow(): void
     {
         $this->login();
@@ -200,41 +165,6 @@ final class ConsentManagerTest extends WebTestCase
         $this->client->click($page->selectLink('Consent Manager is disabled.')->link());
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('#plugin-consent');
-    }
-
-    public function testAnOlderAnalyticsEndpointCannotBypassTheCurrentPolicy(): void
-    {
-        $consent = $this->plugins->enable('consent', 0);
-        $analytics = $this->plugins->enable('analytics', 0);
-        $analytics = $this->plugins->configure('analytics', $analytics->version, ['mode' => 'advanced']);
-        $endpoint = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
-        $consent = $this->plugins->configure('consent', $consent->version, ['policy' => 'silent']);
-        $automatic = $this->client->request('GET', '/about')->filter('meta[name=cms89-view]')->attr('content');
-        // Simulate the API 4.3 route and a controller that knows nothing about consent.
-        self::getContainer()->get('event_dispatcher')->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
-            $attributes = $event->getRequest()->attributes;
-            if ('analytics_view' === $attributes->get('_route')) {
-                $attributes->remove('_cms89_checks_consent');
-                $attributes->set('_controller', static fn () => new Response(null, 204, ['X-Legacy-Counted' => '1']));
-            }
-        }, 5);
-        $request = function (bool $expected, ?string $url = null) use ($endpoint): void {
-            $this->client->request('POST', $url ?? $endpoint, ['_cms89_checks_consent' => true], server: ['HTTP_X_CMS89_VIEW' => '1']);
-            self::assertResponseStatusCodeSame(204);
-            self::assertSame($expected, $this->client->getResponse()->headers->has('X-Legacy-Counted'));
-        };
-        $request(true, $automatic);
-        $consent = $this->plugins->configure('consent', $consent->version, ['policy' => 'optin']);
-        $request(false, $automatic);
-        $request(true);
-        $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => false]);
-        $request(false);
-        $consent = $this->plugins->configure('consent', $consent->version, ['analytics' => true]);
-        $request(true);
-        $this->plugins->disable('consent', $consent->version);
-        $request(false);
-        $this->plugins->configure('analytics', $analytics->version, ['mode' => 'basic']);
-        $request(true);
     }
 
     public function testSwitchingToOptInStopsAutomaticViewsAndEngagementFromOpenTabs(): void

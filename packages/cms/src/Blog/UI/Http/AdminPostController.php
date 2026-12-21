@@ -12,8 +12,8 @@ use Cms89\Cms\Blog\Contracts\PostMissing;
 use Cms89\Cms\Blog\Contracts\SeriesCatalog;
 use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\Content\Contracts\PageLibrary;
-use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Http\LibraryQuery;
@@ -82,7 +82,7 @@ final class AdminPostController extends AbstractController
         Request $request,
         PostEditor $posts,
         DeletePost $delete,
-        PublicationOperations $workflow,
+        PublicationWorkflow $workflow,
         #[MapQueryString(validationFailedStatusCode: 400)] LibraryQuery $query = new LibraryQuery(),
     ): Response {
         if (!$this->isCsrfTokenValid('post_'.$action.'_'.$id, $request->request->getString('_token'))) {

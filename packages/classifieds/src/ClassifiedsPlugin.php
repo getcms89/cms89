@@ -23,7 +23,7 @@ final class ClassifiedsPlugin implements PluginProvider, AiUsageProvider
         return new PluginDefinition(
             id: self::ID,
             name: 'Classifieds',
-            package: 'cms89/classifieds', apiVersion: 4,
+            package: 'cms89/classifieds', apiVersion: 1,
             description: 'Moderated listings with photos, expiry and private replies.',
             settingsRoute: 'admin_classifieds',
             stylesheets: ['bundles/cms89classifieds/classifieds.css'],

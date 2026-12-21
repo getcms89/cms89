@@ -52,7 +52,7 @@ final class PublicationConcurrencyTest extends KernelTestCase
         $this->expectException(UserFacingError::class);
         $this->expectExceptionMessage('The saved draft changed.');
         if ($share) {
-            $workflow->share('page', $id, 1);
+            $workflow->shareIfCurrent('page', $id, 1, 7, null);
         } else {
             $workflow->schedule('page', $id, 1, $clock->now()->modify('+1 hour'));
         }

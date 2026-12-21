@@ -21,7 +21,7 @@ final readonly class AnalyticsPlugin implements PublicScriptProvider, AiUsagePro
         return new PluginDefinition(
             id: 'analytics', name: 'Analytics', package: 'cms89/analytics',
             description: 'Private page and post reports with optional audience, engagement and AI insights.',
-            apiVersion: 4, settingsRoute: 'admin_analytics',
+            apiVersion: 1, settingsRoute: 'admin_analytics',
             initialSettings: ['mode' => 'hybrid', 'retention' => 365],
         );
     }

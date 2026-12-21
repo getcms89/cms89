@@ -1,6 +1,6 @@
 # CMS89 Integrations
 
-Install with Flex alongside CMS89 plugin API 4.2 or later in the 4.x series.
+Install with Flex alongside CMS89 plugin API 1.
 Install Symfony bundle assets. Configure **Extensions → Integrations**, enable
 each desired service, and enable the plugin in **Plugins**. Purge cached HTML
 whenever you change these settings.
@@ -12,8 +12,7 @@ whenever you change these settings.
 - [Plausible](https://plausible.io/docs/plausible-script) takes the HTTPS script URL from the cloud installation snippet,
   for example https://plausible.io/js/pa-EXAMPLE.js.
 
-Each integration follows the site's Analytics policy by default. On API 4.4
-install and enable `cms89/consent` to run optional scripts. The default policy
+Each integration follows the site's Analytics policy by default. Install and enable `cms89/consent` to run optional scripts. The default policy
 waits for permission. Clearing the provider's consent option
 makes the provider load regardless of visitor choices. These scripts operate
 on anonymous public pages, posts and blog archives. Data goes to each provider.

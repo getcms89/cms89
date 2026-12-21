@@ -1,10 +1,10 @@
 # CMS89 Consent Manager
 
-Consent Manager is a Symfony bundle for CMS89 plugin API 4.4. It works with
+Consent Manager is a Symfony bundle for CMS89 plugin API 1. It works with
 Analytics, Integrations, Custom Scripts and other PublicScriptProvider plugins.
 No analytics service or geolocation service is required.
 
-## Installation and upgrades
+## Installation
 
 Install the bundle through Symfony Flex and install its public assets.
 
@@ -13,18 +13,8 @@ composer require cms89/consent
 php bin/console assets:install public
 ```
 
-For a new site, enable **Extensions → Plugins → Consent Manager**. Configure it
-from the same plugin list. For an existing site that used the built-in banner,
-include this package in the same deployment as the core upgrade and run
-`php bin/console cms89:consent:migrate` before switching traffic. The command
-enables opt-in only if optional scripts are configured and the plugin has never
-been configured. It leaves previously disabled installations alone. Existing
-plugin settings storage is sufficient. There is no new database table.
-
-Old choices use the same site path, manifest hash and browser storage key.
-Changes to the active scripts require a new choice. Older grants without an
-expiry start their first renewal period on upgrade. Advanced visitor IDs keep
-their existing expiry or a shorter configured limit. Previously declined tools
+Enable and configure **Consent Manager** under **Extensions → Plugins**.
+Changes to the active scripts require a new choice. Previously declined tools
 stay blocked when permission for another category expires.
 
 ## Configuration

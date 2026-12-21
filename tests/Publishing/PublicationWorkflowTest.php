@@ -77,7 +77,7 @@ final class PublicationWorkflowTest extends WebTestCase
         try {
             foreach ([
                 fn () => $this->workflow()->schedule('page', $page->id, $page->version, $this->clock->now()->modify('+1 day')),
-                fn () => $this->workflow()->share('page', $page->id, $page->version),
+                fn () => $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null),
             ] as $action) {
                 try {
                     $action();
@@ -93,7 +93,7 @@ final class PublicationWorkflowTest extends WebTestCase
             $backup->release();
         }
         self::assertSame(['published' => 1, 'failed' => 0], $worker->publishDue());
-        self::assertNotNull($this->workflow()->share('page', $page->id, $page->version)['preview']);
+        self::assertNotNull($this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null)['preview']);
     }
 
     #[DataProvider('contentTypes')]
@@ -102,7 +102,7 @@ final class PublicationWorkflowTest extends WebTestCase
         (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
         $item = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->doc('Body.'));
         $this->workflow()->schedule($type, $item->id, $item->version, $this->clock->now()->modify('+1 day'));
-        $this->workflow()->share($type, $item->id, $item->version);
+        $this->workflow()->shareIfCurrent($type, $item->id, $item->version, 7, null);
         $this->browser->request('GET', '/login');
         $this->browser->submitForm('Sign in', ['_username' => 'publisher@example.test', '_password' => 'test-password-123']);
         $url = '/admin/'.$type.'s/'.$item->id.'/delete';
@@ -133,7 +133,7 @@ final class PublicationWorkflowTest extends WebTestCase
         $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Scheduled title', 'planned-page', $this->doc('Scheduled body.'));
         $at = $this->clock->now()->modify('+1 hour');
         $this->workflow()->schedule('page', $page->id, $page->version, $at);
-        $this->workflow()->share('page', $page->id, $page->version);
+        $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null);
         $later = $pages->save($page->id, $page->version, 'Edited after scheduling', 'edited-page', $this->doc('Edited body.'));
         $this->clock->sleep(3599);
         self::assertSame(['published' => 0, 'failed' => 0], self::getContainer()->get(ManagePublications::class)->publishDue());
@@ -209,7 +209,7 @@ final class PublicationWorkflowTest extends WebTestCase
         $doc['content'][] = ['type' => 'image', 'attrs' => ['src' => '/media/images/'.$image->id, 'alt' => 'Only this draft']];
         $doc['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'contact.form', 'settings' => []]];
         $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Private draft', 'private-preview', $doc);
-        $state = $this->workflow()->share('page', $page->id, $page->version);
+        $state = $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null);
         $url = $state['preview']['url'];
         $this->browser->request('GET', '/private-preview');
         self::assertResponseStatusCodeSame(404);
@@ -238,7 +238,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('.site-account-menu');
         self::assertSelectorNotExists('script, .site-account-menu form');
-        $this->workflow()->revoke('page', $page->id);
+        $this->workflow()->revokeIfCurrent('page', $page->id, $state['preview']['id']);
         $this->browser->request('GET', $url);
         self::assertResponseStatusCodeSame(404);
         $this->browser->request('GET', $assetUrl);
@@ -249,7 +249,7 @@ final class PublicationWorkflowTest extends WebTestCase
     {
         $pages = self::getContainer()->get(PageEditor::class);
         $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Shared version', 'shared-version', $this->doc('Shared text.'));
-        $state = $this->workflow()->share('page', $page->id, $page->version, 1);
+        $state = $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 1, null);
         $url = $state['preview']['url'];
         $pages->save($page->id, $page->version, 'PRIVATE new version', $page->slug, $this->doc('PRIVATE unshared text.'));
         $this->browser->request('GET', $url);
@@ -361,7 +361,7 @@ final class PublicationWorkflowTest extends WebTestCase
         $pages = self::getContainer()->get(PageEditor::class);
         $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Document preview', 'document-preview', $doc);
         $links = self::getContainer()->get(PreviewLinks::class);
-        $state = $this->workflow()->share('page', $page->id, $page->version);
+        $state = $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null);
         $first = $state['preview']['url'];
         $record = self::getContainer()->get(PublicationRepository::class)->preview('page', $page->id);
         $this->browser->request('GET', $links->media($record, $pdf->id));
@@ -369,7 +369,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'application/pdf');
         $this->browser->request('GET', $links->media($record, $unrelated->id));
         self::assertResponseStatusCodeSame(404);
-        $second = $this->workflow()->share('page', $page->id, $page->version)['preview']['url'];
+        $second = $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, $state['preview']['id'])['preview']['url'];
         self::assertNotSame($first, $second);
         $this->browser->request('GET', $first);
         self::assertResponseStatusCodeSame(404);
@@ -520,7 +520,7 @@ final class PublicationWorkflowTest extends WebTestCase
         $version = ['version' => $live->version];
         $first = $this->workflow()->schedule($type, $live->id, $live->version, $this->clock->now()->modify('+1 day'))['schedule'];
         $updated = $this->workflow()->schedule($type, $live->id, $live->version, $this->clock->now()->modify('+2 days'), $first['revision'])['schedule'];
-        $state = $this->workflow()->share($type, $live->id, $live->version);
+        $state = $this->workflow()->shareIfCurrent($type, $live->id, $live->version, 7, null);
 
         $this->browser->submit($staleForm);
         self::assertResponseRedirects($path.'#publication', 303);

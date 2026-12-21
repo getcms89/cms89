@@ -20,7 +20,7 @@ final readonly class DoctrineUnitOfWork implements UnitOfWork
 {
     public function __construct(
         private EntityManagerInterface $entities,
-        private ?UploadTransaction $uploads = null,
+        private UploadTransaction $uploads,
     ) {
     }
 
@@ -34,7 +34,7 @@ final readonly class DoctrineUnitOfWork implements UnitOfWork
                 return $result;
             });
 
-            return !$withMedia || null === $this->uploads ? $transaction() : $this->uploads->run($transaction);
+            return $withMedia ? $this->uploads->run($transaction) : $transaction();
         } catch (OptimisticLockException|RetryableException|ForeignKeyConstraintViolationException $conflict) {
             throw new DirectoryConflict('The directory changed.', previous: $conflict);
         } catch (UniqueConstraintViolationException $duplicate) {

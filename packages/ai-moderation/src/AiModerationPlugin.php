@@ -18,7 +18,7 @@ final class AiModerationPlugin implements PluginProvider, AiUsageProvider
     public function definition(): PluginDefinition
     {
         return new PluginDefinition(
-            id: 'ai-moderation', name: 'AI comment moderation', package: 'cms89/ai-moderation', apiVersion: 4,
+            id: 'ai-moderation', name: 'AI comment moderation', package: 'cms89/ai-moderation', apiVersion: 1,
             description: 'Review comments with OpenAI, Anthropic or Mistral and flag concerns for administrators.',
             settingsRoute: 'admin_ai_moderation',
         );

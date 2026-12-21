@@ -9,7 +9,7 @@
         "source": "https://github.com/getcms89/cms89/tree/main/packages/consent"
     },
     "require": {
-        "cms89/plugin-api": "^4.4",
+        "cms89/plugin-api": "^1.0",
         "php": ">=8.4",
         "symfony/asset": "^8.1",
         "symfony/form": "^8.2",

@@ -219,7 +219,7 @@ final class BackupWorkflowTest extends WebTestCase
         $post = $posts->save(bin2hex(random_bytes(16)), 0, 'A draft', 'archived-draft', $this->doc('PRIVATE saved body'), reading: ['seriesId' => $series['id'], 'showToc' => true]);
         $workflow = self::getContainer()->get(PublicationWorkflow::class);
         $workflow->schedule('post', $post->id, $post->version, new \DateTimeImmutable('+1 day'));
-        $workflow->share('page', $page->id, $page->version);
+        $workflow->shareIfCurrent('page', $page->id, $page->version, 7, null);
         $archive = $this->archive();
         $zip = new \ZipArchive();
         $zip->open($archive);

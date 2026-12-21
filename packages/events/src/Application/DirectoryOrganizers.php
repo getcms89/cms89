@@ -41,10 +41,7 @@ final readonly class DirectoryOrganizers
             return false;
         }
 
-        // Older Directory releases only expose the full list.
-        return method_exists($this->directory, 'hasPublishedForOwner')
-            ? $this->directory->hasPublishedForOwner($owner)
-            : [] !== $this->directory->publishedForOwner($owner);
+        return $this->directory->hasPublishedForOwner($owner);
     }
 
     /** @return array<string, Organizer> */

@@ -11,15 +11,12 @@ use Cms89\Cms\Plugins\Contracts\PluginActivationCheck;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
 use Cms89\Cms\Plugins\Contracts\PluginProvider;
-use Cms89\Cms\Plugins\Contracts\PublicScript;
-use Cms89\Cms\Plugins\Contracts\PublicScriptProvider;
 use Cms89\Cms\Plugins\Domain\InstalledPackages;
 use Cms89\Cms\Plugins\Domain\PluginState;
 use Cms89\Cms\Plugins\Infrastructure\Composer\CheckPluginsCommand;
 use Cms89\Cms\Plugins\Infrastructure\Composer\ComposerInstalledPackages;
 use Cms89\Cms\Plugins\Infrastructure\Persistence\DoctrinePluginStateRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
-use Cms89\Consent\UI\MigrateConsentCommand;
 use Composer\Autoload\ClassLoader;
 use Composer\InstalledVersions;
 use Doctrine\ORM\EntityManager;
@@ -33,7 +30,6 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
-use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 
@@ -188,12 +184,12 @@ final class PluginManagerTest extends KernelTestCase
         $manager->configure('future', 0, []);
     }
 
-    public function testPluginsBuiltForPluginApi2AreListedButCannotBeEnabled(): void
+    public function testPluginsBuiltForPluginApi4AreListedButCannotBeEnabled(): void
     {
-        $manager = $this->manager($this->provider('legacy', api: 2));
+        $manager = $this->manager($this->provider('legacy', api: 4));
         $plugin = $manager->get('legacy');
         self::assertFalse($plugin->compatible);
-        self::assertSame('This plugin requires CMS89 plugin API 2. This installation supports API 4.', $plugin->reason);
+        self::assertSame('This plugin requires CMS89 plugin API 4. This installation supports API 1.', $plugin->reason);
         $this->expectException(UserFacingError::class);
         $manager->enable('legacy', 0);
     }
@@ -238,20 +234,13 @@ final class PluginManagerTest extends KernelTestCase
         self::assertStringNotContainsString('Enable Consent Manager in Plugins', $notice);
     }
 
-    public function testOnlyOneConsentProviderCanBeActiveAndMigrationRespectsIt(): void
+    public function testOnlyOneConsentProviderCanBeActive(): void
     {
         $other = $this->consentProvider('other', []);
         $bundled = $this->consentProvider('consent', ['analytics']);
-        $scripts = $this->createStub(PublicScriptProvider::class);
-        $scripts->method('definition')->willReturn($this->provider('scripts')->definition());
-        $scripts->method('scripts')->willReturn([new PublicScript('Example', 'analytics', javascript: 'example()')]);
-        $manager = $this->manager($other, $bundled, $scripts);
-        $manager->enable('scripts', 0);
+        $manager = $this->manager($other, $bundled);
         $first = $manager->enable('other', 0);
         self::assertFalse($manager->get('consent')->compatible);
-        $migrate = new MigrateConsentCommand($manager, [$scripts]);
-        self::assertSame(0, $migrate(new SymfonyStyle(new ArrayInput([]), new BufferedOutput())));
-        self::assertSame(0, $manager->get('consent')->version);
         try {
             $manager->enable('consent', 0);
             self::fail('Enabling a second consent provider must be rejected.');
@@ -304,7 +293,7 @@ final class PluginManagerTest extends KernelTestCase
         $provider = new class implements PluginProvider, PluginActivationCheck {
             public function definition(): PluginDefinition
             {
-                return new PluginDefinition('needs-setup', 'Needs setup', 'acme/needs-setup', 'A configured integration.', apiVersion: 4);
+                return new PluginDefinition('needs-setup', 'Needs setup', 'acme/needs-setup', 'A configured integration.', apiVersion: 1);
             }
 
             public function normalizeSettings(array $settings): array
@@ -429,7 +418,7 @@ final class PluginManagerTest extends KernelTestCase
         return new ManagePlugins($providers, new DoctrinePluginStateRepository($this->em), self::getContainer()->get(LockFactory::class), new ComposerInstalledPackages());
     }
 
-    private function provider(string $id, array $requires = [], int $api = 4, array $stylesheets = []): PluginProvider
+    private function provider(string $id, array $requires = [], int $api = 1, array $stylesheets = []): PluginProvider
     {
         return new class($id, $requires, $api, $stylesheets) implements PluginProvider {
             public function __construct(private readonly string $id, private readonly array $requires, private readonly int $api, private readonly array $stylesheets)

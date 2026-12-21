@@ -36,9 +36,21 @@ interface PublicationWorkflow
      */
     public function publishNow(string $type, string $id, ?string $scheduleRevision, callable $publish): mixed;
 
-    public function share(string $type, string $id, int $version, int $days = 7): array;
-
-    public function revoke(string $type, string $id): void;
-
     public function changed(string $type, string $id): void;
+
+    /**
+     * Run a short transaction under the same lock as content deletion.
+     *
+     * @template T
+     *
+     * @param callable(): T $action
+     *
+     * @return T
+     */
+    public function withContentLock(string $type, string $id, callable $action): mixed;
+
+    /** @return array<string, mixed> */
+    public function shareIfCurrent(string $type, string $id, int $version, int $days, ?string $previewId): array;
+
+    public function revokeIfCurrent(string $type, string $id, ?string $previewId): void;
 }

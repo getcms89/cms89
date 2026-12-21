@@ -1,6 +1,6 @@
 # CMS89 Custom Scripts
 
-Install with Flex alongside CMS89 plugin API 4.2 or later in the 4.x series.
+Install with Flex alongside CMS89 plugin API 1.
 Run Doctrine migrations and install Symfony bundle assets. Open **Extensions → Custom Scripts** as an
 administrator to find your account ID. The site operator authorizes administrators
 by listing their IDs in CMS89_SCRIPT_ADMINS, separated by commas. Without this
@@ -19,7 +19,7 @@ including its enabled state. Five prior versions per script are retained.
 Each restore link identifies one saved version and expires when that version is removed.
 Deleting a script removes its history. Purge any external page cache after changes.
 
-Placement determines where code is inserted. On API 4.4 optional scripts require
+Placement determines where code is inserted. Optional scripts require
 an enabled `cms89/consent` provider. They follow its policy and can start after
 the page has loaded. Choose Marketing for advertising. Essential scripts always run.
 Strict Content Security Policy settings may block inline JavaScript.

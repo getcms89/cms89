@@ -20,7 +20,7 @@ final class EditorialReviewPlugin implements PluginProvider, AiUsageProvider
     public function definition(): PluginDefinition
     {
         return new PluginDefinition(
-            id: self::ID, name: 'Editorial review', package: 'cms89/editorial-review', apiVersion: 4,
+            id: self::ID, name: 'Editorial review', package: 'cms89/editorial-review', apiVersion: 1,
             description: 'Let editors request feedback on a saved page or blog post before publishing.',
         );
     }

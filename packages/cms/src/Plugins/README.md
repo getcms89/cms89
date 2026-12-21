@@ -1,8 +1,12 @@
-# CMS89 plugin API 4
+# CMS89 plugin API 1
 
 Plugins are Symfony bundles installed through Composer or a trusted CMS89 ZIP. Installing supplies code, routes,
 schema and assets; enabling switches the feature on. Bundles remain registered
 while disabled, so saved documents and plugin data remain readable.
+
+During beta, update the CMS and its plugins together. Check installed ZIP plugins
+before switching releases. Run `php bin/console cms89:plugins:check` against the
+new release before serving traffic.
 
 [Contact form](https://github.com/getcms89/cms89/tree/main/packages/contact-form) is the working example.
 
@@ -88,7 +92,7 @@ composer.json and declare every runtime requirement, including the plugin API.
 {
     "name": "acme/hello",
     "type": "symfony-bundle",
-    "require": {"php": ">=8.4", "cms89/plugin-api": "^4.0"},
+    "require": {"php": ">=8.4", "cms89/plugin-api": "^1.0"},
     "autoload": {"psr-4": {"Acme\\Hello\\": "src/"}}
 }
 ~~~
@@ -160,67 +164,6 @@ If a plugin later prevents startup, restore the previous registry (or move
 installed.json aside to boot with Composer bundles only), restore matching
 files and data, and restart workers. Never install a second copy through Composer.
 
-## Upgrading from plugin API 3
-
-Plugin API 4 replaces the comment form extension with protections that guard
-every public form. Nothing else changes.
-
-1. Require **cms89/plugin-api:^4.0** and pass `apiVersion: 4` to
-   PluginDefinition.
-2. If the plugin adds a check to the comment form, make it a
-   [public form protection](#public-forms):
-
-| Plugin API 3 | Plugin API 4 |
-| --- | --- |
-| `Cms89\Cms\Comments\Contracts\CommentFormExtension`, tagged `comments.form_extension` | `Cms89\Cms\Forms\Contracts\PublicFormProtection`, tagged automatically |
-| `buildForm($builder)` adds fields to the comment form | `buildForm($group, $form)` adds them to the protection group of every public form |
-| `validate($form)` adds an error to the form | `verify($group, $form)` returns the refusal, or null |
-| Runs after the comment rate limits and duplicate check | Runs once the form's own fields are valid, before them |
-
-3. If the plugin has a form anyone can send, set its `public_form` option to the
-   form's purpose and render `form.protection` above the submit button. Remove a
-   hand-made honeypot field: the CMS adds one to every public form.
-
-## Upgrading from plugin API 2
-
-Plugin API 3 ships the CMS as the **cms89/cms** Composer package, so the core
-namespace and the shared templates move. Behaviour, events, service tags and
-data are unchanged.
-
-1. Require **cms89/plugin-api:^3.0** and pass `apiVersion: 3` to
-   PluginDefinition.
-2. Replace `version: '…'` in PluginDefinition with `package: 'vendor/name'`,
-   your Composer package name. The plugin list shows the version Composer
-   installed, so drop `"version"` from composer.json and tag releases instead.
-3. Rename what the plugin uses:
-
-| Plugin API 2 | Plugin API 3 |
-| --- | --- |
-| Core classes in `App\`, such as `App\Plugins\Contracts\PluginBundle` | the same names in `Cms89\Cms\`: `Cms89\Cms\Plugins\Contracts\PluginBundle` |
-| Shared templates without a namespace: `'base.html.twig'`, `'admin/plugin_workspace.html.twig'`, `'_icons.html.twig'`, … | the same names under `@cms/`: `'@cms/admin/plugin_workspace.html.twig'` |
-| Core assets such as `asset('plugin-admin.css')` | `asset('bundles/cms89cms/plugin-admin.css')` |
-| Routes `app_login`, `app_logout`, `app_home` | `cms89_login`, `cms89_logout`, `cms89_home` |
-| `App\Plugins\Contracts\AiUsageProvider`, `AiUsageDefinition` | `Cms89\Cms\Ai\Contracts\AiUsageProvider`, `AiUsageDefinition` |
-| A provider, model or API key in the plugin's own settings or vault | read them from `Cms89\Cms\Ai\Contracts\AiSettings` (see [AI providers](#ai-providers)) |
-
-## Upgrading from plugin API 1
-
-Plugin API 2 moves comments out of Blog into their own Comments module. The
-classes, methods and events are unchanged; only their namespaces and two
-service tags are new. Comment data stays in the same tables.
-
-1. Require **cms89/plugin-api:^2.0** and pass `apiVersion: 2` to
-   PluginDefinition. A definition without it counts as API 1: the plugin is
-   listed with the reason and cannot be enabled.
-2. Rename what the plugin uses:
-
-| Plugin API 1 | Plugin API 2 |
-| --- | --- |
-| `App\Blog\Contracts\` CommentFormExtension, CommentModeration, CommentReviewActions, CommentReviewAvailability, CommentReviewProvider, CommentReviewQueueProvider, CommentReviewSummary, CommentSnapshot | the same names in `App\Comments\Contracts\` |
-| `App\Blog\Contracts\Event\` CommentSubmitted, CommentModerated, CommentReviewConfirmed | the same names in `App\Comments\Contracts\Event\` |
-| Service tag `blog.comment_form_extension` | `comments.form_extension` |
-| Service tag `app.comment_review_queue_provider` | `comments.review_queue_provider` |
-
 ## Deployment and package structure
 
 Install/update with Composer and let Symfony Flex register the bundle. Apply
@@ -238,7 +181,7 @@ The bundled plugins are published as their own packages, such as
 **cms89/contact-form**. In the CMS89 repository they come from the Composer path
 repository that discovers packages/* directories.
 
-Use type **symfony-bundle**, require **cms89/plugin-api:^4.0**, and use PSR-4
+Use type **symfony-bundle**, require **cms89/plugin-api:^1.0**, and use PSR-4
 autoloading and a normal AbstractBundle. The CMS provides that Composer API
 capability, so incompatible hosts are rejected before installation.
 Import autowired/autoconfigured services in loadExtension. The bundle implements
@@ -279,16 +222,16 @@ Twig sandbox does not sandbox their PHP.
 
 Implement PluginProvider, tagged **cms89.plugin**. Its definition() returns a
 PluginDefinition with a unique stable ID, name, Composer package, description
-and `apiVersion: 4`. Use `requires` to list required plugin IDs and `stylesheets`
+and `apiVersion: 1`. Use `requires` to list required plugin IDs and `stylesheets`
 to list installed relative CSS paths. If you provide a `settingsRoute`, its URL
 must work without parameters. The ZIP installer checks this link before migrations.
 
 normalizeSettings() supplies defaults and validates the complete settings object.
-Since plugin API 4.6, `PublicationOperations::withContentLock()` lets plugins
+`PublicationWorkflow::withContentLock()` lets plugins
 check a draft and store related data under the lock shared with content deletion.
 Run external requests before taking this lock.
 
-Since plugin API 4.5, `PluginDefinition::initialSettings` supplies optional
+`PluginDefinition::initialSettings` supplies optional
 defaults when a plugin has no stored state. The first state change saves those
 defaults unless an explicit configuration replaces them. Normalization still
 receives the saved array, even if empty, on upgrades and reactivation.
@@ -584,7 +527,7 @@ To appear in the list on the AI settings page, implement
 `AiUsageDefinition` names the plugin, says what it uses AI for, and can link to the
 plugin's settings route.
 
-## Public scripts and consent (API 4.4)
+## Public scripts and consent
 
 A registered plugin provider can implement PublicScriptProvider and yield
 PublicScript objects from its normalized settings. Provide a locally installed
@@ -614,7 +557,7 @@ Revoking a permission reloads only pages that started scripts in that
 category. This does not erase provider data or previously set cookies.
 Purge any external HTML cache when changing scripts or permissions.
 
-API 4.4 separates the consent provider from script providers. Only one consent
+Only one consent
 provider can be enabled at a time. If conflicting states are restored from a
 backup, optional tools stay blocked until an administrator disables the extra
 provider. A ConsentProvider supplies the allowed categories, its Twig fragments

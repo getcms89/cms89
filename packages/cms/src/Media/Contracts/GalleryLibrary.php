@@ -36,4 +36,15 @@ interface GalleryLibrary
     public function archive(string $id, int $version): GalleryItem;
 
     public function restore(string $id, int $version): GalleryItem;
+
+    /**
+     * Keep images available until the caller's outer transaction commits.
+     *
+     * @template T
+     *
+     * @param callable(): T $write
+     *
+     * @return T
+     */
+    public function withImages(callable $write): mixed;
 }

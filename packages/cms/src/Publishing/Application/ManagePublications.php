@@ -6,7 +6,6 @@ namespace Cms89\Cms\Publishing\Application;
 
 use Cms89\Cms\Publishing\Contracts\PreviewConflict;
 use Cms89\Cms\Publishing\Contracts\PublicationDraft;
-use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Publishing\Domain\DraftPreview;
@@ -19,8 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(PublicationWorkflow::class)]
-#[AsAlias(PublicationOperations::class)]
-final class ManagePublications implements PublicationOperations
+final class ManagePublications implements PublicationWorkflow
 {
     private ?string $executing = null;
     private ?string $locked = null;
@@ -144,18 +142,7 @@ final class ManagePublications implements PublicationOperations
         });
     }
 
-    public function share(string $type, string $id, int $version, int $days = 7): array
-    {
-        return $this->sharePreview($type, $id, $version, $days, false);
-    }
-
     public function shareIfCurrent(string $type, string $id, int $version, int $days, ?string $previewId): array
-    {
-        return $this->sharePreview($type, $id, $version, $days, $previewId);
-    }
-
-    /** @return array<string, mixed> */
-    private function sharePreview(string $type, string $id, int $version, int $days, string|false|null $previewId): array
     {
         if ($days < 1 || $days > 30) {
             throw new UserFacingError('Preview links can last from one to thirty days.');
@@ -169,22 +156,16 @@ final class ManagePublications implements PublicationOperations
         return $this->state($type, $id);
     }
 
-    public function revoke(string $type, string $id): void
-    {
-        $this->withContentLock($type, $id, fn () => $this->removePreview($type, $id, false));
-    }
-
     public function revokeIfCurrent(string $type, string $id, ?string $previewId): void
     {
         $this->withContentLock($type, $id, fn () => $this->removePreview($type, $id, $previewId));
     }
 
-    /** Legacy calls are unconditional (false). A null ID expects no active preview. */
-    private function removePreview(string $type, string $id, string|false|null $previewId): void
+    private function removePreview(string $type, string $id, ?string $previewId): void
     {
         $preview = $this->records->preview($type, $id);
         $activeId = $preview?->isActive($this->clock->now()) ? $preview->id : null;
-        if (false !== $previewId && $activeId !== $previewId) {
+        if ($activeId !== $previewId) {
             throw new PreviewConflict();
         }
         if ($preview) {

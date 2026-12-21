@@ -6,7 +6,6 @@ namespace Cms89\Cms\Media\Application;
 
 use Cms89\Cms\Media\Contracts\GalleryConflict;
 use Cms89\Cms\Media\Contracts\GalleryContents;
-use Cms89\Cms\Media\Contracts\GalleryImageLock;
 use Cms89\Cms\Media\Contracts\GalleryItem;
 use Cms89\Cms\Media\Contracts\GalleryLibrary;
 use Cms89\Cms\Media\Contracts\GalleryMissing;
@@ -20,8 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(GalleryLibrary::class)]
-#[AsAlias(GalleryImageLock::class)]
-final class SiteGalleryLibrary implements GalleryLibrary, GalleryImageLock
+final class SiteGalleryLibrary implements GalleryLibrary
 {
     public const MEMBERSHIP_LOCK = 'cms89.media.gallery-membership';
 

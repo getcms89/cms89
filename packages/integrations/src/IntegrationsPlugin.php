@@ -31,7 +31,7 @@ final readonly class IntegrationsPlugin implements PublicScriptProvider
         return new PluginDefinition(
             id: 'integrations', name: 'Integrations', package: 'cms89/integrations',
             description: 'Connect Google Analytics, Matomo or Plausible to public pages and posts.',
-            apiVersion: 4, settingsRoute: 'admin_integrations',
+            apiVersion: 1, settingsRoute: 'admin_integrations',
         );
     }
 

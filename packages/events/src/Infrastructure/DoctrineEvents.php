@@ -22,7 +22,7 @@ final readonly class DoctrineEvents implements Events
     public function __construct(
         private EntityManagerInterface $entities,
         private ManagerRegistry $managers,
-        private ?UploadTransaction $uploads = null,
+        private UploadTransaction $uploads,
     ) {
     }
 
@@ -100,11 +100,7 @@ final readonly class DoctrineEvents implements Events
                 }
                 $this->entities->flush();
             });
-            if (null === $this->uploads) {
-                $transaction();
-            } else {
-                $this->uploads->run($transaction);
-            }
+            $this->uploads->run($transaction);
         } catch (OptimisticLockException|RetryableException $conflict) {
             if (!$this->entities->isOpen()) {
                 $this->managers->resetManager();

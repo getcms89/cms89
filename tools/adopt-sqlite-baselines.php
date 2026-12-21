@@ -26,10 +26,15 @@ fclose($output);
 
 try {
     $copy = new SQLite3($argv[2]);
-    if (!$source->backup($copy)) {
-        throw new RuntimeException('Could not copy the checkpoint.');
+    try {
+        if (!$source->backup($copy)) {
+            throw new RuntimeException('Could not copy the checkpoint.');
+        }
+    } finally {
+        $copy->close();
+        $source->close();
     }
-    $copy->close();
+
     $db = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $argv[2]]);
     $db->transactional(static function () use ($db): void {
         // Exact schema and sorted migration IDs of a fresh full SQLite install at 428015d.
@@ -58,7 +63,12 @@ try {
     });
     $db->close();
 } catch (Throwable $error) {
-    unlink($argv[2]);
+    if (isset($db)) {
+        $db->close();
+    }
+    if (!unlink($argv[2])) {
+        throw new RuntimeException('Could not remove the rejected output file. Do not use it.', previous: $error);
+    }
     throw $error;
 }
 

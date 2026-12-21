@@ -194,14 +194,19 @@ previously installed all nine database packages. Fresh installs use the normal
 migration command. Never use this procedure for ZIP-managed packages, whose
 receipts include migration hashes, or for partial or divergent installations.
 
-1. Pause writes, workers and scheduled jobs. Close editors. Back up the entire
-   database, files, plugin configuration, secrets and previous release. Restore
-   and verify them in isolation. Keep the originals for rollback.
-2. On the restored copy, finish the previous migrations using the pre-baseline
-   release (`428015d`) before switching code. Check for pending migrations.
-   Verify the schema with all original packages registered. The checkpoint
-   includes `backup_retired_versions` and 56 executed versions. A plugin that was
-   later removed still owns its tables and migration records.
+Rehearse steps 2–5 in isolation using a restored backup. For the actual switch,
+start at step 1 with the running site. Never deploy the rehearsal copy.
+
+1. Put the site in maintenance mode outside the application. Close editors,
+   suspend scheduled jobs and automatic restarts, then stop **all web and worker
+   containers**. Even a health check can publish scheduled content. Verify no
+   process has the database open. Keep the site stopped through step 4.
+2. Take a consistent SQLite backup including committed WAL changes. Preserve
+   files, plugin configuration, secrets and the previous release. Verify the
+   restore in isolation and keep the originals for rollback. On the restored
+   copy, finish pending migrations using the previous release (`428015d`).
+   Check the schema with all original packages registered. The checkpoint has
+   56 executed versions and includes `backup_retired_versions`.
 3. From this repository with Composer dependencies, PHP SQLite3 and PDO SQLite,
    run the following against the offline checkpoint. Use a new private path.
 
@@ -212,12 +217,19 @@ receipts include migration hashes, or for partial or divergent installations.
    The tool compares the sorted SQLite schema and migration IDs with a fresh
    install at the checkpoint. It changes only Doctrine metadata in the output
    copy. A mismatch or an existing output file stops the operation.
-4. Point an isolated copy of the new release at the candidate. Verify SQLite
-   integrity, foreign keys, every application row and media file, then run
-   `doctrine:migrations:status`. Expect nine recorded baselines and no pending
-   migrations. Removed plugins may show as unregistered. Keep their records.
-   Check the blog, sign-in, plugin settings, drafts and media before cutover.
-5. Repeat with a fresh backup under the write freeze. Switch the database,
-   release and cache together. If verification fails, restore the previous
-   database, files and release together before resuming writes. Never run
-   schema cleanup or mark all versions executed to bypass a mismatch.
+4. Require a successful exit. Discard any output from an interrupted run.
+   Verify SQLite integrity, foreign keys, every application row and media file.
+   Run `doctrine:migrations:status` with the new release against the candidate.
+   Expect nine recorded versions and zero pending. With three plugins removed,
+   six are available and three are unregistered. Keep their records and tables.
+   Never run schema cleanup or mark all versions executed to force a match.
+5. Switch the release and database together using a fresh path with the correct
+   owner and permissions. Never mix SQLite journal, WAL or SHM files from
+   different copies. Keep [request-time publishing](publishing.md) off during
+   smoke tests. Rebuild the cache and start the web containers behind maintenance
+   mode. Check the blog, sign-in, drafts, plugins and media.
+
+If verification fails, stop the containers again, restore the previous release,
+files and database together, rebuild its cache and verify the restored site.
+Only after verification, restore the usual publishing and restart settings,
+refresh the cache and resume workers, scheduled jobs and traffic.

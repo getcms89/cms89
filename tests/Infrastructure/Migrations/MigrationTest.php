@@ -77,16 +77,67 @@ final class MigrationTest extends KernelTestCase
     }
 
     #[RequiresPhpExtension('sqlite3')]
+    #[RequiresPhpExtension('zlib')]
+    public function testOfflineAdoptionReplacesOnlyTheMigrationHistory(): void
+    {
+        // Empty SQLite install after all 56 migrations at 428015d, including the default blog.
+        file_put_contents($this->database, gzdecode(file_get_contents(__DIR__.'/fixtures/428015d.db.gz')));
+        self::assertSame(56, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions'));
+        $this->connection->update('content_pages', ['title' => 'Unpublished edit'], ['route_key' => 'blog.index']);
+        $this->connection->insert('backup_retired_versions', ['source' => 'page', 'highest' => 17]);
+        $this->connection->insert('plugin_directory_categories', ['id' => str_repeat('a', 32), 'name' => 'Books', 'name_key' => 'books']);
+        $before = hash_file('sha256', $this->database);
+
+        $target = $this->database.'.copy';
+        $this->adopt($target)->mustRun();
+        $copy = TestDatabase::isolatedSqlite($target);
+        try {
+            self::assertSame($before, hash_file('sha256', $this->database));
+            self::assertSame(9, (int) $copy->fetchOne('SELECT COUNT(*) FROM doctrine_migration_versions'));
+            $this->command('doctrine:migrations:up-to-date', '--fail-on-unregistered')
+                ->mustRun(env: ['DATABASE_URL' => 'sqlite:///'.$target]);
+            foreach ($this->connection->createSchemaManager()->listTableNames() as $table) {
+                if ('doctrine_migration_versions' !== $table) {
+                    $query = 'SELECT * FROM '.$this->connection->quoteSingleIdentifier($table);
+                    self::assertSame($this->connection->fetchAllAssociative($query), $copy->fetchAllAssociative($query), $table);
+                }
+            }
+
+            $converted = hash_file('sha256', $target);
+            self::assertNotSame(0, $this->adopt($target)->run());
+            self::assertSame($converted, hash_file('sha256', $target));
+        } finally {
+            $copy->close();
+            unlink($target);
+        }
+    }
+
+    #[RequiresPhpExtension('sqlite3')]
     public function testOfflineAdoptionRefusesAnUnknownCheckpointAndLeavesTheSourceIntact(): void
     {
         $this->migrate();
         $before = hash_file('sha256', $this->database);
         $target = $this->database.'.copy';
-        $process = new Process([PHP_BINARY, 'tools/adopt-sqlite-baselines.php', $this->database, $target], $this->project);
+        $process = $this->adopt($target);
         self::assertNotSame(0, $process->run());
         self::assertStringContainsString('Unexpected schema or migration history', $process->getErrorOutput().$process->getOutput());
         self::assertFileDoesNotExist($target);
         self::assertSame($before, hash_file('sha256', $this->database));
+    }
+
+    #[RequiresPhpExtension('sqlite3')]
+    public function testFailedSqliteBackupRemovesTheIncompleteOutput(): void
+    {
+        file_put_contents($this->database, 'Invalid SQLite database');
+        $target = $this->database.'.copy';
+        self::assertNotSame(0, $this->adopt($target)->run());
+        self::assertFileDoesNotExist($target);
+        self::assertSame('Invalid SQLite database', file_get_contents($this->database));
+    }
+
+    private function adopt(string $target): Process
+    {
+        return new Process([PHP_BINARY, 'tools/adopt-sqlite-baselines.php', $this->database, $target], $this->project);
     }
 
     private function migrate(): void

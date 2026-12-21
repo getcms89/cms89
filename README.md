@@ -37,6 +37,7 @@ symfony serve -d
 ```
 
 Sign in at `/login`, then open `/admin/pages`. The administrator command prompts for a password.
+For an existing beta database, verify the [SQLite checkpoint](docs/development.md#beta-sqlite-checkpoint) before upgrading.
 Local `dev` and `prod` share `var/data_dev.db`. Tests use `var/data_test.db`.
 Configure a separate `DATABASE_URL` on deployed servers. Sessions, uploads and backups live under `var/`.
 

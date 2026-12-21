@@ -79,10 +79,10 @@ a database named after it with a `_test` suffix (create it once with
 `php bin/console doctrine:database:create --env=test`), and TestDatabase refuses
 any other name. Run PHP suites serially; separate PHP test processes must not reset
 that same database concurrently. Migration, overlapping-writer and plugin tests use
-isolated temporary SQLite databases. Migrations written after the December 2026
-baselines run on every supported database, so check new ones on SQLite, PostgreSQL and MySQL in CI and use `$this->platform` for statements that differ.
-Migration tests check that a fresh install reaches the current mappings; keep a
-data-upgrade test only until every site that could still run that migration has.
+isolated temporary SQLite databases. Each database-owning package has one initial
+migration. Keep these baselines immutable. Add future changes in new migrations
+and test on SQLite, PostgreSQL and MySQL. Check fresh installations and
+preserve regression coverage for data transformations until all sites have run them.
 Tests whose queries could behave differently on another database (search,
 sorting, pagination, counts, time zones, backups) carry `#[Group('database')]`.
 The PostgreSQL and MySQL jobs run only that group (`vendor/bin/phpunit --group database`);
@@ -187,4 +187,37 @@ and test a fresh install and an upgrade from the previous release before tagging
 
 Pushes to main and version tags run the full CI suite. Only a successful push build can call the split workflow. Pull requests and manual CI runs never publish. The split workflow discovers manifests in `packages/*/composer.json`. Add the corresponding write deploy key before merging a package. For example, `contact-form` uses `SPLIT_KEY_CONTACT_FORM`. The workflow checks every split and performs a dry run of every push before enabling the publishing jobs. If a remote becomes unavailable during publication, fix access and rerun the workflow for the same commit or tag. Each split produces the same commit on retry. Git cannot make pushes to separate repositories atomic.
 
-For a fresh MySQL install that failed partway through the old baseline, use a new empty database and run all migrations there. Keep the failed database until you have verified that no site data needs to be recovered. Never mark an incomplete migration as executed.
+## Beta SQLite checkpoint
+
+This one-time procedure is only for the two Composer-based SQLite sites that
+previously installed all nine database packages. Fresh installs use the normal
+migration command. Never use this procedure for ZIP-managed packages, whose
+receipts include migration hashes, or for partial or divergent installations.
+
+1. Pause writes, workers and scheduled jobs. Close editors. Back up the entire
+   database, files, plugin configuration, secrets and previous release. Restore
+   and verify them in isolation. Keep the originals for rollback.
+2. On the restored copy, finish the previous migrations using the pre-baseline
+   release (`428015d`) before switching code. Check for pending migrations.
+   Verify the schema with all original packages registered. The checkpoint
+   includes `backup_retired_versions` and 56 executed versions. A plugin that was
+   later removed still owns its tables and migration records.
+3. From this repository with Composer dependencies, PHP SQLite3 and PDO SQLite,
+   run the following against the offline checkpoint. Use a new private path.
+
+   ```sh
+   php tools/adopt-sqlite-baselines.php /private/checkpoint.db /private/candidate.db
+   ```
+
+   The tool compares the sorted SQLite schema and migration IDs with a fresh
+   install at the checkpoint. It changes only Doctrine metadata in the output
+   copy. A mismatch or an existing output file stops the operation.
+4. Point an isolated copy of the new release at the candidate. Verify SQLite
+   integrity, foreign keys, every application row and media file, then run
+   `doctrine:migrations:status`. Expect nine recorded baselines and no pending
+   migrations. Removed plugins may show as unregistered. Keep their records.
+   Check the blog, sign-in, plugin settings, drafts and media before cutover.
+5. Repeat with a fresh backup under the write freeze. Switch the database,
+   release and cache together. If verification fails, restore the previous
+   database, files and release together before resuming writes. Never run
+   schema cleanup or mark all versions executed to bypass a mismatch.

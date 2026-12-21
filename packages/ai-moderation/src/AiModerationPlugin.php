@@ -35,8 +35,6 @@ final class AiModerationPlugin implements PluginProvider, AiUsageProvider
             'rules' => 'Flag spam, harassment, hate speech and threats. Respect constructive disagreement and relevant criticism.',
             'action' => 'flag', 'processing' => 'request',
         ];
-        // Checking comments during the request needs no worker. Settings saved before this choice
-        // existed got 'background' from migration Version20261207120000.
         if (array_diff(array_keys($settings), array_keys($defaults))) {
             throw new UserFacingError('Choose valid AI moderation settings.');
         }

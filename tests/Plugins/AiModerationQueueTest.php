@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\AssessmentResult;
 use Cms89\AiModeration\Application\CheckComment;
 use Cms89\AiModeration\Application\CommentClassifier;
@@ -26,7 +26,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 final class AiModerationQueueTest extends KernelTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private EntityManagerInterface $em;
     private string $postId;
@@ -35,11 +35,11 @@ final class AiModerationQueueTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         self::bootKernel();
         $container = self::getContainer();
         $this->em = $container->get(EntityManagerInterface::class);
-        $this->createIsolatedAiSchema($this->em);
+        $this->createIsolatedSchema($this->em);
         $this->useAiFixtures();
         $this->configureAi('openai', 'gpt-4o-mini', 'private-integration-test-key');
         $classifier = $this->createStub(CommentClassifier::class);

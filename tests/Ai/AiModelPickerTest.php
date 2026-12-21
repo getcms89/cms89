@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Ai;
 
 use App\Tests\Support\ConfiguresAi;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Ai\Contracts\AiConfiguration;
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Ai\Infrastructure\Ai\ProviderAccountModels;
@@ -22,17 +22,17 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 final class AiModelPickerTest extends WebTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
     private MockHttpClient $http;
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $admin = new User('admin@example.test', 'unused-encoded-password', 'admin');
         self::getContainer()->get(UserRepository::class)->save($admin);
         $this->browser->loginUser(new SecurityUser($admin));

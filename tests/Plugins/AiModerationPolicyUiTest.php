@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -13,16 +13,16 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class AiModerationPolicyUiTest extends WebTestCase
 {
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         self::getContainer()->get(ManageUsers::class)->create('policy-admin@example.test', 'test-password-123', 'admin');
         $this->browser->request('GET', '/login');
         $this->browser->submitForm('Sign in', ['_username' => 'policy-admin@example.test', '_password' => 'test-password-123']);

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestNetwork;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\ReviewComments;
 use Cms89\AiModeration\Domain\Assessment;
 use Cms89\AiModeration\Domain\AssessmentRepository;
@@ -22,7 +22,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class AiModerationReviewWorkflowTest extends WebTestCase
 {
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
     private string $postId;
@@ -30,11 +30,11 @@ final class AiModerationReviewWorkflowTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $users = self::getContainer()->get(ManageUsers::class);
         $users->create('review-admin@example.test', 'test-password-123', 'admin');
         $users->create('review-editor@example.test', 'test-password-123', 'editor');

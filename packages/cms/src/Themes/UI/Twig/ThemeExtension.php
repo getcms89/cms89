@@ -21,7 +21,9 @@ final class ThemeExtension extends AbstractExtension
     public function getFunctions(): array
     {
         return [
-            new TwigFunction('theme_page_sidebar', fn (array $choice = [], string $kind = 'page', bool $isHome = false): array => $this->sidebars?->select($choice, $kind, $isHome) ?? ['mode' => 'default', 'area' => null, 'variationId' => null]),
+            new TwigFunction('theme_page_sidebar', function (array $choice = [], string $kind = 'page', bool $isHome = false): void {
+                $this->sidebars?->select($choice, $kind, $isHome);
+            }),
             new TwigFunction('theme_render', $this->render(...)),
             new TwigFunction('theme_styles', $this->themes->styles(...)),
             new TwigFunction('theme_tokens', $this->themes->tokens(...), ['is_safe' => ['html']]),

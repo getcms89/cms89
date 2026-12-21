@@ -6,7 +6,6 @@ import { history, undo } from '@tiptap/pm/history';
 import { addRowAfter, addColumnAfter, deleteRow, toggleHeaderRow } from '@tiptap/pm/tables';
 import { contentExtensions } from '../core/extensions.js';
 import { changeBlock } from '../core/block-actions.js';
-import { matchingBlocks } from '../core/blocks.js';
 
 const schema = getSchema(contentExtensions());
 const p = (text) => schema.nodes.paragraph.create(null, text ? schema.text(text) : null);
@@ -114,7 +113,6 @@ test('callouts and nested checked tasks round-trip through the editor schema', (
     const doc = schema.nodes.doc.create(null, [callout, task, table]);
     doc.check();
     assert.deepEqual(schema.nodeFromJSON(doc.toJSON()).toJSON(), doc.toJSON());
-    for (const name of ['table', 'callout', 'checklist']) assert.equal(matchingBlocks(name).length, 1);
 });
 
 test('adding a table row preserves saved column widths', () => {

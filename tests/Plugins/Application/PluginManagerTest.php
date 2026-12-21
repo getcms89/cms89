@@ -149,6 +149,20 @@ final class PluginManagerTest extends KernelTestCase
         }
     }
 
+    public function testAnUpdateIntroducingACycleStopsAlreadyEnabledDependents(): void
+    {
+        $manager = $this->manager($this->provider('base'), $this->provider('middle', ['base']), $this->provider('top', ['middle']));
+        foreach (['base', 'middle', 'top'] as $id) {
+            $manager->enable($id, 0);
+        }
+        self::assertTrue($manager->isEnabled('top'));
+
+        $updated = $this->manager($this->provider('base', ['middle']), $this->provider('middle', ['base']), $this->provider('top', ['middle']));
+        self::assertFalse($updated->isEnabled('top'));
+        self::assertFalse($updated->isEnabled('base'));
+        self::assertStringContainsString('Circular plugin dependency', $updated->get('top')->reason);
+    }
+
     public function testRuntimeStopsDependentFeaturesWhenRequiredPackageIsMissing(): void
     {
         $manager = $this->manager($this->provider('base'), $this->provider('dependent', ['base']));

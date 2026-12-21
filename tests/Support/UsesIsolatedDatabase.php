@@ -7,27 +7,27 @@ namespace App\Tests\Support;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 
-trait UsesIsolatedAiDatabase
+trait UsesIsolatedDatabase
 {
-    private string $aiDatabase;
-    private array $aiDatabaseEnvironment;
+    private string $isolatedDatabase;
+    private array $isolatedDatabaseEnvironment;
 
-    private function useIsolatedAiDatabase(): void
+    private function useIsolatedDatabase(): void
     {
-        $database = tempnam(sys_get_temp_dir(), 'cms89-ai-test-');
+        $database = tempnam(sys_get_temp_dir(), 'cms89-test-');
         if (false === $database) {
             throw new \RuntimeException('Cannot create an isolated SQLite fixture.');
         }
 
-        $this->aiDatabase = $database;
-        $this->aiDatabaseEnvironment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null];
+        $this->isolatedDatabase = $database;
+        $this->isolatedDatabaseEnvironment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null];
         $_SERVER['DATABASE_URL'] = $_ENV['DATABASE_URL'] = 'sqlite:///'.$database;
     }
 
-    private function createIsolatedAiSchema(EntityManagerInterface $em): void
+    private function createIsolatedSchema(EntityManagerInterface $em): void
     {
-        if (($em->getConnection()->getParams()['path'] ?? null) !== $this->aiDatabase) {
-            throw new \RuntimeException('Refusing to initialize a database outside the isolated AI fixture.');
+        if (($em->getConnection()->getParams()['path'] ?? null) !== $this->isolatedDatabase) {
+            throw new \RuntimeException('Refusing to initialize a database outside the isolated SQLite fixture.');
         }
         (new SchemaTool($em))->createSchema($em->getMetadataFactory()->getAllMetadata());
     }
@@ -35,12 +35,12 @@ trait UsesIsolatedAiDatabase
     protected function tearDown(): void
     {
         parent::tearDown();
-        if (!isset($this->aiDatabase)) {
+        if (!isset($this->isolatedDatabase)) {
             return;
         }
 
-        unlink($this->aiDatabase);
-        [$server, $env] = $this->aiDatabaseEnvironment;
+        unlink($this->isolatedDatabase);
+        [$server, $env] = $this->isolatedDatabaseEnvironment;
         unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);
         if (null !== $server) {
             $_SERVER['DATABASE_URL'] = $server;

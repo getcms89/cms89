@@ -14,7 +14,7 @@ interface InstalledPackages
     public function requirements(string $package): array;
 
     /** Recheck after acquiring the change lock, since a deployment may have replaced the running code. */
-    public function isCurrent(string $package): bool;
+    public function isCurrent(): bool;
 
     /** The installed version, such as "1.2.0" or "dev-main", or null when the package is not installed. */
     public function version(string $package): ?string;

@@ -107,7 +107,7 @@ final class ComposerInstalledPackages implements InstalledPackages
         return $this->cache->get($key, $read);
     }
 
-    public function isCurrent(string $package): bool
+    public function isCurrent(): bool
     {
         return $this->registry()?->isCurrent() ?? true;
     }

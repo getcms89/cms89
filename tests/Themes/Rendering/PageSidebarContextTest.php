@@ -110,6 +110,9 @@ final class PageSidebarContextTest extends KernelTestCase
         $requests->pop();
 
         $requests->push($first);
+        $requests->push(Request::create('/fragment'));
+        $context->select(['mode' => 'none', 'theme' => 'example', 'area' => 'sidebar']);
+        $requests->pop();
         self::assertSame('variation', $context->all()['sidebar']['mode']);
         self::assertStringContainsString('Support &lt;links&gt;', $rendering->render('sidebar'));
     }

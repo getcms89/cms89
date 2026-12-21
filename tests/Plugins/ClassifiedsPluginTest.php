@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\TestNetwork;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Classifieds\Application\ContactRelay;
 use Cms89\Classifieds\Application\PhotoStorage;
 use Cms89\Classifieds\Domain\Category;
@@ -23,7 +25,6 @@ use Cms89\Cms\Identity\Contracts\CurrentIdentity;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -34,24 +35,22 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class ClassifiedsPluginTest extends WebTestCase
 {
+    use UsesIsolatedDatabase {
+        tearDown as private tearDownDatabase;
+    }
+
     private KernelBrowser $browser;
-    private string $database;
     private ?string $fixture = null;
     private ?string $storedPhoto = null;
-    private array $environment;
     private const string OWNER = 'classifieds-owner@example.test';
     private const string ADMIN = 'classifieds-admin@example.test';
 
     protected function setUp(): void
     {
-        $this->database = tempnam(sys_get_temp_dir(), 'cms89-classifieds-');
-        $this->environment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null];
-        $_SERVER['DATABASE_URL'] = $_ENV['DATABASE_URL'] = 'sqlite:///'.$this->database;
-
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
-        $this->browser->setServerParameter('REMOTE_ADDR', '192.0.2.'.random_int(1, 200));
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        (new SchemaTool($em))->createSchema($em->getMetadataFactory()->getAllMetadata());
+        $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $users = self::getContainer()->get(ManageUsers::class);
         $users->create(self::OWNER, 'test-password-123', 'user', 'Owner', 'seller');
         $users->create('classifieds-other@example.test', 'test-password-123', 'user', 'Other user', 'other');
@@ -60,19 +59,11 @@ final class ClassifiedsPluginTest extends WebTestCase
 
     protected function tearDown(): void
     {
-        parent::tearDown();
-        foreach (array_filter([$this->database, $this->fixture, $this->storedPhoto]) as $file) {
+        $this->tearDownDatabase();
+        foreach (array_filter([$this->fixture, $this->storedPhoto]) as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
-        }
-        [$server, $env] = $this->environment;
-        unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);
-        if (null !== $server) {
-            $_SERVER['DATABASE_URL'] = $server;
-        }
-        if (null !== $env) {
-            $_ENV['DATABASE_URL'] = $env;
         }
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Content\Application;
 
+use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Content\Application\DeletePage;
 use Cms89\Cms\Content\Application\Editing\ContentPageEditor;
 use Cms89\Cms\Content\Contracts\DocumentFormat;
@@ -13,7 +14,6 @@ use Cms89\Cms\Content\Domain\Page;
 use Cms89\Cms\Content\Infrastructure\Media\PageMediaReferences;
 use Cms89\Cms\Content\Infrastructure\Persistence\DoctrinePageRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -39,9 +39,8 @@ final class ConcurrentPageChangesTest extends KernelTestCase
         }
         $this->database = $database;
         $configuration = self::getContainer()->get(EntityManagerInterface::class)->getConfiguration();
-        $parameters = ['driver' => 'pdo_sqlite', 'path' => $this->database];
-        $this->first = new EntityManager(DriverManager::getConnection($parameters), $configuration);
-        $this->second = new EntityManager(DriverManager::getConnection($parameters), $configuration);
+        $this->first = new EntityManager(TestDatabase::isolatedSqlite($this->database), $configuration);
+        $this->second = new EntityManager(TestDatabase::isolatedSqlite($this->database), $configuration);
         (new SchemaTool($this->first))->createSchema($this->first->getMetadataFactory()->getAllMetadata());
         $this->firstPages = new DoctrinePageRepository($this->first, new PageMediaReferences($this->first->getConnection()));
         $this->secondPages = new DoctrinePageRepository($this->second, new PageMediaReferences($this->second->getConnection()));

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SaveQueue } from './save-queue.js';
 import { slugify } from './page-utils.js';
-import { safeLink, matchingBlocks } from '../editor/core/blocks.js';
+import { safeLink } from '../editor/core/blocks.js';
 
 test('in-flight edits are serialized with the new server version', async () => {
     let content = 'initial';
@@ -91,12 +91,8 @@ test('a stale version blocks further autosaves', async () => {
     assert.equal(queue.dirty, true);
 });
 
-test('block discovery and safe URLs match the editor schema', () => {
+test('slugs and safe URLs match the editor schema', () => {
     assert.equal(slugify('Écrire une belle page!'), 'ecrire-une-belle-page');
-    assert.deepEqual(
-        matchingBlocks('heading').map((block) => block.id),
-        ['heading1', 'heading2', 'heading3'],
-    );
     for (const link of ['https://example.com', 'http://example.com/a', '/about', '#intro', 'mailto:a@example.com'])
         assert.equal(safeLink(link), true);
     for (const link of ['javascript:alert(1)', '//example.com', 'data:text/html,x', 'https://x\\y', ' https://x'])

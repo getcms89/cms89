@@ -78,7 +78,17 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
 
     public function isEnabled(string $id): bool
     {
-        return isset($this->definitions[$id]) && $this->enabled($id, []);
+        if (isset($this->cycles[$id]) || !isset($this->definitions[$id])
+            || self::API_VERSION !== $this->definitions[$id]->apiVersion || !$this->states->find($id)?->isEnabled()) {
+            return false;
+        }
+        foreach ($this->definitions[$id]->requires as $dependency) {
+            if (!$this->isEnabled($dependency)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function consentProvider(): ?ConsentProvider
@@ -169,7 +179,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         }
         try {
             $state = $this->states->find($id);
-            if (!$this->packages->isCurrent($this->definitions[$id]->package) || $version !== ($state?->getVersion() ?? 0)) {
+            if (!$this->packages->isCurrent() || $version !== ($state?->getVersion() ?? 0)) {
                 throw new PluginConflict();
             }
             if (null === $state) {
@@ -190,22 +200,6 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
         return $this->definitions[$id] ?? throw new PluginMissing();
     }
 
-    /** @param list<string> $seen */
-    private function enabled(string $id, array $seen): bool
-    {
-        if (isset($this->cycles[$id]) || in_array($id, $seen, true) || !isset($this->definitions[$id])
-            || self::API_VERSION !== $this->definitions[$id]->apiVersion || !$this->states->find($id)?->isEnabled()) {
-            return false;
-        }
-        foreach ($this->definitions[$id]->requires as $dependency) {
-            if (!$this->enabled($dependency, [...$seen, $id])) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private function enableProblem(string $id): ?string
     {
         $definition = $this->definition($id);
@@ -219,7 +213,7 @@ final readonly class ManagePlugins implements PluginManager, ScriptPermissions
             if (!isset($this->definitions[$dependency])) {
                 return 'Install the required plugin '.$dependency.' before enabling this plugin.';
             }
-            if (!$this->enabled($dependency, [$id])) {
+            if (!$this->isEnabled($dependency)) {
                 return 'Enable '.$this->definitions[$dependency]->name.' before enabling this plugin.';
             }
         }

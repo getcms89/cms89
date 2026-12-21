@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Blog\Application\DeletePost;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -32,7 +32,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 final class EditorialReviewTest extends WebTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private const KEY = 'sk-test-editorial-provider-key';
     private const FINDING = ['quote' => 'soon', 'reason' => 'The date is unclear.', 'suggestion' => 'Give an opening date.'];
@@ -43,10 +43,10 @@ final class EditorialReviewTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $this->useAiFixtures();
         $this->http = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
             $this->calls[] = json_decode($options['body'], true, flags: JSON_THROW_ON_ERROR);

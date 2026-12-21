@@ -6,7 +6,7 @@ namespace App\Tests\Ai;
 
 use App\Tests\Support\ConfiguresAi;
 use App\Tests\Support\TestNetwork;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Ai\Application\ConnectionTest;
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Ai\Contracts\AiSettingsChanged;
@@ -19,7 +19,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 final class AiSettingsHttpTest extends WebTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
     /** @var list<array{string, string, string}> */
@@ -28,11 +28,11 @@ final class AiSettingsHttpTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $this->useAiFixtures();
         $connection = $this->createStub(ConnectionTest::class);
         $connection->method('run')->willReturnCallback(function (string $provider, string $model, string $key): void {

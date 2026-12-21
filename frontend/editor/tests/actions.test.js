@@ -482,14 +482,20 @@ test('slash suggestions contain exactly the insertable block types and never for
     ]) {
         assert.deepEqual(actionsForSurface('slash', query), [], query + ' must not leak into slash suggestions');
     }
-    assert.deepEqual(
-        actionsForSurface('slash', 'code').map((action) => action.id),
-        ['codeBlock'],
-    );
-    assert.deepEqual(
-        actionsForSurface('slash', 'h2').map((action) => action.id),
-        ['heading2'],
-    );
+    for (const [query, ids] of [
+        ['code', ['codeBlock']],
+        ['h2', ['heading2']],
+        ['heading', ['heading1', 'heading2', 'heading3', 'heading4']],
+        ['table', ['table']],
+        ['callout', ['callout']],
+        ['checklist', ['taskList']],
+    ]) {
+        assert.deepEqual(
+            actionsForSurface('slash', query).map((action) => action.id),
+            ids,
+            query,
+        );
+    }
 });
 
 test('selection menus offer inline formatting and case changes without insertion or block actions', () => {

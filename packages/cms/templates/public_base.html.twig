@@ -4,7 +4,7 @@
 {% set theme = theme_info() %}
 {% set content_preview = shared_preview|default(false) or editor_preview|default(false) %}
 {% set account_preview = theme.preview or content_preview %}
-{% set theme_sidebar = theme_page_sidebar(page_sidebar_choice|default(page.sidebar|default([])), sidebar_content_kind|default('page'), is_homepage|default(false)) %}
+{% do theme_page_sidebar(page_sidebar_choice|default(page.sidebar|default([])), sidebar_content_kind|default('page'), is_homepage|default(false)) %}
 {% set identity = site_identity() %}
 {% set public_locale = identity.language %}
 {% set screen_title = breadcrumb_title(block('title')) %}

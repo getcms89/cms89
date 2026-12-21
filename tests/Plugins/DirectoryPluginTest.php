@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestNetwork;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Identity\Application\PasswordHasher;
@@ -22,7 +23,6 @@ use Cms89\Directory\Domain\Entry;
 use Cms89\Directory\Domain\EntryData;
 use Cms89\Directory\Infrastructure\DirectoryBlock;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\MailerAssertionsTrait;
@@ -36,41 +36,32 @@ final class DirectoryPluginTest extends WebTestCase
 {
     use MailerAssertionsTrait;
 
+    use UsesIsolatedDatabase {
+        tearDown as private tearDownDatabase;
+    }
+
     private KernelBrowser $browser;
-    private string $database;
-    private array $environment;
+    private array $mailerEnvironment;
 
     protected function setUp(): void
     {
-        $this->database = tempnam(sys_get_temp_dir(), 'cms89-directory-db-');
-        $this->environment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null, $_SERVER['MAILER_DSN'] ?? null, $_ENV['MAILER_DSN'] ?? null];
-        // The test framework always captures mail with its own null transport.
-        $_SERVER['DATABASE_URL'] = $_ENV['DATABASE_URL'] = 'sqlite:///'.$this->database;
+        $this->mailerEnvironment = [$_SERVER['MAILER_DSN'] ?? null, $_ENV['MAILER_DSN'] ?? null];
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertSame($this->database, $em->getConnection()->getParams()['path'] ?? null);
-        (new SchemaTool($em))->createSchema($em->getMetadataFactory()->getAllMetadata());
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
     }
 
     protected function tearDown(): void
     {
-        parent::tearDown();
-        unlink($this->database);
-        [$server, $env, $mailServer, $mailEnv] = $this->environment;
+        $this->tearDownDatabase();
+        [$mailServer, $mailEnv] = $this->mailerEnvironment;
         unset($_SERVER['MAILER_DSN'], $_ENV['MAILER_DSN']);
         if (null !== $mailServer) {
             $_SERVER['MAILER_DSN'] = $mailServer;
         }
         if (null !== $mailEnv) {
             $_ENV['MAILER_DSN'] = $mailEnv;
-        }
-        unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);
-        if (null !== $server) {
-            $_SERVER['DATABASE_URL'] = $server;
-        }
-        if (null !== $env) {
-            $_ENV['DATABASE_URL'] = $env;
         }
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\TestNetwork;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Identity\Contracts\ActiveAccounts;
@@ -20,7 +21,6 @@ use Cms89\Events\Domain\EventDetails;
 use Cms89\Events\Domain\Events;
 use Cms89\Events\Domain\EventStatus;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -28,40 +28,29 @@ use Symfony\Component\Lock\LockFactory;
 
 final class EventsPluginTest extends WebTestCase
 {
+    use UsesIsolatedDatabase {
+        tearDown as private tearDownDatabase;
+    }
+
     private KernelBrowser $browser;
-    private string $database;
     /** @var list<string> */
     private array $files = [];
-    /** @var array{mixed, mixed} */
-    private array $environment;
 
     protected function setUp(): void
     {
-        $this->database = tempnam(sys_get_temp_dir(), 'cms89-events-');
-        $this->environment = [$_SERVER['DATABASE_URL'] ?? null, $_ENV['DATABASE_URL'] ?? null];
-        $_SERVER['DATABASE_URL'] = $_ENV['DATABASE_URL'] = 'sqlite:///'.$this->database;
-
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $entities = self::getContainer()->get(EntityManagerInterface::class);
-        (new SchemaTool($entities))->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
     }
 
     protected function tearDown(): void
     {
-        parent::tearDown();
-        foreach (array_unique([$this->database, ...$this->files]) as $file) {
+        $this->tearDownDatabase();
+        foreach (array_unique($this->files) as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
-        }
-        [$server, $env] = $this->environment;
-        unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);
-        if (null !== $server) {
-            $_SERVER['DATABASE_URL'] = $server;
-        }
-        if (null !== $env) {
-            $_ENV['DATABASE_URL'] = $env;
         }
     }
 

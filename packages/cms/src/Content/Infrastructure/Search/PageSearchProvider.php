@@ -8,6 +8,7 @@ use Cms89\Cms\Search\Contracts\SearchBatch;
 use Cms89\Cms\Search\Contracts\SearchItem;
 use Cms89\Cms\Search\Contracts\SearchPage;
 use Cms89\Cms\Search\Contracts\SearchProvider;
+use Cms89\Cms\Search\Contracts\SearchSql;
 use Cms89\Cms\Search\Contracts\SearchText;
 use Cms89\Cms\Shared\Persistence\LikePattern;
 use Cms89\Cms\Site\Contracts\SiteNavigation;
@@ -45,7 +46,7 @@ final readonly class PageSearchProvider implements SearchProvider
         if ('' === $query) {
             return new SearchBatch([], 0);
         }
-        $fold = $this->foldFunction();
+        $fold = SearchSql::foldFunction($this->connection->getNativeConnection());
         $phrase = LikePattern::contains(SearchText::fold($query));
         $title = "$fold(COALESCE(published_title, ''))";
         $body = "COALESCE(published_content, '')";
@@ -78,18 +79,5 @@ final readonly class PageSearchProvider implements SearchProvider
         ), $this->connection->fetchAllAssociative($sql, ['phrase' => $phrase, 'needle' => SearchText::fold($query)]));
 
         return new SearchBatch($items, $total);
-    }
-
-    private function foldFunction(): string
-    {
-        $native = $this->connection->getNativeConnection();
-        if ($native instanceof \PDO && 'sqlite' === $native->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
-            $native->sqliteCreateFunction('cms89_search_fold', SearchText::fold(...), 1, \PDO::SQLITE_DETERMINISTIC);
-            $native->sqliteCreateFunction('cms89_search_locate', SearchText::locate(...), 2, \PDO::SQLITE_DETERMINISTIC);
-
-            return 'cms89_search_fold';
-        }
-
-        return 'LOWER';
     }
 }

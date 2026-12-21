@@ -6,7 +6,7 @@ namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
 use App\Tests\Support\TestNetwork;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\AssessmentResult;
 use Cms89\AiModeration\Application\CommentClassifier;
 use Cms89\AiModeration\Application\ReviewComments;
@@ -24,7 +24,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 final class AiModerationHttpTest extends WebTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
     private array $classifierCalls = [];
@@ -32,11 +32,11 @@ final class AiModerationHttpTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $this->createIsolatedAiSchema(self::getContainer()->get(EntityManagerInterface::class));
+        $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         $this->useAiFixtures();
         $classifier = $this->createStub(CommentClassifier::class);
         $classifier->method('classify')->willReturnCallback(function (string $provider, string $model, string $apiKey, string $rules, string $body): AssessmentResult {

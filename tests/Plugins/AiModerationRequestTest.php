@@ -6,7 +6,7 @@ namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
 use App\Tests\Support\TestNetwork;
-use App\Tests\Support\UsesIsolatedAiDatabase;
+use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\AssessmentResult;
 use Cms89\AiModeration\Application\CommentClassifier;
 use Cms89\AiModeration\Application\ReviewComments;
@@ -30,7 +30,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 final class AiModerationRequestTest extends WebTestCase
 {
     use ConfiguresAi;
-    use UsesIsolatedAiDatabase;
+    use UsesIsolatedDatabase;
 
     private const KEY = 'private-request-test-provider-key';
     private const BODY = 'A promotional link unrelated to the article.';
@@ -46,13 +46,13 @@ final class AiModerationRequestTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->useIsolatedAiDatabase();
+        $this->useIsolatedDatabase();
         $this->browser = self::createClient();
         $this->browser->disableReboot();
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         $container = self::getContainer();
         $this->em = $container->get(EntityManagerInterface::class);
-        $this->createIsolatedAiSchema($this->em);
+        $this->createIsolatedSchema($this->em);
 
         $this->useAiFixtures();
         $this->configureAi('openai', 'gpt-4o-mini', self::KEY);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Site\Functional;
 
 use App\Tests\Support\TestDatabase;
+use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageSeries;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -28,7 +29,7 @@ final class PublicSiteLanguageTest extends WebTestCase
     protected function setUp(): void
     {
         $this->browser = self::createClient();
-        $this->browser->setServerParameter('REMOTE_ADDR', '2001:db8::'.bin2hex(random_bytes(2)));
+        $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         $container = self::getContainer();
         TestDatabase::reset($container->get(EntityManagerInterface::class));
         $blog = new Page('Blog', 'blog', 'Les nouvelles du quartier.', routeKey: 'blog.index');

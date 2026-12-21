@@ -3715,12 +3715,6 @@ parameters:
 			path: packages/cms/src/Themes/Application/PageSidebarContext.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Themes\\Application\\PageSidebarContext\:\:select\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Application/PageSidebarContext.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Themes\\Contracts\\SidebarBlockPresentation\:\:__construct\(\) has parameter \$parameters with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -4321,25 +4315,7 @@ parameters:
 			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:primary\(\) has parameter \$selections with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:primary\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:select\(\) has parameter \$choice with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Themes\\Infrastructure\\Rendering\\RequestPageSidebarContext\:\:select\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Themes/Infrastructure/Rendering/RequestPageSidebarContext.php

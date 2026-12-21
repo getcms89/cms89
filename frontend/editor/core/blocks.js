@@ -113,11 +113,6 @@ export const blocks = [
     },
 ];
 
-export function matchingBlocks(query) {
-    const search = query.trim().toLowerCase();
-    return blocks.filter((block) => (block.label + ' ' + block.hint).toLowerCase().includes(search));
-}
-
 export function safeLink(value) {
     // eslint-disable-next-line no-control-regex -- matches control characters on purpose
     if (!value || value.length > 2000 || /[\x00-\x20\x7f\\\\]/.test(value)) return false;

@@ -486,7 +486,3 @@ export function runAction(editor, id, context = null, payload = {}, options = { 
         })
         .run();
 }
-// Dialog/page commands consume a slash trigger only when their action is committed.
-export function commitActionContext(editor, context) {
-    return prepare(editor.chain(), context).run();
-}

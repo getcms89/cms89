@@ -122,7 +122,7 @@ final class SidebarContextPolicyTest extends KernelTestCase
         $requests = new RequestStack();
         $requests->push(Request::create('/?'.$query));
         $context = new RequestPageSidebarContext($current, $choices, $requests);
-        self::assertSame($expected, $context->select([])['mode']);
+        $context->select([]);
         self::assertSame($expected, $context->all()['mainSidebar']['mode']);
     }
 

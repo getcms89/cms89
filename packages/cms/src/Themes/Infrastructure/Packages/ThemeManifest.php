@@ -23,7 +23,7 @@ final class ThemeManifest
         } catch (\JsonException) {
             throw new ThemeInvalid('theme.json must contain valid JSON.');
         }
-        if (!is_array($data) || array_is_list($data) || [] !== array_diff(array_keys($data), ['apiVersion', 'id', 'name', 'version', 'description', 'author', 'templates', 'styles', 'defaults', 'settings', 'areas', 'pageSidebar', 'sidebars'])
+        if (!is_array($data) || array_is_list($data) || [] !== array_diff(array_keys($data), ['apiVersion', 'id', 'name', 'version', 'description', 'author', 'templates', 'styles', 'defaults', 'settings', 'areas', 'sidebars'])
             || 1 !== ($data['apiVersion'] ?? null)) {
             throw new ThemeInvalid('This theme requires an unsupported theme API or manifest field.');
         }
@@ -69,15 +69,7 @@ final class ThemeManifest
             throw new ThemeInvalid('Theme areas must be an object of named area declarations.');
         }
         $areas = ThemeAreaConfiguration::definitions($data['areas'] ?? []);
-        if (array_key_exists('pageSidebar', $data) && !is_array($data['pageSidebar'])) {
-            throw new ThemeInvalid('Page sidebar policy must be an object of allowed choices.');
-        }
-        if (array_key_exists('pageSidebar', $data) && array_key_exists('sidebars', $data)) {
-            throw new ThemeInvalid('Declare sidebars or the legacy pageSidebar policy, not both.');
-        }
         $sidebars = array_key_exists('sidebars', $data) ? ThemeSidebarConfiguration::definitions($data['sidebars'], $areas) : [];
-        $pageSidebar = ThemeSidebarConfiguration::definition($data['pageSidebar'] ?? null, $areas);
-        $pageSidebar ??= [] === $sidebars ? null : reset($sidebars);
         $defaults = ThemeDesign::normalizeDefaults($data['defaults'] ?? [], $settings);
         $translations = $this->translations($directory, $files);
         $hash = hash_init('sha256');
@@ -89,7 +81,7 @@ final class ThemeManifest
             hash_update($hash, $file."\0".$digest."\0");
         }
 
-        return new Theme($data['id'], $data['name'], $data['version'], $data['description'], $data['author'], $bundled, substr(hash_final($hash), 0, 24), $directory, $templates, $styles, $defaults, $settings, $areas, $pageSidebar, $sidebars, $bundledVersion, $translations);
+        return new Theme($data['id'], $data['name'], $data['version'], $data['description'], $data['author'], $bundled, substr(hash_final($hash), 0, 24), $directory, $templates, $styles, $defaults, $settings, $areas, $sidebars, $bundledVersion, $translations);
     }
 
     /**

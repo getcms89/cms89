@@ -76,19 +76,6 @@ final readonly class ThemeSidebarAssignments
         return $result;
     }
 
-    /** Legacy templates consume the primary region's selection. */
-    public function selection(
-        Theme $theme,
-        array $assignments,
-        array $variations,
-        string $kind,
-        bool $isHome = false,
-    ): array {
-        $selections = $this->selections($theme, $assignments, $variations, $kind, $isHome);
-
-        return [] === $selections ? ['mode' => 'default', 'area' => null, 'variationId' => null] : reset($selections);
-    }
-
     private function normalize(Theme $theme, array $assignments, array $variations, bool $strict): array
     {
         $policies = ThemeSidebarConfiguration::policies($theme);

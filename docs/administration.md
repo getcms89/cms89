@@ -44,9 +44,6 @@ in `.env.local` before the first `doctrine:migrations:migrate`. Fresh installati
 per package that owns tables on all three engines. CI covers SQLite, PostgreSQL 17
 and MySQL 8.4. Moving a site between database engines is not automated.
 
-Existing beta installations must [verify their checkpoint](development.md#beta-sqlite-checkpoint)
-before running migrations with the new release.
-
 Sign-ins use a CMS89-specific browser-session cookie and native file storage in
 `var/sessions/<environment>/`, outside the disposable cache and the shared system
 session directory. Idle session data is retained for eight hours, with PHP's
@@ -208,10 +205,6 @@ shown again, never stored in plugin settings and not part of CMS89 backups: back
 calls are excluded from profiler traces. No real API key is included in the
 repository.
 
-Sites upgraded from a version where AI comment moderation or editorial review kept
-their own keys run `php bin/console cms89:ai:move-keys` once (see the
-[upgrade notes](../packages/cms/UPGRADE.md)).
-
 ## Editorial review
 
 Enable **Editorial review** in **Extensions → Plugins** to show **Review
@@ -300,7 +293,6 @@ Administrator role are blocked. Versioned account edits reject stale submissions
 a Symfony Lock serializes permission updates and refreshes the acting administrator
 to prevent overlapping admins from removing each other's final access.
 
-Existing account roles and activation state are preserved during upgrade.
 Administrators can create accounts with an initial password, and optionally open
 verified registration in **Site settings**. Password reset is available;
 invitation emails and finer permissions remain future features. The default lock store is local to this single-host app;
@@ -383,14 +375,12 @@ and accept 3–40 letters, numbers, underscores or hyphens, starting with a lett
 or number. They identify comments; contact forms use the account's username and email.
 Signing in still uses an email address.
 
-The username migration preserves accounts, passwords and permissions, assigning
-existing accounts a unique, email-free handle. Choose a preferred username in
-**My account**. Changing it follows the existing profile-save behavior: current
-sessions and remembered logins are invalidated, so sign in again afterward.
+Choose a preferred username in **My account**. Changing it invalidates current
+sessions and remembered logins. Sign in again afterward.
 
 Administrators can open public registration in **Site settings → Visitor accounts**.
 It starts closed. Public signups always receive the User role and must verify their email
-before signing in or commenting. Existing accounts remain verified on upgrade.
+before signing in or commenting.
 In the public header, open **My account** (the person icon on phones) to
 access your account sections or **Sign out**. Editors and administrators also
 have a **Workspace** shortcut. **Profile** lets you

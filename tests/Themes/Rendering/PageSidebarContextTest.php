@@ -64,7 +64,7 @@ final class PageSidebarContextTest extends KernelTestCase
         $theme = new Theme('example', 'Example', '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), [], [
             'sidebar' => ['label' => 'Sidebar', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3, 'defaults' => []],
             'footer' => ['label' => 'Footer', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3, 'defaults' => []],
-        ], ['area' => 'sidebar', 'allowNone' => true, 'allowVariations' => true]);
+        ], ['sidebar' => ['allowNone' => true, 'allowVariations' => true]]);
         $placement = static fn (string $text): array => [['id' => str_repeat('1', 32), 'type' => 'test.widget', 'settings' => ['title' => $text]]];
         $id = str_repeat('a', 32);
         $view = new ThemeView($theme, ThemeDesign::defaults(), areas: ['sidebar' => $placement('Default blocks'), 'footer' => $placement('Shared footer')], variations: [
@@ -97,7 +97,7 @@ final class PageSidebarContextTest extends KernelTestCase
         $requests->pop();
 
         $requests->push(Request::create('/without-sidebar'));
-        self::assertSame('default', $context->get()['mode']);
+        self::assertSame('default', $context->all()['sidebar']['mode']);
         $context->select(['mode' => 'none', 'theme' => 'example', 'area' => 'sidebar']);
         self::assertSame('', $rendering->render('sidebar'));
         self::assertStringContainsString('Shared footer', $rendering->render('footer'));
@@ -110,7 +110,7 @@ final class PageSidebarContextTest extends KernelTestCase
         $requests->pop();
 
         $requests->push($first);
-        self::assertSame('variation', $context->get()['mode']);
+        self::assertSame('variation', $context->all()['sidebar']['mode']);
         self::assertStringContainsString('Support &lt;links&gt;', $rendering->render('sidebar'));
     }
 }

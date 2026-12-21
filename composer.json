@@ -95,7 +95,7 @@
             "@php bin/console cache:warmup",
             "@php vendor/bin/phpstan analyse --no-progress"
         ],
-        "test:credentials-cache": "@php -d opcache.enable_cli=1 -d opcache.validate_timestamps=0 -d opcache.file_update_protection=0 -d opcache.jit_buffer_size=0 vendor/bin/phpunit tests/Ai/ProviderKeysTest.php tests/Ai/MoveOldKeysTest.php tests/Plugins/CaptchaCredentialsTest.php tests/Plugins/PluginSecretsTest.php"
+        "test:credentials-cache": "@php -d opcache.enable_cli=1 -d opcache.validate_timestamps=0 -d opcache.file_update_protection=0 -d opcache.jit_buffer_size=0 vendor/bin/phpunit tests/Ai/ProviderKeysTest.php tests/Plugins/CaptchaCredentialsTest.php tests/Plugins/PluginSecretsTest.php"
     },
     "conflict": {
         "symfony/symfony": "*"

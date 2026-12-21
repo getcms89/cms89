@@ -29,7 +29,7 @@ or immutable media files must have identical contents. Missing theme/media files
 are copied; existing originals are never deleted. A missing original on the
 current site prevents creation of its recovery copy: repair it before restoring.
 
-Run the migration that creates `backup_retired_versions` before reopening the site. This table is local to the destination and records retired version numbers even after deletion. An archive never replaces it. Close editors opened before upgrading because the migration cannot reconstruct versions that were already deleted.
+The destination keeps retired version numbers in `backup_retired_versions` even after content is deleted. Restores preserve these numbers and raise them when needed to prevent stale edits.
 
 PostgreSQL and MySQL exports use a repeatable-read snapshot. Restore blocks writes to the content tables during final verification and replacement. A write committed before verification requires a fresh review. Avoid long-running write transactions during maintenance. Media uploads, deletions and legacy imports share a Symfony lock with backup operations.
 

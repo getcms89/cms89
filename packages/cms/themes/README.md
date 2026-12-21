@@ -549,15 +549,10 @@ templates and CSS decide placement.
 Up to four sidebar regions can be declared within the existing eight-area limit.
 Each region can permit a different set of contexts and choices. Contexts must be
 a nonempty, unique subset of page/post/archive/home; missing contexts keep the
-legacy page/archive/home behavior. Choices are enforced on the server.
+page/archive/home defaults. Choices are enforced on the server. Keep region IDs
+stable and the primary region first to preserve saved choices.
 
-Existing pageSidebar manifests remain valid and are adapted into one region.
-Do not declare both pageSidebar and sidebars. For a theme upgrading from one
-region, keep that region first in sidebars: it remains the primary projection
-used by older templates and legacy flat content-kind assignments. Stable IDs and
-area aliases preserve saved choices; declaration order does not set CSS position.
-
-Evergreen retains its mainSidebar. Mosaic 1.4
+Evergreen uses mainSidebar. Mosaic
 demonstrates navigationRail on the left and discoveryRail on the right, with its
 existing discoveryRail first for compatibility. After Hours remains a sidebar-free layout.
 
@@ -633,9 +628,8 @@ Templates receive sidebarAreas, a safe map of selections keyed by area ID:
 ~~~
 
 The mode is default, none, area or variation, with area and variationId scalar
-fields. theme_area() resolves that region's arrangement; No sidebar returns empty
-only for the chosen region. This example shows the region by default; a theme can\nalso use its own setting when the mode is default. Existing templates can keep\nusing pageSidebar, the
-primary region's unchanged single-selection projection.
+fields. `theme_area()` resolves that region’s arrangement. Choosing **No sidebar**
+returns empty content only for that region.
 
 The theme owns column widths, position, responsive stacking and empty-column
 collapse. Layout decisions stay in templates/CSS. Post templates must retain

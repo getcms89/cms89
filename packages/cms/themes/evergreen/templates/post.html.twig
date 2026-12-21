@@ -1,4 +1,4 @@
-{% set sidebar_mode = pageSidebar.mode|default('default') %}
+{% set sidebar_mode = sidebarAreas.mainSidebar.mode|default('default') %}
 {% set post_layout = sidebar_mode in ['area','variation'] ? 'sidebar' : (sidebar_mode == 'none' ? 'reading' : settings.postLayout) %}
 {% set sidebar = post_layout == 'sidebar' %}
 {% set category = settings.showTopics ? post.categories|default([])|first : null %}

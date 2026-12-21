@@ -397,7 +397,7 @@ final class ThemeAreasTest extends KernelTestCase
     {
         return new Theme($id, ucfirst($id), '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), null, $areas ?? [
             'sidebar' => ['label' => 'Sidebar', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3, 'defaults' => [$this->placement('1', ['title' => 'About this site'])]],
-        ], [] === $translations ? null : ['area' => 'sidebar', 'allowNone' => true, 'allowVariations' => true], translations: $translations);
+        ], [] === $translations ? [] : ['sidebar' => ['allowNone' => true, 'allowVariations' => true]], translations: $translations);
     }
 
     private function placement(string $digit, array $settings = []): array

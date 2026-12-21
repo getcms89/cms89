@@ -229,14 +229,13 @@ final class ThemeSidebarVariationsTest extends KernelTestCase
         $areas = $this->theme()->areas;
         foreach ([[], 'sidebar', ['area' => 'missing', 'allowNone' => true, 'allowVariations' => true], ['area' => 'sidebar', 'allowNone' => 'yes', 'allowVariations' => true], ['area' => 'sidebar', 'allowNone' => true, 'allowVariations' => true, 'extra' => true]] as $policy) {
             try {
-                ThemeSidebarConfiguration::definition($policy, $areas);
+                ThemeSidebarConfiguration::definitions(['sidebar' => $policy], $areas);
                 self::fail('Invalid author policy must be rejected.');
             } catch (ThemeInvalid $error) {
                 self::assertStringContainsString('sidebar', $error->getMessage());
             }
         }
-        self::assertNull(ThemeSidebarConfiguration::definition(null, $areas));
-        self::assertSame(['area' => 'sidebar', 'allowNone' => false, 'allowVariations' => true, 'contexts' => ['page', 'archive', 'home']], ThemeSidebarConfiguration::definition(['area' => 'sidebar', 'allowNone' => false, 'allowVariations' => true], $areas));
+        self::assertSame(['area' => 'sidebar', 'allowNone' => false, 'allowVariations' => true, 'contexts' => ['page', 'archive', 'home']], ThemeSidebarConfiguration::definitions(['sidebar' => ['allowNone' => false, 'allowVariations' => true]], $areas)['sidebar']);
     }
 
     private function assertRejectedChoice(array $choice): void
@@ -258,7 +257,7 @@ final class ThemeSidebarVariationsTest extends KernelTestCase
     {
         return new Theme($id, ucfirst($id), '1.0.0', '', '', true, 'test', '', [], [], ThemeDesign::defaults(), null, [
             $area => ['label' => 'Sidebar', 'allowedBlocks' => ['test.widget'], 'maxBlocks' => 3, 'defaults' => [], 'aliases' => $aliases],
-        ], 'fixed' === $id ? null : ['area' => $area, 'allowNone' => $allowNone, 'allowVariations' => $allowVariations]);
+        ], 'fixed' === $id ? [] : [$area => ['allowNone' => $allowNone, 'allowVariations' => $allowVariations]]);
     }
 }
 

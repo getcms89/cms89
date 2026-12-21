@@ -1,5 +1,5 @@
 {% set sidebar_regions = sidebarAreas|default({}) %}
-{% set discovery_mode = sidebar_regions.discoveryRail.mode|default(pageSidebar.mode|default('default')) %}
+{% set discovery_mode = sidebar_regions.discoveryRail.mode|default('default') %}
 {% set navigation_mode = sidebar_regions.navigationRail.mode|default('default') %}
 {% set rail %}{% if discovery_mode in ['area','variation'] or (discovery_mode != 'none' and settings.showRail) %}{{ theme_area('discoveryRail') }}{% endif %}{% endset %}
 {% set navigation_rail %}{% if navigation_mode != 'none' %}{{ theme_area('navigationRail') }}{% endif %}{% endset %}

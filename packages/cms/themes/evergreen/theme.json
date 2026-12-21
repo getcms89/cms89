@@ -131,16 +131,17 @@
             }
         }
     },
-    "pageSidebar": {
-        "area": "mainSidebar",
-        "allowNone": true,
-        "allowVariations": true,
-        "contexts": [
-            "page",
-            "post",
-            "archive",
-            "home"
-        ]
+    "sidebars": {
+        "mainSidebar": {
+            "allowNone": true,
+            "allowVariations": true,
+            "contexts": [
+                "page",
+                "post",
+                "archive",
+                "home"
+            ]
+        }
     },
     "areas": {
         "mainSidebar": {

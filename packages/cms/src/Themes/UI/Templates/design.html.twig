@@ -14,11 +14,11 @@
     </div>
     <a class="button button-secondary" href="#design-preview">{{ ui.icon('eye', 16) }} Go to preview</a>
 </div>
-{% if theme.areas or theme.pageSidebar or theme.sidebars %}
+{% if theme.areas or theme.sidebars %}
     <nav class="theme-section-nav" aria-label="Theme customization">
         <a href="{{ path('admin_theme_design', {id:theme.id}) }}" aria-current="page">Design</a>
         {% if theme.areas %}<a href="{{ path('admin_theme_areas', {id:theme.id}) }}">Theme areas</a>{% endif %}
-        {% if theme.pageSidebar or theme.sidebars %}<a href="{{ path('admin_theme_variations', {id:theme.id}) }}">Sidebars</a>{% endif %}
+        {% if theme.sidebars %}<a href="{{ path('admin_theme_variations', {id:theme.id}) }}">Sidebars</a>{% endif %}
     </nav>
 {% endif %}
 <section class="theme-publishbar" id="theme-publish" aria-labelledby="theme-publish-heading">

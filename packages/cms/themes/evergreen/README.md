@@ -91,7 +91,7 @@ part of the content.
 ## Authoring
 
 This is a standalone CMS89 theme API 1 package. Its manifest declares its
-templates, settings, areas and pageSidebar context policy; CSS contains the
+templates, settings, areas and sidebar contexts; CSS contains the
 presentation. Copy the folder, choose a different id/name, and use cms89:theme:pack to
 produce an uploadable ZIP. See themes/README.md in the application for contracts.
 

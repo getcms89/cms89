@@ -51,7 +51,7 @@ final readonly class PublicScripts
                     continue;
                 }
                 $choices[$script->category] ??= [];
-                $info = $script->disclosure() ?? $manager?->legacyDisclosure($script);
+                $info = $script->disclosure();
                 if (null === $info) {
                     $choices[$script->category][] = $script->name;
                 } else {

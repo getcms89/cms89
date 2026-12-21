@@ -17,13 +17,6 @@ final readonly class LocalImageLibrary implements ImageLibrary
     {
     }
 
-    public function store(string $temporaryPath): ImageAsset
-    {
-        $item = $this->media->upload($temporaryPath, 'Uploaded image');
-
-        return $this->find($item->id) ?? throw new \RuntimeException('Stored image is unavailable.');
-    }
-
     public function find(string $id): ?ImageAsset
     {
         $file = $this->media->binary($id);

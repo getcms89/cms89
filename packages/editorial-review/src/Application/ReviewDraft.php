@@ -7,7 +7,7 @@ namespace Cms89\EditorialReview\Application;
 use Cms89\Cms\Ai\Contracts\AiConfiguration;
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
-use Cms89\Cms\Publishing\Contracts\PublicationOperations;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ReviewDraft as SavedDraft;
 use Cms89\Cms\Publishing\Contracts\ReviewDrafts;
 use Cms89\Cms\Shared\Error\UserFacingError;
@@ -27,7 +27,7 @@ final readonly class ReviewDraft
         private DraftReviews $reviews,
         private LockFactory $locks,
         private AiSettings $ai,
-        private PublicationOperations $publishing,
+        private PublicationWorkflow $publishing,
     ) {
     }
 

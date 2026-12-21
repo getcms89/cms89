@@ -33,7 +33,7 @@ final readonly class CustomScriptsPlugin implements PublicScriptProvider
         return new PluginDefinition(
             id: 'custom-scripts', name: 'Custom Scripts', package: 'cms89/custom-scripts',
             description: 'Run trusted JavaScript on public pages. Editing requires an administrator listed in CMS89_SCRIPT_ADMINS.',
-            apiVersion: 4, settingsRoute: 'admin_custom_scripts',
+            apiVersion: 1, settingsRoute: 'admin_custom_scripts',
         );
     }
 

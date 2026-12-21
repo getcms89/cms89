@@ -593,7 +593,7 @@ final class ZipPluginTest extends WebTestCase
         $zip = new \ZipArchive();
         self::assertTrue($zip->open($this->path));
         $bundle = 'sample/src/SampleZipBundle.php';
-        $zip->addFromString($bundle, str_replace("'Test plugin', 4", "'Test plugin', 4, settingsRoute: 'sample_home'", $zip->getFromName($bundle)));
+        $zip->addFromString($bundle, str_replace("'Test plugin', 1", "'Test plugin', 1, settingsRoute: 'sample_home'", $zip->getFromName($bundle)));
         $routes = 'sample/config/routes.php';
         $zip->addFromString($routes, str_replace('/sample-zip', '/sample-zip/{id}', $zip->getFromName($routes)));
         $zip->close();
@@ -614,12 +614,12 @@ final class ZipPluginTest extends WebTestCase
         $zip = new \ZipArchive();
         self::assertTrue($zip->open($this->path));
         $file = 'sample/src/SampleZipBundle.php';
-        $source = str_replace("'Test plugin', 4", "'Test plugin', 4, ['other']", $zip->getFromName($file));
+        $source = str_replace("'Test plugin', 1", "'Test plugin', 1, ['other']", $zip->getFromName($file));
         $source = str_replace('->set(self::class)', "->set(Other::class)->tag('cms89.plugin'); \$configurator->services()->set(self::class)", $source);
         $zip->addFromString($file, $source.<<<'PHP'
 
             final class Other implements \Cms89\Cms\Plugins\Contracts\PluginProvider {
-                public function definition(): PluginDefinition { return new PluginDefinition('other', 'Other', 'example/other', '', 4, ['sample-zip']); }
+                public function definition(): PluginDefinition { return new PluginDefinition('other', 'Other', 'example/other', '', 1, ['sample-zip']); }
                 public function normalizeSettings(array $settings): array { return $settings; }
             }
             PHP);
@@ -629,7 +629,7 @@ final class ZipPluginTest extends WebTestCase
         self::assertSelectorTextContains('body', 'Circular plugin dependency: other -> sample-zip -> other.');
         // Removing the cycle still leaves an undeclared second plugin.
         self::assertTrue($zip->open($this->path));
-        $zip->addFromString($file, str_replace("'Test plugin', 4, ['other']", "'Test plugin', 4", $zip->getFromName($file)));
+        $zip->addFromString($file, str_replace("'Test plugin', 1, ['other']", "'Test plugin', 1", $zip->getFromName($file)));
         $zip->close();
         $this->submit();
         self::assertResponseStatusCodeSame(422);
@@ -642,7 +642,7 @@ final class ZipPluginTest extends WebTestCase
     public function testInvalidArchivesAndFailedBootLeaveNoPlugin(): void
     {
         $this->login();
-        foreach (['traversal', 'symlink', 'api', 'composer', 'broken'] as $problem) {
+        foreach (['traversal', 'symlink', 'api', 'api4', 'composer', 'broken'] as $problem) {
             $this->archive($problem);
             $this->submit();
             self::assertResponseStatusCodeSame(422);
@@ -720,7 +720,9 @@ final class ZipPluginTest extends WebTestCase
                 'composer' => 'cms89/contact-form', 'other' => 'example/other', default => 'example/sample-zip',
             },
             'type' => 'symfony-bundle',
-            'require' => ['cms89/plugin-api' => 'api' === $problem ? '^99' : '^4.0'],
+            'require' => ['cms89/plugin-api' => match ($problem) {
+                'api' => '^99', 'api4' => '^4.0', default => '^1.0'
+            }],
             'autoload' => ['psr-4' => ['Sample\\' => 'src/']],
         ]));
         $zip->addFromString('sample/migrations/Version20991231123456.php', <<<'MIGRATION'
@@ -802,16 +804,16 @@ final class ZipPluginTest extends WebTestCase
                 }
                 public function definition(): PluginDefinition {
                     if (isset($_ENV['CMS89_TEST_FILTER_ROUTE'])) {
-                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, settingsRoute: 'sample_settings');
+                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 1, settingsRoute: 'sample_settings');
                     }
                     if (isset($_ENV['CMS89_TEST_BAD_ROUTE'])) {
-                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, settingsRoute: 'admin_plugin_zip');
+                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 1, settingsRoute: 'admin_plugin_zip');
                     }
                     if (isset($_ENV['CMS89_TEST_CYCLE'])) {
-                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 4, ['sample-zip']);
+                        return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Changed', 1, ['sample-zip']);
                     }
 
-                    return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Test plugin', 4);
+                    return new PluginDefinition('sample-zip', 'Sample ZIP', 'example/sample-zip', 'Test plugin', 1);
                 }
                 public function normalizeSettings(array $settings): array { return $settings; }
             }

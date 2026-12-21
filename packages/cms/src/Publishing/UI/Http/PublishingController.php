@@ -6,8 +6,8 @@ namespace Cms89\Cms\Publishing\UI\Http;
 
 use Cms89\Cms\Publishing\Application\PublicationSources;
 use Cms89\Cms\Publishing\Contracts\PreviewConflict;
-use Cms89\Cms\Publishing\Contracts\PublicationOperations;
 use Cms89\Cms\Publishing\Contracts\PublicationQueue;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Cms89\Cms\Publishing\Contracts\ScheduleConflict;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
@@ -53,7 +53,7 @@ final class PublishingController extends AbstractController
         string $type,
         string $id,
         Request $request,
-        PublicationOperations $workflow,
+        PublicationWorkflow $workflow,
         SiteConfiguration $site,
         #[MapRequestPayload] ?PublishingPayload $payload = null,
     ): JsonResponse {

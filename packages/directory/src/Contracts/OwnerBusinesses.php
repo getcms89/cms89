@@ -6,6 +6,8 @@ namespace Cms89\Directory\Contracts;
 
 interface OwnerBusinesses
 {
+    public function hasPublishedForOwner(string $ownerId): bool;
+
     /** @return list<OwnerBusiness> */
     public function publishedForOwner(string $ownerId): array;
 

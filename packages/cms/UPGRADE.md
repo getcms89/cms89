@@ -23,7 +23,7 @@ Comments, account sign-up, password reset and verification email requests, and t
 
 Rate limits that counted each IP address, on these forms, directory ownership invitations and AI app registrations, now count each network: an IPv4 address, or an IPv6 /64, which one IPv6 host can send from in full. Nothing needs changing; counts kept before the upgrade expire with their window.
 
-1. Update every cms89 package together: plugins move to plugin API 4, and a plugin built for API 3 is listed but cannot be enabled until it is updated. Plugin authors can follow [Upgrading from plugin API 3](src/Plugins/README.md#upgrading-from-plugin-api-3).
+1. Update the CMS and its plugins together.
 2. A theme or site template that renders one of these forms field by field must also render its protection group, above the submit button:
 
    ```twig
@@ -114,5 +114,3 @@ Before 0.1.0, CMS89 was a Symfony application with its code in `App\`. It is now
    It moves the keys that AI comment moderation or editorial review saved into `var/ai-keys/<environment>`, reports each provider, and deletes the old copies. A key already saved in AI settings is kept. Then open AI settings to check the provider and model, and back up `var/ai-keys` with the rest of `var/`.
 
    AI comment moderation now checks new comments as soon as the plugin and AI are on. The extra "save the shared settings to confirm" step is gone.
-
-Plugins move to plugin API 3. Plugin authors can follow [Upgrading from plugin API 2](src/Plugins/README.md#upgrading-from-plugin-api-2).

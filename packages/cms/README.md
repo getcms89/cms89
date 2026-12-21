@@ -129,18 +129,9 @@ php bin/console doctrine:migrations:migrate --no-interaction
 | `cms89/editorial-review` | Editorial feedback on saved pages and posts |
 | `cms89/events` | An event calendar with moderated submissions |
 
-### Upgrading from the built-in privacy banner
-
-Plugin API 4.4 moves the privacy banner into `cms89/consent`. Upgrade Analytics
-in the same release when installed so reports reflect the current policy.
-The CMS also enforces the category setting on requests to the older Analytics
-endpoint during a rolling upgrade. Install the consent package
-alongside the CMS and run `php bin/console cms89:consent:migrate` before serving
-the new version. This enables opt-in for existing optional scripts and keeps
-unchanged browser choices. If Consent Manager is missing or disabled, the CMS
-omits optional scripts. Independent Basic page counts and essential scripts still run.
-Install bundle assets and purge cached public pages. See the
-[Consent Manager guide](https://github.com/getcms89/cms89/tree/main/packages/consent).
+Install and enable [Consent Manager](https://github.com/getcms89/cms89/tree/main/packages/consent)
+to run optional scripts. Essential scripts and independent Basic page counts
+work without it.
 
 To write your own, see the [plugin guide](src/Plugins/README.md).
 

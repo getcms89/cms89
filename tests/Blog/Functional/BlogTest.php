@@ -176,7 +176,7 @@ final class BlogTest extends WebTestCase
         self::assertSelectorNotExists('.blog-reading time');
 
         $draft = $this->save($live['version'], 'Updated story');
-        $state = self::getContainer()->get(PublicationWorkflow::class)->share('post', $this->id, $draft['version']);
+        $state = self::getContainer()->get(PublicationWorkflow::class)->shareIfCurrent('post', $this->id, $draft['version'], 7, null);
         $this->browser->restart();
         $this->browser->request('GET', $state['preview']['url']);
         self::assertResponseIsSuccessful();

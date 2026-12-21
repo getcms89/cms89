@@ -1,6 +1,6 @@
 # CMS89 Contact form 1.0.0
 
-A standalone Composer/Symfony bundle and the first CMS89 plugin API 4 example.
+A standalone Composer/Symfony bundle and a CMS89 plugin API 1 example.
 
 Enable it in Plugins, then create a page, such as Contact, and type /contact in the
 editor to insert its block. Write the heading and introduction you want in the page

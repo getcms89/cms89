@@ -15,7 +15,7 @@ final readonly class ContactFormPlugin implements PluginProvider
     public function definition(): PluginDefinition
     {
         return new PluginDefinition(
-            id: 'contact-form', name: 'Contact form', package: 'cms89/contact-form', apiVersion: 4,
+            id: 'contact-form', name: 'Contact form', package: 'cms89/contact-form', apiVersion: 1,
             description: 'Let visitors send a message and manage submissions in a private inbox.',
             settingsRoute: 'admin_contact_form',
             stylesheets: ['bundles/cms89contactform/contact-form.css'],

@@ -6,7 +6,7 @@ namespace Cms89\Cms\Mcp\UI\Tools;
 
 use Cms89\Cms\Mcp\Application\Drafts;
 use Cms89\Cms\Mcp\UI\ToolCalls;
-use Cms89\Cms\Publishing\Contracts\PublicationOperations;
+use Cms89\Cms\Publishing\Contracts\PublicationWorkflow;
 use Mcp\Capability\Attribute\McpTool;
 use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\ToolAnnotations;
@@ -16,7 +16,7 @@ final readonly class PreviewTools
     public function __construct(
         private ToolCalls $runner,
         private Drafts $drafts,
-        private PublicationOperations $workflow,
+        private PublicationWorkflow $workflow,
     ) {
     }
 

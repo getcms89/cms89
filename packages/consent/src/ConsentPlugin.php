@@ -6,8 +6,6 @@ namespace Cms89\Consent;
 
 use Cms89\Cms\Plugins\Contracts\ConsentProvider;
 use Cms89\Cms\Plugins\Contracts\PluginDefinition;
-use Cms89\Cms\Plugins\Contracts\PublicScript;
-use Cms89\Cms\Plugins\Contracts\ScriptDisclosure;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -31,7 +29,7 @@ final readonly class ConsentPlugin implements ConsentProvider
         return new PluginDefinition(
             id: 'consent', name: 'Consent Manager', package: 'cms89/consent',
             description: 'Manage visitor choices for analytics, advertising and other optional tools.',
-            apiVersion: 4, settingsRoute: 'admin_consent',
+            apiVersion: 1, settingsRoute: 'admin_consent',
         );
     }
 
@@ -86,22 +84,6 @@ final readonly class ConsentPlugin implements ConsentProvider
         }
 
         return $rules;
-    }
-
-    public function legacyDisclosure(PublicScript $script): ?ScriptDisclosure
-    {
-        // API 4.3 Analytics has no disclosure or translation catalogue of its own.
-        if ('bundles/cms89analytics/view.js' !== $script->asset || 'analytics' !== $script->category) {
-            return null;
-        }
-
-        return match ($script->options['mode'] ?? null) {
-            'consent' => new ScriptDisclosure('CMS89 counts page views to show which pages people visit.', 'site_privacy'),
-            'enhanced' => new ScriptDisclosure('CMS89 measures page views, traffic sources and reading activity.', 'site_privacy'),
-            'advanced' => new ScriptDisclosure('CMS89 measures page views and reading activity. With your permission, a random browser ID links visits for up to 90 days.', 'site_privacy',
-                'Analytics uses a random browser ID for up to 90 days with your permission.', 90),
-            default => null,
-        };
     }
 
     public function presentation(array $settings): array

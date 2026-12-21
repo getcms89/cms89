@@ -3067,12 +3067,6 @@ parameters:
 			path: packages/cms/src/Publishing/Application/ManagePublications.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Publishing\\Application\\ManagePublications\:\:share\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Publishing/Application/ManagePublications.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Publishing\\Application\\ManagePublications\:\:state\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -3116,12 +3110,6 @@ parameters:
 
 		-
 			message: '#^Method Cms89\\Cms\\Publishing\\Contracts\\PublicationWorkflow\:\:schedule\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Publishing/Contracts/PublicationWorkflow.php
-
-		-
-			message: '#^Method Cms89\\Cms\\Publishing\\Contracts\\PublicationWorkflow\:\:share\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/cms/src/Publishing/Contracts/PublicationWorkflow.php

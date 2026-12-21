@@ -5,9 +5,9 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { createEditor, serializeDocument } from '../core/create-editor.js';
 import { insertComposer, updateComposer, unwrapComposer, addComposerParagraph } from '../core/composer.js';
 import { runAction, actionsForSurface } from '../core/actions.js';
-import { insertImage, updateImageAt } from '../core/image-block.js';
-import { insertMedia, updateMediaAt } from '../core/media-block.js';
-import { insertGallery, updateGalleryAt } from '../core/gallery.js';
+import { insertImage, updateImage, updateImageAt } from '../core/image-block.js';
+import { insertMedia, updateMedia, updateMediaAt } from '../core/media-block.js';
+import { insertGallery, updateGallery, updateGalleryAt } from '../core/gallery.js';
 import { insertPattern } from '../core/patterns.js';
 
 const window = new Window({ url: 'https://editor.test' });
@@ -336,5 +336,29 @@ test('display headings are editable H1 blocks in Insert and slash with stable ro
     for (const level of [0, 5]) {
         assert.equal(value.commands.setHeading({ level }), false);
         assert.equal(value.state.doc.firstChild.attrs.level, 4);
+    }
+});
+
+test('top-level media updates target the requested block and undo in one step', () => {
+    for (const [block, change] of [
+        [{ type: 'image', attrs: { src: '/garden.png' } }, (index) => updateImage(index, { alt: 'New' })],
+        [
+            { type: 'video', attrs: { src: 'https://youtu.be/abcDEF12345' } },
+            (index) => updateMedia('video', index, { title: 'New' }),
+        ],
+        [
+            { type: 'gallery', attrs: { images: [{ src: '/garden.png', alt: 'Garden' }] } },
+            (index) => updateGallery(index, { columns: 2 }),
+        ],
+    ]) {
+        const value = editor([paragraph('Before'), block]);
+        const before = value.state.doc;
+        assert.equal(value.commands.command(change(-1)), false);
+        assert.equal(value.commands.command(change(1)), true);
+        assert.equal(value.state.doc.child(1).eq(before.child(1)), false);
+        assert.equal(value.commands.undo(), true);
+        assert.ok(value.state.doc.eq(before));
+        value.setEditable(false);
+        assert.equal(value.commands.command(change(1)), false);
     }
 });

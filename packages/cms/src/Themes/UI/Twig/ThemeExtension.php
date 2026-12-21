@@ -14,7 +14,7 @@ final class ThemeExtension extends AbstractExtension
 {
     public function __construct(
         private readonly ThemeRendering $themes,
-        private readonly ?PageSidebarContext $sidebars = null,
+        private readonly PageSidebarContext $sidebars,
     ) {
     }
 
@@ -22,7 +22,7 @@ final class ThemeExtension extends AbstractExtension
     {
         return [
             new TwigFunction('theme_page_sidebar', function (array $choice = [], string $kind = 'page', bool $isHome = false): void {
-                $this->sidebars?->select($choice, $kind, $isHome);
+                $this->sidebars->select($choice, $kind, $isHome);
             }),
             new TwigFunction('theme_render', $this->render(...)),
             new TwigFunction('theme_styles', $this->themes->styles(...)),

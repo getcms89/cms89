@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -20,6 +21,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class ContactFormTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -58,13 +61,6 @@ final class ContactFormTest extends WebTestCase
     private function submissions(): SubmissionRepository
     {
         return self::getContainer()->get(SubmissionRepository::class);
-    }
-
-    private function login(string $email = 'contact-admin@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function send(string $message = 'A question about your work.', string $name = 'A reader'): void
@@ -107,7 +103,7 @@ final class ContactFormTest extends WebTestCase
         $unread = new Submission('Unread visitor', 'unread@example.test', 'A message still awaiting attention.');
         $this->submissions()->save($read);
         $this->submissions()->save($unread);
-        $this->login();
+        $this->login('contact-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/plugins/contact-form/inbox?status=unread');
         self::assertResponseIsSuccessful();
         self::assertSelectorCount(1, '.contact-message');
@@ -134,7 +130,7 @@ final class ContactFormTest extends WebTestCase
         foreach (range(1, 21) as $index) {
             $submissions->save(new Submission('Visitor '.$index, 'visitor'.$index.'@example.test', 'A question for the workshop.'));
         }
-        $this->login();
+        $this->login('contact-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/plugins?q=contact&status=disabled');
         $crawler = $this->browser->click($crawler->filter('[data-plugin-id="contact-form"] .plugin-review-links a')->link());
         $crawler = $this->browser->click($crawler->selectLink('Older messages')->link());
@@ -164,7 +160,7 @@ final class ContactFormTest extends WebTestCase
         $submission = $this->submissions()->latest(0, 20)[0];
         self::assertSame('reader@example.test', $submission->getEmail());
         $id = $submission->getId();
-        $this->login();
+        $this->login('contact-admin@example.test');
         $this->browser->request('GET', '/admin/plugins/contact-form/inbox');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.contact-message', 'Public <reader>');
@@ -212,7 +208,7 @@ final class ContactFormTest extends WebTestCase
 
         // A post has no page to send from and come back to: the post editor leaves the block out,
         // and a post that has it anyway says the form is unavailable.
-        $this->login();
+        $this->login('contact-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/editor/posts/new');
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
         $block = array_find($config['customBlocks'], static fn (array $block): bool => 'contact.form' === $block['name']);
@@ -251,7 +247,7 @@ final class ContactFormTest extends WebTestCase
         self::assertResponseRedirects('/notify-contact#contact-form', 303);
         $id = $this->submissions()->latest(0, 1)[0]->getId();
 
-        $this->login();
+        $this->login('contact-admin@example.test');
         foreach (['/admin', '/admin/pages'] as $url) {
             $this->browser->request('GET', $url);
             self::assertResponseIsSuccessful();
@@ -484,7 +480,7 @@ final class ContactFormTest extends WebTestCase
         self::assertSame($stored->document, $resaved->document);
         self::assertSame('Ask Arvi', $this->plugins()->settings('contact-form')['buttonLabel']);
         self::assertSame(1, $this->submissions()->count());
-        $this->login();
+        $this->login('contact-admin@example.test');
         $this->browser->request('GET', '/admin/plugins/contact-form/inbox');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.contact-message', 'A reader');
@@ -497,7 +493,7 @@ final class ContactFormTest extends WebTestCase
     public function testThemePreviewsKeepContactFormsInert(): void
     {
         $this->enable();
-        $this->login();
+        $this->login('contact-admin@example.test');
         $this->browser->request('GET', '/contact?theme_preview=mosaic');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('body[data-theme-preview="mosaic"]');
@@ -522,7 +518,7 @@ final class ContactFormTest extends WebTestCase
     public function testAdminSettingsRejectStaleUpdatesAndPreviewFormsCannotSend(): void
     {
         $this->enable();
-        $this->login();
+        $this->login('contact-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/plugins/contact-form');
         self::assertSelectorNotExists('input[name="contact_settings[heading]"], textarea[name="contact_settings[introduction]"]');
         $old = $crawler->selectButton('Save settings')->form();

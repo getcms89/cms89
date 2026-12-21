@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -19,6 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class OwnPendingCommentsTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private EntityManagerInterface $em;
     private string $postId;
@@ -40,7 +43,7 @@ final class OwnPendingCommentsTest extends WebTestCase
 
     public function testSubmittingAPendingCommentImmediatelyShowsItsAuthorAnEscapedPrivateCopy(): void
     {
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story');
         $this->browser->submitForm('Submit comment', ['comment[body]' => '<script>A private pending thought</script>']);
         self::assertResponseRedirects('/blog/own-pending-story#comments', 303);
@@ -66,7 +69,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         self::assertStringNotContainsString('An author-only pending comment.', (string) $this->browser->getResponse()->getContent());
         self::assertStringNotContainsString('The other reader’s private comment.', (string) $this->browser->getResponse()->getContent());
 
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story?authorId='.$this->otherId);
         self::assertSelectorCount(1, '.pending-comment');
         self::assertSelectorTextContains('.pending-comment', 'An author-only pending comment.');
@@ -74,7 +77,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         $this->assertPrivateDiscussion();
 
         $this->browser->restart();
-        $this->login('other');
+        $this->loginAccount('other');
         $this->browser->request('GET', '/blog/own-pending-story?authorId='.$this->authorId);
         self::assertSelectorCount(1, '.pending-comment');
         self::assertSelectorTextContains('.pending-comment', 'The other reader’s private comment.');
@@ -94,7 +97,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         self::assertTrue(self::getContainer()->get(CommentModeration::class)->hold($comment->id, $comment->version));
         $this->em->clear();
 
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story');
         self::assertSelectorCount(1, '.pending-comment');
         self::assertSelectorTextContains('.pending-comment', 'An automatically held comment.');
@@ -108,7 +111,7 @@ final class OwnPendingCommentsTest extends WebTestCase
 
         $current = self::getContainer()->get(CommentQueries::class)->one($comment->id);
         self::getContainer()->get(ModerateComment::class)($current->id, $current->version, 'approve');
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story');
         self::assertSelectorNotExists('.pending-comments');
         self::assertSelectorCount(1, '#comment-'.$comment->id);
@@ -131,7 +134,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         $otherPost = $this->publishedPost('another-pending-story');
         self::getContainer()->get(SubmitComment::class)($otherPost, $this->authorId, 'pending-author', 'My pending comment on another post.');
 
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story');
         self::assertSelectorCount(1, '.pending-comment');
         self::assertSelectorExists('.pending-comment#comment-'.$pending->id);
@@ -151,7 +154,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         }
         $this->em->clear();
 
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story?commentPage=2');
         self::assertResponseIsSuccessful();
         self::assertSelectorCount(1, '.public-comment');
@@ -175,7 +178,7 @@ final class OwnPendingCommentsTest extends WebTestCase
         $post = $editor->get($this->postId);
         $editor->unpublish($post->id, $post->version);
 
-        $this->login('author');
+        $this->loginAccount('author');
         $this->browser->request('GET', '/blog/own-pending-story');
         self::assertResponseStatusCodeSame(404);
         self::assertSelectorNotExists('#comments, .pending-comments, .comment-body');
@@ -203,11 +206,9 @@ final class OwnPendingCommentsTest extends WebTestCase
         );
     }
 
-    private function login(string $account): void
+    private function loginAccount(string $account): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'pending-'.$account.'@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('pending-'.$account.'@example.test');
     }
 
     private function assertPrivateDiscussion(): void

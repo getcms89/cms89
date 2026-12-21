@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Classifieds\Application\ContactRelay;
@@ -35,6 +36,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 final class ClassifiedsPluginTest extends WebTestCase
 {
+    use LogsIn;
+
     use UsesIsolatedDatabase {
         tearDown as private tearDownDatabase;
     }
@@ -687,12 +690,5 @@ final class ClassifiedsPluginTest extends WebTestCase
         $plugins = self::getContainer()->get(PluginManager::class);
         $plugin = $plugins->configure('classifieds', $plugins->get('classifieds')->version, ['locale' => $locale]);
         $plugins->enable('classifieds', $plugin->version);
-    }
-
-    private function login(string $email): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

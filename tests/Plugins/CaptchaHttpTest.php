@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\CommentSubmissionCounter;
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Captcha\Application\CaptchaSecret;
@@ -27,6 +28,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class CaptchaHttpTest extends WebTestCase
 {
+    use LogsIn;
+
     private const SITE = 'saved-public-widget-key';
     private const SECRET = 'private-captcha-secret-123456';
 
@@ -59,13 +62,6 @@ final class CaptchaHttpTest extends WebTestCase
         self::getContainer()->get(ManageCommentSettings::class)->configure(true, 0, [
             'cooldownSeconds' => 0, 'minuteLimit' => 60, 'hourlyLimit' => 3000, 'ipMinuteLimit' => 3000, 'ipHourlyLimit' => 5000,
         ]);
-    }
-
-    private function login(string $email = 'reader@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function configure(bool $enable = true): void
@@ -101,7 +97,7 @@ final class CaptchaHttpTest extends WebTestCase
     {
         $this->browser->request('GET', '/admin/plugins/captcha');
         self::assertResponseRedirects('http://localhost/login');
-        $this->login();
+        $this->login('reader@example.test');
         foreach (['/admin/plugins/captcha', '/admin/plugins/captcha/test'] as $url) {
             $this->browser->request('GET', $url);
             self::assertResponseStatusCodeSame(403);
@@ -148,7 +144,7 @@ final class CaptchaHttpTest extends WebTestCase
     public function testConfiguredPluginRendersBeforeSubmitAndChecksTheServerBeforeSaving(): void
     {
         $this->configure();
-        $this->login();
+        $this->login('reader@example.test');
         $crawler = $this->postForm();
         self::assertSelectorExists('[data-cms89-captcha] [data-captcha-widget][data-site-key="'.self::SITE.'"][data-action="comment"]');
         $html = $this->browser->getResponse()->getContent();
@@ -164,7 +160,7 @@ final class CaptchaHttpTest extends WebTestCase
     public function testMissingExpiredAndUnavailableVerificationPreserveTheDraftAndNeverPersistIt(): void
     {
         $this->configure();
-        $this->login();
+        $this->login('reader@example.test');
         $this->submit('An empty challenge keeps this.', '');
         self::assertResponseStatusCodeSame(422);
         self::assertSame(0, $this->http->getRequestsCount());
@@ -185,7 +181,7 @@ final class CaptchaHttpTest extends WebTestCase
     public function testCoreLimitsAndDuplicateChecksStillRejectVerifiedCommentsBeforeAnySubmissionEvent(): void
     {
         $this->configure();
-        $this->login();
+        $this->login('reader@example.test');
         $events = self::getContainer()->get(CommentSubmissionCounter::class);
         $settings = self::getContainer()->get(ManageCommentSettings::class);
         $settings->configure(true, $settings->get()->version, ['minuteLimit' => 1]);
@@ -209,7 +205,7 @@ final class CaptchaHttpTest extends WebTestCase
     public function testFailedVerificationNeverReachesTheCommentLimits(): void
     {
         $this->configure();
-        $this->login();
+        $this->login('reader@example.test');
         $settings = self::getContainer()->get(ManageCommentSettings::class);
         $settings->configure(true, $settings->get()->version, ['minuteLimit' => 1]);
         $this->reply = ['success' => false];
@@ -224,7 +220,7 @@ final class CaptchaHttpTest extends WebTestCase
     public function testDisablingPreservesSettingsAndAcceptsAnAlreadyOpenProtectedFormWithoutProviderCalls(): void
     {
         $this->configure();
-        $this->login();
+        $this->login('reader@example.test');
         $old = $this->postForm()->selectButton('Submit comment')->form();
         $plugins = self::getContainer()->get(PluginManager::class);
         $before = $plugins->get('captcha');
@@ -243,7 +239,7 @@ final class CaptchaHttpTest extends WebTestCase
     {
         $this->configure();
         $this->secret->value = null;
-        $this->login();
+        $this->login('reader@example.test');
         $this->postForm();
         self::assertSelectorExists('[data-cms89-captcha][data-unavailable="true"]');
         self::assertSelectorNotExists('script[src*="cms89captcha"]');
@@ -404,7 +400,7 @@ final class CaptchaHttpTest extends WebTestCase
 
         $this->browser->request('GET', '/login');
         self::assertSelectorNotExists('[data-cms89-captcha]');
-        $this->login();
+        $this->login('reader@example.test');
         self::assertSame(4, $this->http->getRequestsCount(), 'Signing in never calls the provider.');
     }
 

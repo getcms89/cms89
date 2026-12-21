@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -28,6 +29,8 @@ use Symfony\Component\Lock\LockFactory;
 
 final class EventsPluginTest extends WebTestCase
 {
+    use LogsIn;
+
     use UsesIsolatedDatabase {
         tearDown as private tearDownDatabase;
     }
@@ -602,12 +605,5 @@ final class EventsPluginTest extends WebTestCase
             'event_form[location]' => 'Maison de quartier', 'event_form[description]' => 'An open gathering for the neighborhood.',
             'event_form[url]' => 'https://example.test/booking',
         ];
-    }
-
-    private function login(string $email): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

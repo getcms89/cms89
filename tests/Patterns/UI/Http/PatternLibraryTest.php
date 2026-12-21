@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Patterns\UI\Http;
 
 use App\Tests\Support\JsonValue;
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
@@ -18,6 +19,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class PatternLibraryTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
 
@@ -35,7 +38,7 @@ final class PatternLibraryTest extends WebTestCase
         $this->browser->request('GET', '/admin/patterns');
         self::assertResponseRedirects('http://localhost/login');
         self::getContainer()->get(ManageUsers::class)->create('reader@example.test', 'test-password-123', 'user');
-        $this->login('reader@example.test', false);
+        $this->loginForEditor('reader@example.test', false);
         $this->browser->request('GET', '/admin/patterns');
         self::assertResponseStatusCodeSame(403);
         $this->browser->request('GET', '/admin/editor/patterns');
@@ -45,7 +48,7 @@ final class PatternLibraryTest extends WebTestCase
         self::assertSame(0, self::getContainer()->get(PatternLibrary::class)->search()->total);
         $this->browser->restart();
         self::getContainer()->get(ManageUsers::class)->create('writer@example.test', 'test-password-123', 'editor');
-        $this->login('writer@example.test');
+        $this->loginForEditor('writer@example.test');
         $this->send('POST', '/admin/editor/patterns', $this->payload());
         self::assertResponseStatusCodeSame(201);
         $this->browser->request('GET', '/admin/patterns');
@@ -55,7 +58,7 @@ final class PatternLibraryTest extends WebTestCase
 
     public function testEditorCanCreateSearchLoadAndUpdateNormalizedPatterns(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $saved = $this->send('POST', '/admin/editor/patterns', $this->payload());
         self::assertResponseStatusCodeSame(201);
         self::assertSame(1, $saved['version']);
@@ -86,7 +89,7 @@ final class PatternLibraryTest extends WebTestCase
 
     public function testInvalidCsrfPayloadsAndDocumentsCannotCreatePatterns(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $this->send('POST', '/admin/editor/patterns', $this->payload(), 'invalid');
         self::assertResponseStatusCodeSame(403);
         $unsafe = $this->document('Unsafe');
@@ -108,7 +111,7 @@ final class PatternLibraryTest extends WebTestCase
 
     public function testAdminCanRenameAndPreviewLiteralTextSafely(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $saved = $this->send('POST', '/admin/editor/patterns', [
             'name' => '<script>Literal name</script>', 'version' => 0,
             'document' => $this->document('<script>alert("Literal body")</script>'),
@@ -129,7 +132,7 @@ final class PatternLibraryTest extends WebTestCase
 
     public function testRenameAndDeleteRejectStaleVersionsAndDeleteRequiresCsrf(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $saved = $this->send('POST', '/admin/editor/patterns', $this->payload());
         $crawler = $this->browser->request('GET', '/admin/patterns/'.$saved['id']);
         $rename = $crawler->selectButton('Rename pattern')->form();
@@ -156,7 +159,7 @@ final class PatternLibraryTest extends WebTestCase
 
     public function testMissingPatternsAndUnboundedSearchesAreRejected(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $id = str_repeat('f', 32);
         $this->browser->request('GET', '/admin/patterns/'.$id);
         self::assertResponseStatusCodeSame(404);
@@ -170,11 +173,9 @@ final class PatternLibraryTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
-    private function login(string $email = 'admin@example.test', bool $editor = true): void
+    private function loginForEditor(string $email = 'admin@example.test', bool $editor = true): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login($email);
         if ($editor) {
             $crawler = $this->browser->request('GET', '/admin/editor/new');
             $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);

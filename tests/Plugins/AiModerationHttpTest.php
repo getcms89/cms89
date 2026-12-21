@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\AssessmentResult;
@@ -23,6 +24,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class AiModerationHttpTest extends WebTestCase
 {
+    use LogsIn;
+
     use ConfiguresAi;
     use UsesIsolatedDatabase;
 
@@ -57,7 +60,7 @@ final class AiModerationHttpTest extends WebTestCase
         self::assertResponseRedirects('http://localhost/login');
         foreach (['reader', 'editor'] as $account) {
             $this->browser->restart();
-            $this->login($account);
+            $this->loginAccount($account);
             foreach (['/admin/plugins/ai-moderation', '/admin/plugins/ai-moderation/reviews'] as $url) {
                 $this->browser->request('GET', $url);
                 self::assertResponseStatusCodeSame(403);
@@ -71,7 +74,7 @@ final class AiModerationHttpTest extends WebTestCase
 
     public function testProcessingModeCanBeChangedAndInvalidModesKeepTheSavedConfiguration(): void
     {
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/plugins/ai-moderation');
         self::assertSelectorExists('select[name="ai_settings[processing]"] option[value="request"][selected]');
         $this->browser->submitForm('Save moderation settings', ['ai_settings[processing]' => 'background']);
@@ -99,7 +102,7 @@ final class AiModerationHttpTest extends WebTestCase
     public function testReviewFlagsLinkToTheExactCommentAndRemainAvailableWhenDisabled(): void
     {
         $id = $this->flaggedComment();
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/plugins/ai-moderation/reviews');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.ai-review-state', 'Flagged');
@@ -132,7 +135,7 @@ final class AiModerationHttpTest extends WebTestCase
     {
         $id = $this->flaggedComment();
         unset($this->providerKeys->keys['openai']);
-        $this->login();
+        $this->loginAccount();
         $crawler = $this->browser->request('GET', '/admin/plugins/ai-moderation/reviews?id='.$id.'&filter=all');
         $old = $crawler->selectButton('Mark reviewed')->form();
         $assessment = self::getContainer()->get(ReviewComments::class)->find($id);
@@ -180,10 +183,8 @@ final class AiModerationHttpTest extends WebTestCase
         return $comment->id;
     }
 
-    private function login(string $account = 'admin'): void
+    private function loginAccount(string $account = 'admin'): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'ai-'.$account.'@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('ai-'.$account.'@example.test');
     }
 }

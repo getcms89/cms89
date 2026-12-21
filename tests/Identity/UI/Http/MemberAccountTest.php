@@ -247,6 +247,14 @@ final class MemberAccountTest extends WebTestCase
         self::assertSelectorNotExists('input[type="password"]');
         $this->browser->clickLink('Security');
         self::assertSelectorExists('.account-sections a[aria-current="page"][href="/account/security"]');
+        self::assertSelectorCount(2, 'input[autocomplete="new-password"]');
+        $this->browser->submitForm('Change password', [
+            'change_password[currentPassword]' => 'reader-password-123',
+            'change_password[plainPassword][first]' => 'updated-password-123',
+            'change_password[plainPassword][second]' => 'different-password-123',
+        ]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#password[open]', 'The passwords must match.');
         $this->browser->submitForm('Change password', [
             'change_password[currentPassword]' => 'wrong-password',
             'change_password[plainPassword][first]' => 'updated-password-123', 'change_password[plainPassword][second]' => 'updated-password-123',

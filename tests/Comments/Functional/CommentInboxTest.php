@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\AiModeration\Domain\Assessment;
@@ -22,6 +23,8 @@ use Symfony\Component\DomCrawler\Form;
 
 final class CommentInboxTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $postId;
     private string $readerId;
@@ -56,7 +59,7 @@ final class CommentInboxTest extends WebTestCase
         $publishedFailure = $this->comment('A published comment with a failed check.', 'approved', 'failed');
         $trash = $this->comment('An archived flag.', 'trash', 'flagged');
         $clear = $this->comment('A published comment without concerns.', 'approved');
-        $this->login();
+        $this->login('inbox-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/comments');
 
         self::assertResponseIsSuccessful();
@@ -83,7 +86,7 @@ final class CommentInboxTest extends WebTestCase
     public function testApprovingAPendingFlaggedCommentClosesItsConcernAndRemovesItFromTheInbox(): void
     {
         $id = $this->comment('Ready for publication.', review: 'flagged');
-        $this->login();
+        $this->login('inbox-admin@example.test');
         $this->browser->request('GET', '/admin/comments');
         $this->browser->submit($this->formFor($id, 'Approve'));
 
@@ -105,7 +108,7 @@ final class CommentInboxTest extends WebTestCase
     {
         $flag = $this->comment('A flagged published comment.', 'approved', 'flagged');
         $failure = $this->comment('A published comment whose check failed.', 'approved', 'failed');
-        $this->login();
+        $this->login('inbox-admin@example.test');
 
         foreach ([$flag, $failure] as $id) {
             $before = $this->snapshot($id);
@@ -129,7 +132,7 @@ final class CommentInboxTest extends WebTestCase
     {
         $id = $this->comment('A published concern.', 'approved', 'flagged');
         $before = $this->snapshot($id);
-        $this->login();
+        $this->login('inbox-admin@example.test');
         $this->browser->request('GET', '/admin/comments?status=all&id='.$id);
         $form = $this->formFor($id, 'Keep published');
         $invalid = $form->getPhpValues();
@@ -158,7 +161,7 @@ final class CommentInboxTest extends WebTestCase
         for ($i = 1; $i <= 22; ++$i) {
             $this->comment('Pending comment '.$i.'.');
         }
-        $this->login();
+        $this->login('inbox-admin@example.test');
         $crawler = $this->browser->request('GET', '/admin/comments?status=all&page=2');
         self::assertSelectorCount(2, '.moderation-comment');
         $this->browser->submit($crawler->filter('.moderation-comment')->first()->selectButton('Trash')->form());
@@ -211,12 +214,5 @@ final class CommentInboxTest extends WebTestCase
     private function formFor(string $id, string $label): Form
     {
         return $this->browser->getCrawler()->filter('.moderation-comment[data-comment-id="'.$id.'"]')->selectButton($label)->form();
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'inbox-admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

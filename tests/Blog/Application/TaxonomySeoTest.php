@@ -32,7 +32,6 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class TaxonomySeoTest extends KernelTestCase
 {
-    private string $database;
     private EntityManager $em;
     private DoctrineTaxonomyRepository $termRepository;
     private TaxonomyDirectory $terms;
@@ -46,13 +45,8 @@ final class TaxonomySeoTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
-        $database = tempnam(sys_get_temp_dir(), 'cms89-topics-');
-        if (false === $database) {
-            throw new \RuntimeException('Cannot create an isolated taxonomy test database.');
-        }
-        $this->database = $database;
         $this->em = new EntityManager(
-            TestDatabase::isolatedSqlite($database),
+            TestDatabase::isolatedSqlite(':memory:'),
             self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
         );
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
@@ -72,9 +66,6 @@ final class TaxonomySeoTest extends KernelTestCase
         if (isset($this->em)) {
             $this->em->close();
             $this->em->getConnection()->close();
-        }
-        if (isset($this->database)) {
-            unlink($this->database);
         }
         parent::tearDown();
     }

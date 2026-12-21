@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Domain\User;
@@ -14,6 +15,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class SessionRecoveryTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -21,13 +24,6 @@ final class SessionRecoveryTest extends WebTestCase
         $this->browser = static::createClient();
         TestDatabase::reset(static::getContainer()->get(EntityManagerInterface::class));
         static::getContainer()->get(CreateAdministrator::class)('admin@example.test', 'test-password-123');
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function response(): array

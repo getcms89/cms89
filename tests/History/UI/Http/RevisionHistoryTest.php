@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\History\UI\Http;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageSeries;
@@ -24,6 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class RevisionHistoryTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -214,12 +217,5 @@ final class RevisionHistoryTest extends WebTestCase
     private function url(string $id): string
     {
         return '/admin/history/page/'.$id;
-    }
-
-    private function login(string $email = 'admin@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

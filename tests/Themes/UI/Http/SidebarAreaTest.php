@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\UI\Http;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
@@ -16,6 +17,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class SidebarAreaTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private ?string $installedId = null;
     private ?string $archive = null;
@@ -207,13 +210,6 @@ final class SidebarAreaTest extends WebTestCase
         self::assertResponseIsSuccessful();
         $this->browser->submitForm('Add block', ['sidebar_block_settings[title]' => $title, 'sidebar_block_settings[count]' => (string) $count]);
         self::assertResponseRedirects('/admin/appearance/'.$id.'/areas', 303);
-    }
-
-    private function login(string $email = 'admin@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function install(): string

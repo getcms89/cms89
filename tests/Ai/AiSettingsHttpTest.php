@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Ai;
 
 use App\Tests\Support\ConfiguresAi;
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Ai\Application\ConnectionTest;
@@ -18,6 +19,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class AiSettingsHttpTest extends WebTestCase
 {
+    use LogsIn;
+
     use ConfiguresAi;
     use UsesIsolatedDatabase;
 
@@ -54,7 +57,7 @@ final class AiSettingsHttpTest extends WebTestCase
         self::assertResponseRedirects('http://localhost/login');
         foreach (['user', 'editor'] as $account) {
             $this->browser->restart();
-            $this->login($account);
+            $this->loginAccount($account);
             $this->browser->request('GET', '/admin/ai');
             self::assertResponseStatusCodeSame(403);
             foreach (['/admin/ai', '/admin/ai/test'] as $url) {
@@ -69,7 +72,7 @@ final class AiSettingsHttpTest extends WebTestCase
 
     public function testANewSiteSavesKeysThenChoosesAModelAndTestsTheConnection(): void
     {
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         self::assertResponseIsSuccessful();
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
@@ -138,7 +141,7 @@ final class AiSettingsHttpTest extends WebTestCase
 
     public function testAModelOutsideTheKeysListOrWithoutAKeyIsRefused(): void
     {
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         $form = $this->browser->getCrawler()->selectButton('Save AI settings')->form();
         $values = $form->getPhpValues();
@@ -162,7 +165,7 @@ final class AiSettingsHttpTest extends WebTestCase
     public function testTurningAiOffKeepsTheChoiceAndPausesEveryFeature(): void
     {
         $this->configureAi('mistral');
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         // The picker sends no model while the list is not loaded; turning AI off keeps the saved one.
         $this->browser->submitForm('Save AI settings', ['provider_choice[enabled]' => false, 'provider_choice[model]' => '']);
@@ -180,7 +183,7 @@ final class AiSettingsHttpTest extends WebTestCase
     {
         $this->configureAi('openai', key: $original = 'test-original-key-'.str_repeat('b', 24));
         $replacement = 'test-replacement-key-'.str_repeat('c', 24);
-        $this->login();
+        $this->loginAccount();
         $crawler = $this->browser->request('GET', '/admin/ai');
         $stale = $crawler->selectButton('Save key')->form();
         $this->configureAi('openai', key: $original);
@@ -243,7 +246,7 @@ final class AiSettingsHttpTest extends WebTestCase
     public function testAnInvalidCsrfTokenOnAnEncodedPathNeverReachesTheProfiler(): void
     {
         $this->configureAi('openai', key: 'test-original-key');
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         $data = $this->browser->getCrawler()->selectButton('Save key')->form()->getPhpValues();
         $data['provider_key']['_token'] = 'invalid';
@@ -260,7 +263,7 @@ final class AiSettingsHttpTest extends WebTestCase
     public function testKeyReadersNeverSeeAKeyBeforeItsSettingsChangeCommits(): void
     {
         $this->configureAi('openai', key: 'test-original-key');
-        $this->login();
+        $this->loginAccount();
         $ai = $this->ai();
         $configuration = $ai->configuration();
         $readBlocked = false;
@@ -286,7 +289,7 @@ final class AiSettingsHttpTest extends WebTestCase
     {
         $this->configureAi('openai', key: 'test-original-key');
         $this->providerKeys->unreadable = true;
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         $this->browser->submitForm('Save key', ['provider_key[key]' => 'test-replacement-key']);
         self::assertResponseStatusCodeSame(422);
@@ -300,7 +303,7 @@ final class AiSettingsHttpTest extends WebTestCase
         foreach (['classifieds', 'events', 'editorial-review', 'analytics'] as $id) {
             $plugins->enable($id, $plugins->get($id)->version);
         }
-        $this->login();
+        $this->loginAccount();
         $this->browser->request('GET', '/admin/ai');
         self::assertSelectorCount(5, '[data-ai-usage]');
         self::assertSelectorTextContains('[data-ai-usage="analytics"] .status-badge', 'Waiting for a provider');
@@ -333,10 +336,8 @@ final class AiSettingsHttpTest extends WebTestCase
         return self::getContainer()->get(AiSettings::class);
     }
 
-    private function login(string $account = 'admin'): void
+    private function loginAccount(string $account = 'admin'): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'ai-'.$account.'@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('ai-'.$account.'@example.test');
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
@@ -24,6 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class GlobalSidebarInheritanceTest extends WebTestCase
 {
+    use LogsIn;
+
     private const SUPPORT = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const MARKETING = 'cccccccccccccccccccccccccccccccc';
     private const EXTRA = 'dddddddddddddddddddddddddddddddd';
@@ -397,12 +400,5 @@ final class GlobalSidebarInheritanceTest extends WebTestCase
     private function manager(): ThemeManager
     {
         return self::getContainer()->get(ThemeManager::class);
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

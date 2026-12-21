@@ -7,8 +7,6 @@ namespace Cms89\Cms\Identity\UI\Form;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\EmailType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
-use Symfony\Component\Form\Extension\Core\Type\PasswordType;
-use Symfony\Component\Form\Extension\Core\Type\RepeatedType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
@@ -31,13 +29,7 @@ final class RegistrationType extends AbstractType
                 'attr' => ['autocomplete' => 'username', 'maxlength' => 180],
                 'constraints' => [new Assert\NotBlank(), new Assert\Email(), new Assert\Length(max: 180)],
             ])
-            ->add('plainPassword', RepeatedType::class, [
-                'type' => PasswordType::class, 'invalid_message' => 'The passwords must match.',
-                'options' => ['trim' => false, 'empty_data' => '', 'attr' => ['autocomplete' => 'new-password']],
-                'first_options' => ['label' => 'Password', 'help' => 'Use at least 12 characters and at most 72 bytes.'],
-                'second_options' => ['label' => 'Confirm password'],
-                'constraints' => [new Assert\NotBlank()],
-            ])
+            ->add('plainPassword', ConfirmedPasswordType::class, ['password_label' => 'Password'])
             ->add('returnPath', HiddenType::class, ['required' => false, 'empty_data' => '']);
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -15,6 +16,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class GalleryLibraryApiTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $image;
     private string $source;
@@ -44,7 +47,7 @@ final class GalleryLibraryApiTest extends WebTestCase
 
     public function testEditorsCanCreateUpdateArchiveAndRestoreVersionedReusableGalleries(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $this->write('POST', '/admin/editor/galleries', $this->payload());
         self::assertResponseStatusCodeSame(201);
         $cache = $this->browser->getResponse()->headers;
@@ -92,7 +95,7 @@ final class GalleryLibraryApiTest extends WebTestCase
 
     public function testWritesRequireCsrfAndRejectMissingAssetsInvalidShapesAndStaleActions(): void
     {
-        $this->login();
+        $this->loginForEditor();
         $this->browser->jsonRequest('POST', '/admin/editor/galleries', $this->payload(), ['HTTP_X_CSRF_TOKEN' => 'invalid']);
         self::assertResponseStatusCodeSame(403);
         foreach ([
@@ -119,7 +122,7 @@ final class GalleryLibraryApiTest extends WebTestCase
     {
         $this->browser->request('GET', '/admin/editor/galleries');
         self::assertResponseRedirects('http://localhost/login');
-        $this->login('gallery-reader@example.test');
+        $this->loginForEditor('gallery-reader@example.test');
         $this->browser->request('GET', '/admin/editor/galleries');
         self::assertResponseStatusCodeSame(403);
         $this->browser->jsonRequest('POST', '/admin/editor/galleries', $this->payload(), ['HTTP_X_CSRF_TOKEN' => 'invalid']);
@@ -127,11 +130,9 @@ final class GalleryLibraryApiTest extends WebTestCase
         self::assertSame(0, self::getContainer()->get(GalleryLibrary::class)->list()->total);
     }
 
-    private function login(string $email = 'gallery-editor@example.test'): void
+    private function loginForEditor(string $email = 'gallery-editor@example.test'): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login($email);
         if ('gallery-editor@example.test' === $email) {
             $crawler = $this->browser->request('GET', '/admin/media');
             $config = json_decode($crawler->filter('[data-media-config]')->attr('data-media-config'), true, flags: JSON_THROW_ON_ERROR);

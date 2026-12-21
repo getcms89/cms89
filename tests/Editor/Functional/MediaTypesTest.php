@@ -7,7 +7,7 @@ namespace App\Tests\Editor\Functional;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
-use Cms89\Cms\Content\Application\ImageLibrary;
+use Cms89\Cms\Content\Application\ReadImage;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Themes\Application\ThemeManager;
@@ -64,7 +64,7 @@ final class MediaTypesTest extends WebTestCase
         self::assertStringContainsString('attachment;', $this->browser->getResponse()->headers->get('Content-Disposition'));
         self::assertStringContainsString('Practical guide.pdf', $this->browser->getResponse()->headers->get('Content-Disposition'));
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
-        self::assertNull(self::getContainer()->get(ImageLibrary::class)->find($pdf['id']));
+        self::assertNull(self::getContainer()->get(ReadImage::class)($pdf['id'], true));
         $this->browser->request('GET', '/media/images/'.$pdf['id']);
         self::assertResponseStatusCodeSame(404);
 

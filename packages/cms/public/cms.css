@@ -126,11 +126,11 @@ button.text-link {
     margin-bottom: 6px;
     letter-spacing: -0.035em;
 }
-.admin-layout :is(.settings-panel, .detail-card, .plugin-card) > h2 {
+.admin-layout :is(.settings-panel, .detail-card) > h2 {
     font-size: 1.05rem;
     margin-bottom: 10px;
 }
-.admin-layout :is(.settings-panel, .detail-card, .plugin-card, .delete-card) > p {
+.admin-layout :is(.settings-panel, .detail-card, .delete-card) > p {
     margin-bottom: 10px;
 }
 .admin-layout .back-link {
@@ -2085,44 +2085,6 @@ textarea {
     gap: var(--panel-gap, 16px);
     margin-bottom: 16px;
 }
-.plugin-card {
-    padding: var(--panel-padding, 18px);
-    background: var(--white);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-}
-.plugin-card .section-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 20px;
-    margin-bottom: 16px;
-}
-.plugin-card .section-heading h2 {
-    margin: 0 0 8px;
-}
-.plugin-card .section-heading p {
-    margin: 0;
-}
-.plugin-card > p {
-    line-height: 1.7;
-}
-.plugin-card .form-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-top: 14px;
-}
-@media (max-width: 720px) {
-    .plugin-card {
-        padding: 16px;
-    }
-    .plugin-card .section-heading {
-        flex-wrap: wrap;
-    }
-}
-
 /* Wrapping command examples remain usable on narrow administration screens. */
 .code-example,
 .code-example code {

@@ -16,24 +16,15 @@
         </div>
     {{ form_end(remove_form) }}
 </section>
-{% elseif theme.bundled %}
-<section class="delete-card" aria-labelledby="remove-theme-heading">
-    <span class="empty-icon danger-text">{{ ui.icon('trash', 28) }}</span>
-    <h1 id="remove-theme-heading">Remove {{ theme.name }}?</h1>
-    <p>{{ theme.name }} disappears from Appearance. It comes with CMS89, so its files stay on the server and it keeps its saved design: you can add it back any time from <strong>Removed themes</strong> at the bottom of Appearance. Your pages, posts and media are kept.</p>
-    {{ form_start(remove_form) }}
-        {{ form_widget(remove_form) }}
-        <div class="delete-actions">
-            <a class="button button-secondary" href="{{ path('admin_themes') }}">Keep theme</a>
-            <button class="button button-danger" type="submit">Remove theme</button>
-        </div>
-    {{ form_end(remove_form) }}
-</section>
 {% else %}
 <section class="delete-card" aria-labelledby="remove-theme-heading">
     <span class="empty-icon danger-text">{{ ui.icon('trash', 28) }}</span>
     <h1 id="remove-theme-heading">Remove {{ theme.name }}?</h1>
-    <p>This deletes the uploaded theme and its saved design, theme areas and sidebars. Your pages, posts and media are kept.</p>
+    {% if theme.bundled %}
+        <p>{{ theme.name }} disappears from Appearance. It comes with CMS89, so its files stay on the server and it keeps its saved design: you can add it back any time from <strong>Removed themes</strong> at the bottom of Appearance. Your pages, posts and media are kept.</p>
+    {% else %}
+        <p>This deletes the uploaded theme and its saved design, theme areas and sidebars. Your pages, posts and media are kept.</p>
+    {% endif %}
     {{ form_start(remove_form) }}
         {{ form_widget(remove_form) }}
         <div class="delete-actions">

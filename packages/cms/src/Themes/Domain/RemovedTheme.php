@@ -16,9 +16,4 @@ final class RemovedTheme
     {
         $this->removedAt = new \DateTimeImmutable();
     }
-
-    public function getThemeId(): string
-    {
-        return $this->themeId;
-    }
 }

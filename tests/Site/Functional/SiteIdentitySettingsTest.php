@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Site\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -19,6 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class SiteIdentitySettingsTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -28,13 +31,6 @@ final class SiteIdentitySettingsTest extends WebTestCase
         TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
         (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
         $this->login('admin@example.test');
-    }
-
-    private function login(string $email): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function image(): string

@@ -12,7 +12,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/ai-moderation",
-                "reference": "c99877938e3a9a0753df926ee1fb9b86dc975277"
+                "reference": "596360b36ced378cad8068beb1620b27a59497c1"
             },
             "require": {
                 "cms89/plugin-api": "^1.0",
@@ -21,9 +21,6 @@
                 "doctrine/orm": "^3.7",
                 "ext-sodium": "*",
                 "php": ">=8.4",
-                "symfony/ai-anthropic-platform": "^0.15.0",
-                "symfony/ai-mistral-platform": "^0.15.0",
-                "symfony/ai-open-ai-platform": "^0.15.0",
                 "symfony/ai-platform": "^0.15.0",
                 "symfony/doctrine-messenger": "^8.1",
                 "symfony/filesystem": "^8.1",
@@ -63,7 +60,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/analytics",
-                "reference": "506ee54584d02bb54cc1f71def61cb71bc4f3a1b"
+                "reference": "f40223fcb4094786a8f7683cbdc5e48e27bbd4c1"
             },
             "require": {
                 "cms89/plugin-api": "^1.0",
@@ -71,9 +68,6 @@
                 "doctrine/doctrine-migrations-bundle": "^4.0",
                 "doctrine/orm": "^3.7",
                 "php": ">=8.4",
-                "symfony/ai-anthropic-platform": "^0.15.0",
-                "symfony/ai-mistral-platform": "^0.15.0",
-                "symfony/ai-open-ai-platform": "^0.15.0",
                 "symfony/ai-platform": "^0.15.0",
                 "symfony/asset": "^8.1",
                 "symfony/clock": "^8.2",
@@ -444,7 +438,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/editorial-review",
-                "reference": "34312bd1bf0b28abbff8beefe22995d44574cf69"
+                "reference": "91ec73acb5dea06f5bc35d0d4d42f689be5c005b"
             },
             "require": {
                 "cms89/plugin-api": "^1.0",
@@ -453,9 +447,6 @@
                 "doctrine/orm": "^3.7",
                 "ext-sodium": "*",
                 "php": ">=8.4",
-                "symfony/ai-anthropic-platform": "^0.15.0",
-                "symfony/ai-mistral-platform": "^0.15.0",
-                "symfony/ai-open-ai-platform": "^0.15.0",
                 "symfony/ai-platform": "^0.15.0",
                 "symfony/form": "^8.1",
                 "symfony/framework-bundle": "^8.1",

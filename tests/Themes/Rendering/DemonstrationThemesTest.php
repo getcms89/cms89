@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -23,6 +24,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class DemonstrationThemesTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -206,11 +209,6 @@ final class DemonstrationThemesTest extends WebTestCase
     private function blocks(string $text): array
     {
         return [['id' => str_repeat('b', 32), 'type' => 'content.custom', 'settings' => ['title' => 'A useful <note>', 'document' => $this->document($text)]]];
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 
     private function homepage(?string $id): void

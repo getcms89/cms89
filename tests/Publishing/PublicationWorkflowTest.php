@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Publishing;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\PostQueries;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -35,6 +36,8 @@ use Symfony\Component\Lock\LockFactory;
 #[Group('database')]
 final class PublicationWorkflowTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
     private MockClock $clock;
     private ClockInterface $previousClock;
@@ -54,11 +57,6 @@ final class PublicationWorkflowTest extends WebTestCase
         Clock::set($this->previousClock);
     }
 
-    private function doc(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
-    }
-
     private function workflow(): PublicationWorkflow
     {
         return self::getContainer()->get(PublicationWorkflow::class);
@@ -67,8 +65,8 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testRestoreExcludesScheduleAndPreviewWritesAndDefersDueItems(): void
     {
         $pages = self::getContainer()->get(PageEditor::class);
-        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->doc('Body.'));
-        $due = $pages->save(bin2hex(random_bytes(16)), 0, 'Due', 'due', $this->doc('Body.'));
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->document('Body.'));
+        $due = $pages->save(bin2hex(random_bytes(16)), 0, 'Due', 'due', $this->document('Body.'));
         $this->workflow()->schedule('page', $due->id, $due->version, $this->clock->now()->modify('+1 minute'));
         $this->clock->sleep(61);
         $worker = self::getContainer()->get(ManagePublications::class);
@@ -100,7 +98,7 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testDeleteWaitsForPublicationAndThenRemovesScheduleAndPreview(string $type, string $editor): void
     {
         (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
-        $item = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->doc('Body.'));
+        $item = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', $this->document('Body.'));
         $this->workflow()->schedule($type, $item->id, $item->version, $this->clock->now()->modify('+1 day'));
         $this->workflow()->shareIfCurrent($type, $item->id, $item->version, 7, null);
         $this->browser->request('GET', '/login');
@@ -130,11 +128,11 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testPageSchedulePublishesTheDraftSavedLastAtTheScheduledTime(): void
     {
         $pages = self::getContainer()->get(PageEditor::class);
-        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Scheduled title', 'planned-page', $this->doc('Scheduled body.'));
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Scheduled title', 'planned-page', $this->document('Scheduled body.'));
         $at = $this->clock->now()->modify('+1 hour');
         $this->workflow()->schedule('page', $page->id, $page->version, $at);
         $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 7, null);
-        $later = $pages->save($page->id, $page->version, 'Edited after scheduling', 'edited-page', $this->doc('Edited body.'));
+        $later = $pages->save($page->id, $page->version, 'Edited after scheduling', 'edited-page', $this->document('Edited body.'));
         $this->clock->sleep(3599);
         self::assertSame(['published' => 0, 'failed' => 0], self::getContainer()->get(ManagePublications::class)->publishDue());
         self::assertSame('draft', $pages->get($page->id)->status);
@@ -155,7 +153,7 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testScheduledLegacyDraftWithExpandedSeoDefaultsLeavesNoPendingChanges(): void
     {
         $posts = self::getContainer()->get(PostEditor::class);
-        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Legacy', 'legacy', $this->doc('Existing article.'));
+        $draft = $posts->save(bin2hex(random_bytes(16)), 0, 'Legacy', 'legacy', $this->document('Existing article.'));
         $live = $posts->publish($draft->id, $draft->version);
         // Simulate an autosave from an older editor against a live post with empty SEO.
         $em = self::getContainer()->get(EntityManagerInterface::class);
@@ -176,11 +174,11 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testPostScheduleKeepsTheLiveVersionUntilDueAndManualPublicationCancelsAnotherSchedule(): void
     {
         $posts = self::getContainer()->get(PostEditor::class);
-        $post = $posts->save(bin2hex(random_bytes(16)), 0, 'Original', 'scheduled-story', $this->doc('Original body.'));
+        $post = $posts->save(bin2hex(random_bytes(16)), 0, 'Original', 'scheduled-story', $this->document('Original body.'));
         $post = $posts->publish($post->id, $post->version);
-        $draft = $posts->save($post->id, $post->version, 'Planned update', $post->slug, $this->doc('Planned body.'), excerpt: 'Planned excerpt.');
+        $draft = $posts->save($post->id, $post->version, 'Planned update', $post->slug, $this->document('Planned body.'), excerpt: 'Planned excerpt.');
         $this->workflow()->schedule('post', $post->id, $draft->version, $this->clock->now()->modify('+1 hour'));
-        $edited = $posts->save($post->id, $draft->version, 'Planned update, revised', $post->slug, $this->doc('Revised body.'));
+        $edited = $posts->save($post->id, $draft->version, 'Planned update, revised', $post->slug, $this->document('Revised body.'));
         self::assertSame('Original', self::getContainer()->get(PostQueries::class)->publishedBySlug($post->slug)->title);
         $this->clock->sleep(3601);
         self::assertSame(1, self::getContainer()->get(ManagePublications::class)->publishDue()['published']);
@@ -205,7 +203,7 @@ final class PublicationWorkflowTest extends WebTestCase
         } finally {
             unlink($path);
         }
-        $doc = $this->doc('Unpublished private words.');
+        $doc = $this->document('Unpublished private words.');
         $doc['content'][] = ['type' => 'image', 'attrs' => ['src' => '/media/images/'.$image->id, 'alt' => 'Only this draft']];
         $doc['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'contact.form', 'settings' => []]];
         $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Private draft', 'private-preview', $doc);
@@ -248,10 +246,10 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testPreviewSnapshotDoesNotChangeWithTheDraftAndExpires(): void
     {
         $pages = self::getContainer()->get(PageEditor::class);
-        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Shared version', 'shared-version', $this->doc('Shared text.'));
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Shared version', 'shared-version', $this->document('Shared text.'));
         $state = $this->workflow()->shareIfCurrent('page', $page->id, $page->version, 1, null);
         $url = $state['preview']['url'];
-        $pages->save($page->id, $page->version, 'PRIVATE new version', $page->slug, $this->doc('PRIVATE unshared text.'));
+        $pages->save($page->id, $page->version, 'PRIVATE new version', $page->slug, $this->document('PRIVATE unshared text.'));
         $this->browser->request('GET', $url);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('main', 'Shared text.');
@@ -264,10 +262,10 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testFailedSchedulesStayVisibleAndPublishTheCorrectedDraftOnceRescheduled(): void
     {
         $pages = self::getContainer()->get(PageEditor::class);
-        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Planned page', 'planned-later', $this->doc('Planned body'));
+        $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Planned page', 'planned-later', $this->document('Planned body'));
         $this->workflow()->schedule('page', $page->id, $page->version, $this->clock->now()->modify('+1 hour'));
         $emptied = $pages->save($page->id, $page->version, 'Planned page', 'planned-later', ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph']]]);
-        $other = $pages->save(bin2hex(random_bytes(16)), 0, 'Another page', 'another-page', $this->doc('Another page body'));
+        $other = $pages->save(bin2hex(random_bytes(16)), 0, 'Another page', 'another-page', $this->document('Another page body'));
         $this->workflow()->schedule('page', $other->id, $other->version, $this->clock->now()->modify('+61 minutes'));
         $this->clock->sleep(3661);
         self::assertSame(['published' => 1, 'failed' => 1], self::getContainer()->get(ManagePublications::class)->publishDue());
@@ -277,7 +275,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertSame('draft', $pages->get($page->id)->status);
         self::assertSame('Another page', self::getContainer()->get(PublishedPages::class)->bySlug('another-page')->title);
         self::assertSame(['published' => 0, 'failed' => 0], self::getContainer()->get(ManagePublications::class)->publishDue());
-        $corrected = $pages->save($page->id, $emptied->version, 'Corrected page', 'planned-later', $this->doc('Corrected body'));
+        $corrected = $pages->save($page->id, $emptied->version, 'Corrected page', 'planned-later', $this->document('Corrected body'));
         $this->workflow()->schedule('page', $page->id, $corrected->version, $this->clock->now()->modify('+1 hour'), $state['schedule']['revision']);
         $this->clock->sleep(3601);
         self::assertSame(['published' => 1, 'failed' => 0], self::getContainer()->get(ManagePublications::class)->publishDue());
@@ -289,7 +287,7 @@ final class PublicationWorkflowTest extends WebTestCase
         $timezone = date_default_timezone_get();
         try {
             date_default_timezone_set('Europe/Paris');
-            $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Timed page', 'timed-page', $this->doc('Publish on time.'));
+            $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Timed page', 'timed-page', $this->document('Publish on time.'));
             $at = new \DateTimeImmutable('2030-06-01 10:00:00', new \DateTimeZone('Europe/Paris'));
             $this->workflow()->schedule('page', $page->id, $page->version, $at);
 
@@ -313,8 +311,8 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testWorkerContinuesAfterAFailedFlushClosesTheEntityManager(): void
     {
         $pages = self::getContainer()->get(PageEditor::class);
-        $first = $pages->save(bin2hex(random_bytes(16)), 0, 'First due', 'first-due', $this->doc('First draft'));
-        $second = $pages->save(bin2hex(random_bytes(16)), 0, 'Second due', 'second-due', $this->doc('Second draft'));
+        $first = $pages->save(bin2hex(random_bytes(16)), 0, 'First due', 'first-due', $this->document('First draft'));
+        $second = $pages->save(bin2hex(random_bytes(16)), 0, 'Second due', 'second-due', $this->document('Second draft'));
         $this->workflow()->schedule('page', $first->id, $first->version, $this->clock->now()->modify('+1 minute'));
         $this->workflow()->schedule('page', $second->id, $second->version, $this->clock->now()->modify('+2 minutes'));
         $manager = self::getContainer()->get(EntityManagerInterface::class);
@@ -356,7 +354,7 @@ final class PublicationWorkflowTest extends WebTestCase
         } finally {
             unlink($tmp);
         }
-        $doc = $this->doc('A file to review');
+        $doc = $this->document('A file to review');
         $doc['content'][] = ['type' => 'file', 'attrs' => ['src' => '/media/files/'.$pdf->id, 'name' => 'Private.pdf']];
         $pages = self::getContainer()->get(PageEditor::class);
         $page = $pages->save(bin2hex(random_bytes(16)), 0, 'Document preview', 'document-preview', $doc);
@@ -386,7 +384,7 @@ final class PublicationWorkflowTest extends WebTestCase
         (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
         $site = self::getContainer()->get(SiteConfiguration::class);
         $site->saveIdentity($site->get()->version, ['name' => 'Publisher', 'timezone' => 'Europe/Paris']);
-        $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'A planned page', 'api-planned', $this->doc('A saved draft.'));
+        $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'A planned page', 'api-planned', $this->document('A saved draft.'));
         $this->browser->request('GET', '/login');
         $this->browser->submitForm('Sign in', ['_username' => 'publisher@example.test', '_password' => 'test-password-123']);
         $crawler = $this->browser->request('GET', '/admin/editor/pages/'.$page->id);
@@ -423,7 +421,7 @@ final class PublicationWorkflowTest extends WebTestCase
     public function testUnconfirmedAndStalePublicationRequestsPreserveTheDraftAndSchedule(string $type, string $editor): void
     {
         (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
-        $draft = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Scheduled original', 'publish-safely', $this->doc('Original draft.'));
+        $draft = self::getContainer()->get($editor)->save(bin2hex(random_bytes(16)), 0, 'Scheduled original', 'publish-safely', $this->document('Original draft.'));
         $id = $draft->id;
         $path = '/admin/editor/'.$type.'s/'.$id;
 
@@ -486,7 +484,7 @@ final class PublicationWorkflowTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         self::assertSame($replacement, $this->response()['schedule']);
 
-        $latest = self::getContainer()->get($editor)->save($id, $draft->version, 'Latest saved title', $draft->slug, $this->doc('Latest saved content.'));
+        $latest = self::getContainer()->get($editor)->save($id, $draft->version, 'Latest saved title', $draft->slug, $this->document('Latest saved content.'));
         $publish = ['version' => $draft->version, 'scheduleRevision' => $replacement['revision']];
         $this->browser->jsonRequest('POST', $config['publishUrl'], $publish, $headers);
         self::assertResponseStatusCodeSame(409);
@@ -505,7 +503,7 @@ final class PublicationWorkflowTest extends WebTestCase
     {
         (self::getContainer()->get(CreateAdministrator::class))('publisher@example.test', 'test-password-123');
         $pages = self::getContainer()->get($editor);
-        $draft = $pages->save(bin2hex(random_bytes(16)), 0, 'Live original', 'unpublish-safely', $this->doc('Live.'));
+        $draft = $pages->save(bin2hex(random_bytes(16)), 0, 'Live original', 'unpublish-safely', $this->document('Live.'));
         $live = $pages->publish($draft->id, $draft->version);
         $path = '/admin/editor/'.$type.'s/'.$live->id;
         $libraryUrl = '/admin/'.$type.'s';

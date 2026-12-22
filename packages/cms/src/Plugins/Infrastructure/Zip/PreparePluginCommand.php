@@ -176,10 +176,6 @@ final readonly class PreparePluginCommand
         }
 
         // A crash after a commit must not let an unrelated package claim old versions.
-        $digest = getenv('CMS89_PLUGIN_DIGEST');
-        if (!$digest || !preg_match('/^[a-f0-9]{64}$/D', $digest)) {
-            throw new \RuntimeException('Missing plugin archive digest.');
-        }
         $record = [
             'package' => $package,
             'bundle' => $bundle,
@@ -192,11 +188,9 @@ final readonly class PreparePluginCommand
             if (!$executed->hasMigration(new Version($name))) {
                 continue;
             }
-            $matches = isset($previous['sha256'])
-                ? $previous['sha256'] === $digest
-                : $previous['package'] === $package && $previous['bundle'] === $bundle
-                    && $previous['hashes'][$file] === ($record['hashes'][$file] ?? null);
-            if (!$matches || ($record['versions'][$file] ?? null) !== $name) {
+            if (($previous['package'] ?? null) !== $package || ($previous['bundle'] ?? null) !== $bundle
+                || ($record['versions'][$file] ?? null) !== $name
+                || ($previous['hashes'][$file] ?? null) !== $record['hashes'][$file]) {
                 throw new \RuntimeException('Keep the original plugin identity and all committed migrations unchanged.');
             }
             $owned[$file] = true;
@@ -209,11 +203,8 @@ final readonly class PreparePluginCommand
                 throw new \RuntimeException('Migration version already belongs to another installation.');
             }
         }
-        // Upgrade legacy receipts even if activation fails again after the original ZIP is verified.
-        if ($versions || ($owned && isset($previous['sha256']))) {
-            (new Filesystem())->dumpFile($pending, json_encode($record, JSON_THROW_ON_ERROR));
-        }
         if ($versions) {
+            (new Filesystem())->dumpFile($pending, json_encode($record, JSON_THROW_ON_ERROR));
             $plan = $calculator->getPlanForVersions($versions, Direction::UP);
             $transactional = array_all($plan->getItems(), static fn ($item) => $item->getMigration()->isTransactional());
             $this->migrations->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing($transactional));

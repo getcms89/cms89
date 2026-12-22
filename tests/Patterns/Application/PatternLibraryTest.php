@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Patterns\Application;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Content\Application\Editing\ContentPageEditor;
 use Cms89\Cms\Content\Contracts\DocumentFormat;
@@ -15,6 +16,7 @@ use Cms89\Cms\Patterns\Contracts\PatternMissing;
 use Cms89\Cms\Patterns\Infrastructure\Media\PatternMediaUsageProvider;
 use Cms89\Cms\Patterns\Infrastructure\Persistence\DoctrinePatternRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -23,6 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class PatternLibraryTest extends KernelTestCase
 {
+    use CreatesDocuments;
+
     private string $database;
     private EntityManager $em;
     private DocumentFormat $documents;
@@ -40,7 +44,7 @@ final class PatternLibraryTest extends KernelTestCase
         $this->em = $this->entityManager();
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
         $this->documents = self::getContainer()->get(DocumentFormat::class);
-        $this->repository = new DoctrinePatternRepository($this->em, $this->documents);
+        $this->repository = new DoctrinePatternRepository($this->em, $this->documents, new RetiredVersions($this->em->getConnection()));
         $this->patterns = new SavedPatterns($this->repository, $this->documents);
     }
 
@@ -128,6 +132,7 @@ final class PatternLibraryTest extends KernelTestCase
         self::assertSame('Renamed intro', $saved->name);
         $saved = $this->patterns->save($saved->id, $saved->version, $saved->name, $this->document('Changed library introduction'));
         $this->patterns->remove($saved->id, $saved->version);
+        self::assertSame($saved->version, (new RetiredVersions($this->em->getConnection()))->highest('content_patterns'));
         $this->em->clear();
         self::assertSame('Original introduction', $pageEditor->get($page->id)->document['content'][0]['content'][0]['text']);
         self::assertSame(0, $this->patterns->search()->total);
@@ -206,7 +211,7 @@ final class PatternLibraryTest extends KernelTestCase
         $saved = $this->patterns->save(null, 0, 'Original', $this->document('Original'));
         $other = $this->entityManager();
         try {
-            $otherRepository = new DoctrinePatternRepository($other, $this->documents);
+            $otherRepository = new DoctrinePatternRepository($other, $this->documents, new RetiredVersions($other->getConnection()));
             $first = $this->repository->find($saved->id);
             $second = $otherRepository->find($saved->id);
             $first->revise('Winner', $this->document('Winning text'));
@@ -231,10 +236,5 @@ final class PatternLibraryTest extends KernelTestCase
             TestDatabase::isolatedSqlite($this->database),
             self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
         );
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

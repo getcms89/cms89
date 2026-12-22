@@ -115,6 +115,7 @@ final class AfterHoursThemeTest extends WebTestCase
         $this->browser->request('GET', '/');
         self::assertSelectorNotExists('.after-footer-tagline, .after-footer-links');
         self::assertSelectorExists('.after-footer-base .after-footer-top');
+        self::assertSelectorCount(1, 'footer [data-privacy-links]');
     }
 
     public function testEachFeedRespectsItsOwnLayoutImagesExcerptsAndDates(): void
@@ -578,6 +579,7 @@ final class AfterHoursThemeTest extends WebTestCase
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
         $this->browser->request('GET', '/');
         self::assertSelectorExists('body[data-theme="evergreen"]');
+        self::assertSelectorCount(1, 'footer [data-privacy-links]');
         self::assertSelectorNotExists('.after-shell');
 
         $this->browser->request('GET', '/admin/appearance/after-hours/design');

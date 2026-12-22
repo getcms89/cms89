@@ -23,7 +23,7 @@
             </div>
             {% set contact_links %}{{ slots.contactLinks|default('') }}{% endset %}
             {% if contact_links|trim %}<div class="after-footer-links">{{ contact_links }}</div>{% endif %}
-            <div class="after-footer-base">
+            <div class="after-footer-base" data-privacy-links>
                 <a class="after-footer-top" href="#after-top">{{ 'Back to top'|trans }}<span aria-hidden="true">↑</span></a>
                 {{ slots.feedLink|default('') }}
                 {% set account_link %}{{ slots.accountLink|default('') }}{% endset %}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
@@ -20,6 +21,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class PostTopicsLayoutTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
     private array $archives = [];
     private array $installedThemes = [];
@@ -318,10 +321,5 @@ final class PostTopicsLayoutTest extends WebTestCase
         $this->installedThemes[] = $id;
 
         return $id;
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

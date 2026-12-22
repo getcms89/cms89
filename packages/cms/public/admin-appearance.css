@@ -111,7 +111,6 @@
 :root[data-admin-appearance='dark'] .media-library-footer,
 :root[data-admin-appearance='dark'] .media-image-grid button,
 :root[data-admin-appearance='dark'] .media-document-preview,
-:root[data-admin-appearance='dark'] .media-image-preview,
 :root[data-admin-appearance='dark'] .media-manager .media-manager-preview,
 :root[data-admin-appearance='dark'] .writing-sheet,
 :root[data-admin-appearance='dark'] .editor-toolbars,
@@ -152,8 +151,7 @@
 :root[data-admin-appearance='dark'] .theme-area-add[open] summary,
 :root[data-admin-appearance='dark'] .media-folder-sidebar > button.active,
 :root[data-admin-appearance='dark'] .media-kind-filters button[aria-pressed='true'],
-:root[data-admin-appearance='dark'] .tag-input-options .chosen button,
-:root[data-admin-appearance='dark'] .editor-icon-action[aria-pressed='true'] {
+:root[data-admin-appearance='dark'] .tag-input-options .chosen button {
     background: var(--sage);
     color: var(--green);
     border-color: #557466;
@@ -617,12 +615,10 @@
 }
 
 /* Publishing links and inherited sidebar labels must stay readable on the canvas. */
-:root[data-admin-appearance='dark'] .editor-icon-action,
 :root[data-admin-appearance='dark'] .sidebar-inheritance-label,
 :root[data-admin-appearance='dark'] .media-library-tabs button {
     color: var(--muted);
 }
-:root[data-admin-appearance='dark'] .editor-icon-action:hover,
 :root[data-admin-appearance='dark'] .media-library-tabs button[aria-selected='true'] {
     color: var(--green);
 }

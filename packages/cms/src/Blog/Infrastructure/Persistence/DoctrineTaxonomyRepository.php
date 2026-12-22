@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 #[AsAlias(TaxonomyRepository::class)]
 final readonly class DoctrineTaxonomyRepository implements TaxonomyRepository
 {
-    public function __construct(private EntityManagerInterface $em, private ?RetiredVersions $retired = null)
+    public function __construct(private EntityManagerInterface $em, private RetiredVersions $retired)
     {
     }
 
@@ -121,7 +121,7 @@ final readonly class DoctrineTaxonomyRepository implements TaxonomyRepository
             if ($this->isUsed($term->getId())) {
                 throw new UserFacingError('This term is used by a draft or published post. Remove those assignments first.');
             }
-            $this->retired?->remember('blog_taxonomy_terms', $term->getVersion());
+            $this->retired->remember('blog_taxonomy_terms', $term->getVersion());
         });
         $this->em->detach($term);
     }

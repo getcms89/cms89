@@ -35,19 +35,13 @@ use Symfony\Component\Lock\LockFactory;
 
 final class PluginManagerTest extends KernelTestCase
 {
-    private string $database;
     private EntityManager $em;
 
     protected function setUp(): void
     {
         self::bootKernel();
-        $database = tempnam(sys_get_temp_dir(), 'cms89-plugins-');
-        if (false === $database) {
-            throw new \RuntimeException('Cannot create the isolated plugin test database.');
-        }
-        $this->database = $database;
         $this->em = new EntityManager(
-            TestDatabase::isolatedSqlite($database),
+            TestDatabase::isolatedSqlite(':memory:'),
             self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
         );
         (new SchemaTool($this->em))->createSchema([$this->em->getClassMetadata(PluginState::class)]);
@@ -58,9 +52,6 @@ final class PluginManagerTest extends KernelTestCase
         if (isset($this->em)) {
             $this->em->close();
             $this->em->getConnection()->close();
-        }
-        if (isset($this->database)) {
-            unlink($this->database);
         }
         parent::tearDown();
     }
@@ -368,7 +359,7 @@ final class PluginManagerTest extends KernelTestCase
     #[PreserveGlobalState(false)]
     public function testMissingManifestStillClosesCycleUsingInstalledComposerMetadata(): void
     {
-        $vendor = $this->database.'.vendor';
+        $vendor = sys_get_temp_dir().'/cms89-vendor-'.bin2hex(random_bytes(8));
         $fs = new Filesystem();
         $loader = new ClassLoader($vendor);
         try {

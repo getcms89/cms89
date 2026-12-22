@@ -36,7 +36,7 @@
             </div>
             {% set contact_links %}{{ slots.contactLinks|default('') }}{% endset %}
             {% if contact_links|trim %}<div class="mosaic-footer-links">{{ contact_links }}</div>{% endif %}
-            <div class="mosaic-footer-base">
+            <div class="mosaic-footer-base" data-privacy-links>
                 <a class="mosaic-footer-top" href="#mosaic-top">{{ 'Back to top'|trans }}<span aria-hidden="true">↑</span></a>
                 {{ slots.feedLink|default('') }}
                 {% set account_link %}{{ slots.accountLink|default('') }}{% endset %}

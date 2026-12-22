@@ -33,8 +33,8 @@ final readonly class DoctrineMediaRepository implements MediaRepository
 
     public function __construct(
         private EntityManagerInterface $em,
+        private RetiredVersions $retired,
         private ?EventDispatcherInterface $events = null,
-        private ?RetiredVersions $retired = null,
     ) {
     }
 
@@ -74,7 +74,7 @@ final readonly class DoctrineMediaRepository implements MediaRepository
                 if (1 !== $deleted) {
                     throw new MediaConflict();
                 }
-                $this->retired?->remember('media_assets', $asset->getVersion());
+                $this->retired->remember('media_assets', $asset->getVersion());
                 $this->em->detach($asset);
             });
         } catch (\Throwable $error) {
@@ -111,7 +111,7 @@ final readonly class DoctrineMediaRepository implements MediaRepository
                 ], ['created_at' => Types::DATETIME_IMMUTABLE, 'updated_at' => Types::DATETIME_IMMUTABLE, 'archived' => Types::BOOLEAN]);
                 $inserted = true;
                 // Read after the insert, which waits for any deletion of this same ID.
-                $highest = $this->retired?->highest('media_assets', afterInsert: true) ?? 0;
+                $highest = $this->retired->highest('media_assets', afterInsert: true);
                 if ($highest >= $asset->getVersion()) {
                     $asset->startAfter($highest);
                     $this->em->getConnection()->update('media_assets', ['version' => $asset->getVersion()], ['id' => $asset->getId()]);

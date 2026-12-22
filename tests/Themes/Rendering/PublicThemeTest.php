@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Comments\Application\ModerateComment;
@@ -21,6 +22,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class PublicThemeTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
     private array $archives = [];
     private array $themes = [];
@@ -163,10 +166,5 @@ final class PublicThemeTest extends WebTestCase
         $this->themes[] = $id;
 
         return $id;
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

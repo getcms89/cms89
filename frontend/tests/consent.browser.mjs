@@ -443,7 +443,7 @@ test('the privacy policy link opens on first and repeated clicks, including cons
 const basic = `<!doctype html><html><head>
     <script defer id="cms89-counter" src="/count.js" data-count-scope="" data-view="/measure"></script>
     <style>@media(max-width: 720px) { footer { visibility:hidden } }</style>
-    </head><body><footer>Footer</footer>${control}</body></html>`;
+    </head><body><footer><div data-privacy-links>Footer</div></footer>${control}</body></html>`;
 
 test('a Basic objection survives a change to an automatic policy and can still be reversed', async (t) => {
     const page = await browserPage(t, basic);
@@ -455,7 +455,10 @@ test('a Basic objection survives a change to an automatic policy and can still b
     const first = page.waitForResponse('**/measure');
     await page.goto(origin + '/#cms89-page-counts');
     await first;
-    await page.locator('footer [data-count-toggle]').waitFor();
+    await page.locator('[data-privacy-links] [data-count-toggle]').waitFor();
+    await page.locator('[data-privacy-links]').evaluate((links) => (links.hidden = true));
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.locator('footer > #cms89-page-counts [data-count-toggle]').waitFor();
     await page.setViewportSize({ width: 420, height: 800 });
     await page.click('body > #cms89-page-counts [data-count-toggle]');
     await page.locator('[data-count-toggle] [data-count-off]').waitFor();

@@ -24,6 +24,7 @@ use Cms89\Cms\Content\Infrastructure\Media\PageMediaReferences;
 use Cms89\Cms\Content\Infrastructure\Media\PageMediaUsageProvider;
 use Cms89\Cms\Content\Infrastructure\Persistence\DoctrinePageRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -51,7 +52,7 @@ final class TaxonomySeoTest extends KernelTestCase
         );
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
         $documents = self::getContainer()->get(DocumentFormat::class);
-        $this->termRepository = new DoctrineTaxonomyRepository($this->em);
+        $this->termRepository = new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection()));
         $this->terms = new TaxonomyDirectory($this->termRepository);
         $this->manage = new ManageTaxonomy($this->termRepository, self::getContainer()->get(\Symfony\Component\Lock\LockFactory::class));
         $this->posts = new DoctrinePostRepository($this->em, new PostMediaReferences($this->em->getConnection(), $documents), new PostTaxonomyReferences($this->em->getConnection()));
@@ -146,6 +147,7 @@ final class TaxonomySeoTest extends KernelTestCase
         }
         (new DeletePost($this->posts))($post->id, $post->version);
         $this->manage->delete($category->id, $category->version);
+        self::assertSame($category->version, (new RetiredVersions($this->em->getConnection()))->highest('blog_taxonomy_terms'));
         self::assertNull($this->terms->find($category->id));
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM blog_post_taxonomies'));
     }

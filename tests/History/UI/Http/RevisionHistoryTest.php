@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\History\UI\Http;
 
+use App\Tests\Support\CreatesAdminBrowser;
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\LogsIn;
-use App\Tests\Support\TestDatabase;
-use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageSeries;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -15,28 +15,18 @@ use Cms89\Cms\Content\Contracts\EditorPage;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\History\Application\RevisionQueries;
 use Cms89\Cms\History\Domain\RevisionRepository;
-use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
-use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 #[Group('database')]
 final class RevisionHistoryTest extends WebTestCase
 {
+    use CreatesDocuments;
+
+    use CreatesAdminBrowser;
+
     use LogsIn;
-
-    private KernelBrowser $browser;
-
-    protected function setUp(): void
-    {
-        $this->browser = self::createClient();
-        $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        TestDatabase::reset($em);
-        (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-    }
 
     public function testHistoryIsPrivateToStaffAndNotRegularMembers(): void
     {
@@ -207,11 +197,6 @@ final class RevisionHistoryTest extends WebTestCase
             bin2hex(random_bytes(16)), 0, 'Original title', 'original-url',
             $this->document('Private original body <script>alert("literal text")</script>'), false, false,
         );
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 
     private function url(string $id): string

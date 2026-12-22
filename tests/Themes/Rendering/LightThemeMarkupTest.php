@@ -39,6 +39,7 @@ final class LightThemeMarkupTest extends WebTestCase
         $this->browser->request('GET', '/guide');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('.mosaic-masthead');
+        self::assertSelectorCount(1, 'footer [data-privacy-links]');
         self::assertSelectorNotExists('.mosaic-navigation');
         self::assertSelectorTextContains('main', 'A published guide.');
 

@@ -9,7 +9,7 @@ use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteIdentity;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
-use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
@@ -75,13 +75,19 @@ function checkKey(string $keyFile): void
     }
 }
 
-function checkUpload(string $digest, string $root = __DIR__): array
+function releaseManifest(string $digest, string $root): array
 {
     $manifest = file_get_contents($root.'/manifest.json');
     if (!hash_equals($digest, hash('sha256', $manifest))) {
         throw new SetupError('The release manifest is incomplete.');
     }
-    $files = json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
+
+    return json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
+}
+
+function checkUpload(string $digest, string $root = __DIR__): array
+{
+    $files = releaseManifest($digest, $root);
     foreach ($files as $path => $hash) {
         if (!is_file($root.'/'.$path) || $hash !== hash_file('sha256', $root.'/'.$path)) {
             throw new SetupError('Incomplete upload. Check '.$path.'.');
@@ -160,7 +166,7 @@ if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
         }
         if ($uploading) {
             require __DIR__.'/update.php';
-            uploadRelease($request->files->get('release'), $request->request->getString('checksum'), $site['version']);
+            uploadRelease($request->files->get('release'), $request->request->getString('checksum'), $release);
             // Boot the new dependencies in a fresh request before running migrations.
             header('Location: /setup', true, 303);
             exit;
@@ -209,7 +215,14 @@ if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
         $console->setCatchExceptions(false);
         $input = new ArrayInput(['command' => 'doctrine:migrations:migrate', '--allow-no-migration' => true]);
         $input->setInteractive(false);
-        if (0 !== $console->run($input, new NullOutput())) {
+        $output = new BufferedOutput();
+        $status = $console->run($input, $output);
+        if (0 !== $status) {
+            $sensitive = [$site['secret'], $site['database'], $fields['password'] ?? '', $fields['dbpassword'] ?? '', $fields['key'] ?? ''];
+            $detail = str_replace($sensitive, '[redacted]', $output->fetch());
+            $detail = preg_replace('~\w+://\S+~', '[redacted]', $detail);
+            $detail = trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $detail));
+            error_log(sprintf('CMS89 migration failed (exit %d): %.512s', $status, $detail));
             throw new UserFacingError('Migration failed. Check the server logs before retrying.');
         }
         if (!$installed) {

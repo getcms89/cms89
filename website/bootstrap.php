@@ -24,8 +24,16 @@ function cms89Environment(array $site, string $release): void
 $storage = __DIR__.'/var';
 $state = $storage.'/site.json';
 $keyFile = $storage.'/setup.key';
-$site = is_file($state) ? json_decode(file_get_contents($state), true, flags: JSON_THROW_ON_ERROR) : null;
-$installed = isset($site['version']);
+$marker = $storage.'/update.pending';
+$pending = is_file($marker);
+$site = is_file($state) ? json_decode(file_get_contents($state), true) : null;
+$installed = isset($site['version'], $site['digest']);
+if ((is_file($state) && !isset($site['database'], $site['secret'], $site['url']))
+    || ($pending && !$installed) || isset($site['version']) !== isset($site['digest'])) {
+    http_response_code(503);
+    echo "Site configuration incomplete. Restore the full backup.\n";
+    exit(1);
+}
 $cli = 'cli' === PHP_SAPI;
 if ($installed && str_starts_with($site['database'], 'sqlite:') && (!is_file($storage.'/site.db') || !filesize($storage.'/site.db'))) {
     http_response_code(503);
@@ -36,6 +44,7 @@ if ($installed && str_starts_with($site['database'], 'sqlite:') && (!is_file($st
 // A partial replacement must never boot a mixed release.
 $release = is_file(__DIR__.'/release.json') ? json_decode(file_get_contents(__DIR__.'/release.json'), true) : null;
 if (!isset($release['version'], $release['digest'])
+    || ($pending && 'composer' === $release['version'])
     || ($installed && ('composer' === $site['version']) !== ('composer' === $release['version']))) {
     http_response_code(503);
     echo 'CMS89 release files are incomplete.';
@@ -43,8 +52,6 @@ if (!isset($release['version'], $release['digest'])
 }
 $zip = 'composer' !== $release['version'];
 
-$marker = $storage.'/update.pending';
-$pending = $installed && $zip && is_file($marker);
 if ($installed && $zip && ($pending
     ? !hash_equals(trim(file_get_contents($marker)), hash_file('sha256', __DIR__.'/release.json'))
     : $site['digest'] !== $release['digest'] || $site['version'] !== $release['version'])) {

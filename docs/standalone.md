@@ -25,7 +25,7 @@ This is for installations from **cms89.zip**. Use [Composer updates](../website/
 
 - Download **cms89.zip** and **cms89.zip.sha256** from the same newer [official release](https://github.com/getcms89/cms89/releases). Copy the first 64 characters of the checksum file. Get the checksum directly from the official release. A checksum supplied with an untrusted archive cannot establish its origin.
 - Check the new release requirements. PHP must be able to replace the shipped application files, including those under `public/`. Keep the installation on one filesystem. Allow room for the uploaded archive and a second extracted copy. Allow at least 32 MB per upload, a larger POST limit and enough execution time to extract and verify the release. If OPcache is enabled, allow timestamp checks and per-file invalidation.
-- Keep custom files out of `bin/`, `config/`, `src/`, `vendor/` and `public/bundles/`. Those directories belong to the distribution. Store overrides in `.env.local`. Setup keeps `plugins/` and rebuilds uploaded plugin assets from it.
+- Keep custom files out of `bin/`, `config/`, `src/`, `vendor/` and `public/bundles/`. Those directories belong to the distribution. Setup stops before replacement if it finds added or modified files under `config/`, including a local secrets vault. Back up these files and move overrides to `.env.local` or the hosting environment before restoring the original configuration. Setup keeps `plugins/` and rebuilds uploaded plugin assets from it.
 
 ### Install the release
 
@@ -36,6 +36,6 @@ This is for installations from **cms89.zip**. Use [Composer updates](../website/
 
 ### Recovery
 
-If validation fails before the switch, correct the problem and upload again. To cancel before the switch, remove only the fresh setup key. If the finish page is available after a timeout, resume there. For migration errors check the logs and resolve the cause before retrying. Never delete `var/update.pending` to force a site online.
+If validation fails before the switch, correct the problem and upload again. To cancel before the switch, remove only the fresh setup key. If the finish page is available after a timeout, resume there. For migration errors check the private PHP error log and resolve the cause before retrying. If the site configuration is missing during an update, restore the matching backup before continuing. Never delete `var/update.pending` to force a site online.
 
 If the site reports an interrupted replacement or rollback is necessary, restore the **entire previous installation and matching database** from the same backup. Remove the maintenance key from the restored installation after verifying the restore. A file rollback alone cannot undo a database migration.

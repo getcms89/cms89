@@ -64,7 +64,7 @@ def serve(app, hostname=None):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     host = hostname or f"127.0.0.1:{port}"
-    server = subprocess.Popen(["php", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
+    server = subprocess.Popen(["php", "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
                                "-d", "upload_max_filesize=32M", "-d", "post_max_size=36M", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
     try:
         for attempt in range(100):
@@ -240,6 +240,19 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert json.loads((app / "release.json").read_text()) == previous
         assert not marker.exists() and token.exists()
         if driver == "sqlite":
+            # Reject local files and edits before replacing any shipped directory.
+            vault = app / "config/secrets/prod/prod.decrypt.private.php"
+            vault.parent.mkdir(parents=True, exist_ok=True)
+            vault.write_text("private sentinel")
+            assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+            assert vault.read_text() == "private sentinel" and not marker.exists()
+            vault.unlink()
+            config = app / "config/bundles.php"
+            shipped = config.read_bytes()
+            config.write_bytes(shipped + b"\n// site override")
+            assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+            assert config.read_bytes().endswith(b"// site override") and not marker.exists()
+            config.write_bytes(shipped)
             # Force a rename failure after vendor, config and public assets have switched.
             (app / "LICENSE").rename(storage / "held-license")
             assert "Could not move LICENSE" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
@@ -253,6 +266,15 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert marker.exists() and json.loads(state.read_text()) == original
         assert (app / ".env.local").read_text() == "# Private configuration"
         request("/", 503)
+        saved = state.read_bytes()
+        state.rename(storage / "held-site.json")
+        assert "Restore the full backup" in request("/setup", 503)
+        request("/setup", 503, fields)
+        blocked = subprocess.run(["php", "bin/console", "cms89:setup", "--prepare"], cwd=app,
+                                 capture_output=True, text=True)
+        assert blocked.returncode != 0 and "Restore the full backup" in blocked.stdout
+        assert not state.exists() and token.exists() and marker.exists()
+        (storage / "held-site.json").rename(state)
         stale = app / "config/packages/removed.yaml"
         stale.write_text("# Old configuration")
         assert "Unexpected file" in request("/setup", 422, {"key": key})
@@ -263,6 +285,17 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert "Finish your update" in request("/setup", 200)
         request("/setup", 422, {"key": "wrong"})
         assert token.exists() and json.loads(state.read_text()) == original
+        # Plugin validation can stop Doctrine with a nonzero exit and no exception.
+        (plugin / "composer.json").rename(plugin / "held.json")
+        failure = request("/setup", 422, {"key": key})
+        reason = "Include valid plugin.json and composer.json"
+        assert "Migration failed" in failure and reason not in failure
+        log = (storage / "php-errors.log").read_text()
+        assert "CMS89 migration failed" in log and reason in log
+        assert all(secret not in log for secret in [key, original["secret"], original["database"], fields["password"]])
+        assert marker.exists() and token.exists() and state.read_bytes() == saved
+        request("/", 503)
+        (plugin / "held.json").rename(plugin / "composer.json")
         request("/setup", 303, dict(fields, email="other@example.com"))
         assert not token.exists()
         assert not marker.exists()

@@ -7,7 +7,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 // Only shipped paths are replaceable. Site data, plugins and local configuration stay put.
-function uploadRelease(?UploadedFile $upload, string $checksum, string $version): void
+function uploadRelease(?UploadedFile $upload, string $checksum, array $release): void
 {
     if (!$upload?->isValid()) {
         throw new SetupError('Choose cms89.zip and check the PHP upload and POST size limits.');
@@ -15,6 +15,17 @@ function uploadRelease(?UploadedFile $upload, string $checksum, string $version)
     if (!hash_equals(hash_file('sha256', $upload->getPathname()), strtolower(trim($checksum)))) {
         throw new SetupError('The ZIP does not match the release checksum.');
     }
+    // Never discard local configuration, including a Symfony secrets vault.
+    $installed = releaseManifest($release['digest'], __DIR__);
+    $config = new RecursiveDirectoryIterator(__DIR__.'/config', FilesystemIterator::SKIP_DOTS);
+    foreach (new RecursiveIteratorIterator($config) as $file) {
+        $path = substr($file->getPathname(), strlen(__DIR__) + 1);
+        if ($file->isLink() || !$file->isFile() || !isset($installed[$path])
+            || $installed[$path] !== hash_file('sha256', $file->getPathname())) {
+            throw new SetupError('Local configuration under config/ would be overwritten. Back it up and restore the original configuration before updating.');
+        }
+    }
+
     $cache = ini_get('opcache.enable') && ('cli-server' !== PHP_SAPI || ini_get('opcache.enable_cli'));
     if ($cache && (!ini_get('opcache.validate_timestamps') || !function_exists('opcache_invalidate'))) {
         throw new SetupError('Enable OPcache timestamp checks before updating.');
@@ -26,7 +37,7 @@ function uploadRelease(?UploadedFile $upload, string $checksum, string $version)
     }
     $next = json_decode((string) $zip->getFromName('release.json', 1024), true);
     if (!isset($next['version'], $next['digest']) || !preg_match('/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/D', $next['version'])
-        || !version_compare($next['version'], $version, '>')) {
+        || !version_compare($next['version'], $release['version'], '>')) {
         throw new SetupError('Choose a newer CMS89 release.');
     }
 

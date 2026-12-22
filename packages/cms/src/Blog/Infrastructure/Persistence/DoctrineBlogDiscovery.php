@@ -10,7 +10,8 @@ use Cms89\Cms\Blog\Application\PublishedPost;
 use Cms89\Cms\Blog\Contracts\DiscoveredPost;
 use Cms89\Cms\Blog\Contracts\PostSearchResults;
 use Cms89\Cms\Blog\Contracts\PublishedCategory;
-use Cms89\Cms\Blog\Domain\TagName;
+use Cms89\Cms\Search\Contracts\SearchSql;
+use Cms89\Cms\Search\Contracts\SearchText;
 use Cms89\Cms\Shared\Persistence\LikePattern;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -79,27 +80,25 @@ final readonly class DoctrineBlogDiscovery implements BlogDiscovery
 
     public function search(string $query, int $page = 1, int $perPage = 10): PostSearchResults
     {
-        if (preg_match('/[\p{Cc}]/u', $query)) {
-            throw new \InvalidArgumentException('Use a search query without control characters.');
-        }
-        $query = \Normalizer::normalize($query) ?: $query;
-        $query = trim(preg_replace('/\s+/u', ' ', $query) ?? '');
-        if (mb_strlen($query) > 100 || preg_match('/[\p{Cc}]/u', $query)) {
-            throw new \InvalidArgumentException('Use a search query of at most 100 characters.');
-        }
+        $query = SearchText::query($query);
         if ($page < 1 || $page > 100000 || $perPage < 1 || $perPage > 100) {
             throw new \InvalidArgumentException('Invalid search page.');
         }
         if ('' === $query) {
             return new PostSearchResults([], 0, $page, $perPage, $query);
         }
-        $fold = $this->foldFunction();
-        $phrase = LikePattern::escape(TagName::key($query));
-        $parameters = ['phrase' => '%'.$phrase.'%'];
-        $where = self::LIVE." AND (
-            $fold(COALESCE(published_title, '')) LIKE :phrase ESCAPE '!' OR
-            $fold(COALESCE(published_excerpt, '')) LIKE :phrase ESCAPE '!' OR
-            $fold(COALESCE(published_text, '')) LIKE :phrase ESCAPE '!')";
+        $fold = SearchSql::foldFunction($this->connection->getNativeConnection());
+        $parameters = ['phrase' => LikePattern::contains(SearchText::fold($query))];
+        $matches = [];
+        foreach (['published_title', 'published_excerpt', 'published_text'] as $column) {
+            $text = "$fold(COALESCE($column, ''))";
+            // SQL LOWER keeps German sharp S, while the query folds it to ss.
+            if ('LOWER' === $fold) {
+                $text = "REPLACE($text, 'ß', 'ss')";
+            }
+            $matches[] = "$text LIKE :phrase ESCAPE '!'";
+        }
+        $where = self::LIVE.' AND ('.implode(' OR ', $matches).')';
         $total = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM blog_posts WHERE '.$where, $parameters);
         $sql = $this->connection->getDatabasePlatform()->modifyLimitQuery(
             'SELECT '.self::COLUMNS.' FROM blog_posts WHERE '.$where.' ORDER BY published_at DESC, id DESC',
@@ -109,19 +108,6 @@ final readonly class DoctrineBlogDiscovery implements BlogDiscovery
         $items = array_map(self::post(...), $this->connection->fetchAllAssociative($sql, $parameters));
 
         return new PostSearchResults($items, $total, $page, $perPage, $query);
-    }
-
-    /** SQLite's built-in LOWER only folds ASCII. This connection-local function keeps Unicode search consistent with tags. */
-    private function foldFunction(): string
-    {
-        $native = $this->connection->getNativeConnection();
-        if ($native instanceof \PDO && 'sqlite' === $native->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
-            $native->sqliteCreateFunction('cms89_blog_fold', static fn (?string $value): string => TagName::key($value ?? ''), 1, \PDO::SQLITE_DETERMINISTIC);
-
-            return 'cms89_blog_fold';
-        }
-
-        return 'LOWER';
     }
 
     private static function post(array $row): DiscoveredPost

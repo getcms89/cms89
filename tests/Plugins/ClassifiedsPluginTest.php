@@ -96,6 +96,8 @@ final class ClassifiedsPluginTest extends WebTestCase
             'price' => '45,50', 'itemCondition' => 'good',
             '_token' => $crawler->filter('input[name="classifieds_listing[_token]"]')->attr('value'),
         ];
+        $this->browser->request('POST', '/classifieds/new/sale', ['classifieds_listing' => ['itemCondition' => ''] + $fields]);
+        self::assertResponseStatusCodeSame(422);
         $this->browser->request('POST', '/classifieds/new/sale', ['classifieds_listing' => ['currency' => 'OLD'] + $fields]);
         self::assertResponseStatusCodeSame(409);
         $this->fixture = tempnam(sys_get_temp_dir(), 'cms89-listing-photo-');

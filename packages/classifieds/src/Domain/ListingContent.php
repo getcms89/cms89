@@ -9,6 +9,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final readonly class ListingContent
 {
+    public const array ITEM_CONDITIONS = ['new', 'like_new', 'good', 'repair'];
+    public const array HELP_DIRECTIONS = ['offer', 'request'];
     public const array RENTAL_PERIODS = ['day', 'week', 'month'];
     private const string AMOUNT = '/\A[0-9]{1,6}(?:[.,][0-9]{1,2})?\z/';
 
@@ -27,7 +29,7 @@ final readonly class ListingContent
         #[Assert\Regex(pattern: self::AMOUNT)]
         public ?string $price = null,
         #[Assert\NotBlank(groups: ['ItemCondition'])]
-        #[Assert\Choice(choices: ['new', 'like_new', 'good', 'repair'])]
+        #[Assert\Choice(choices: self::ITEM_CONDITIONS)]
         public ?string $itemCondition = null,
         #[Assert\NotBlank(groups: ['Donation'])]
         #[Assert\Length(max: 240)]
@@ -35,7 +37,7 @@ final readonly class ListingContent
         #[Assert\Regex(pattern: self::AMOUNT)]
         public ?string $maxBudget = null,
         #[Assert\NotBlank(groups: ['Help'])]
-        #[Assert\Choice(choices: ['offer', 'request'])]
+        #[Assert\Choice(choices: self::HELP_DIRECTIONS)]
         public ?string $helpDirection = null,
         #[Assert\Length(max: 120)]
         public ?string $availability = null,

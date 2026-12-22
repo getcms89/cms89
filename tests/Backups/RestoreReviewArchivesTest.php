@@ -54,15 +54,7 @@ final class RestoreReviewArchivesTest extends KernelTestCase
     public function testReviewLifetimeStartsWhenTheArchiveIsStaged(): void
     {
         $upload = $this->root.'/upload.zip';
-        $payload = '{}';
-        $zip = new \ZipArchive();
-        self::assertTrue($zip->open($upload, \ZipArchive::CREATE | \ZipArchive::EXCL));
-        $zip->addFromString('content.json', $payload);
-        $zip->addFromString('manifest.json', json_encode([
-            'format' => 'cms89-content', 'version' => 1, 'schema' => 'test',
-            'createdAt' => '2026-11-28T11:00:00+00:00', 'files' => ['content.json' => hash('sha256', $payload)],
-        ], JSON_THROW_ON_ERROR));
-        self::assertTrue($zip->close());
+        TestArchive::write($upload);
         $this->files->touch($upload, $this->clock->now()->getTimestamp() - 86400);
 
         $pending = $this->reviews->stage(new UploadedFile($upload, 'site.zip', test: true));

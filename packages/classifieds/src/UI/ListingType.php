@@ -43,10 +43,10 @@ final class ListingType extends AbstractType implements DataMapperInterface
                 'attr' => ['maxlength' => 3000, 'rows' => 6],
             ]);
 
-        if (null === $options['topic'] && in_array($category, [Category::Donation, Category::Sale], true)) {
+        if (self::requiresCondition($category, $options['topic'])) {
             $builder->add('itemCondition', ChoiceType::class, [
                 'label' => $label('form.condition'), 'placeholder' => $label('form.choose'),
-                'choices' => $choices('condition.', ['new', 'like_new', 'good', 'repair']),
+                'choices' => $choices('condition.', ListingContent::ITEM_CONDITIONS),
             ]);
         }
         $amount = ['inputmode' => 'decimal'];
@@ -69,7 +69,7 @@ final class ListingType extends AbstractType implements DataMapperInterface
                 'label' => $label('form.budget').' ('.$options['currency'].')', 'required' => false, 'empty_data' => null, 'attr' => $amount,
             ]),
             Category::Help => $builder->add('helpDirection', ChoiceType::class, [
-                'label' => $label('form.direction'), 'placeholder' => $label('form.choose'), 'choices' => $choices('direction.', ['offer', 'request']),
+                'label' => $label('form.direction'), 'placeholder' => $label('form.choose'), 'choices' => $choices('direction.', ListingContent::HELP_DIRECTIONS),
             ])->add('availability', TextType::class, [
                 'label' => $label('form.availability'), 'required' => false, 'attr' => ['maxlength' => 120],
             ]),
@@ -113,7 +113,7 @@ final class ListingType extends AbstractType implements DataMapperInterface
             'csrf_token_id' => 'classifieds_listing',
             'validation_groups' => static fn (Options $options): array => [
                 'Default', $options['category']->name,
-                ...(null === $options['topic'] && in_array($options['category'], [Category::Donation, Category::Sale], true) ? ['ItemCondition'] : []),
+                ...(self::requiresCondition($options['category'], $options['topic']) ? ['ItemCondition'] : []),
             ],
             'version' => null,
             'photos' => [],
@@ -124,6 +124,11 @@ final class ListingType extends AbstractType implements DataMapperInterface
         $resolver->setAllowedTypes('photos', 'array');
         $resolver->setAllowedTypes('topic', ['null', Topic::class]);
         $resolver->setAllowedTypes('previous_topic_values', 'array');
+    }
+
+    private static function requiresCondition(Category $category, ?Topic $topic): bool
+    {
+        return null === $topic && in_array($category, [Category::Donation, Category::Sale], true);
     }
 
     public function mapDataToForms(mixed $viewData, \Traversable $forms): void

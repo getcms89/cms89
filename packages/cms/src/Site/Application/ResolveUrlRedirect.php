@@ -16,7 +16,7 @@ final readonly class ResolveUrlRedirect
         private NavigationTargets $targets,
         private SiteSettingsRepository $settings,
         private UrlGeneratorInterface $urls,
-        private ?PagesWithSubAddresses $subAddresses = null,
+        private PagesWithSubAddresses $subAddresses,
     ) {
     }
 
@@ -30,7 +30,7 @@ final readonly class ResolveUrlRedirect
         $pageSlug ??= explode('/', $path, 3)[1] ?? '';
         if (null === $entry && '' !== $pageSlug && str_starts_with($path, '/'.$pageSlug.'/')) {
             $entry = $this->history->find('/'.$pageSlug);
-            if ('page' !== $entry?->targetType || (!$named && true !== $this->subAddresses?->has($entry->targetId))) {
+            if ('page' !== $entry?->targetType || (!$named && !$this->subAddresses->has($entry->targetId))) {
                 return null;
             }
             $suffix = substr($path, strlen($pageSlug) + 1);

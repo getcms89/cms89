@@ -217,8 +217,7 @@
     border-bottom: 1px solid #dce2d3;
     margin-bottom: 38px;
 }
-.article-header h1,
-.preview-reading h1 {
+.article-header h1 {
     font-family: Georgia, serif;
     font-weight: 400;
     font-size: clamp(2.6rem, 6vw, 4.4rem);

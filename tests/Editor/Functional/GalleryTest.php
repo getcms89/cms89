@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -17,6 +18,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class GalleryTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
     private string $pageId;
@@ -28,8 +31,7 @@ final class GalleryTest extends WebTestCase
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
         (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
+        $this->login();
         $crawler = $this->browser->request('GET', '/admin/editor/new');
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
         $this->csrf = $config['csrf'];

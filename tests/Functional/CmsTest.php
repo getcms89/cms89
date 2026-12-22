@@ -6,10 +6,10 @@ namespace App\Tests\Functional;
 
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
-use Cms89\Cms\Content\Application\CreatePage;
-use Cms89\Cms\Content\Application\PageInput;
 use Cms89\Cms\Content\Application\PageQueries;
 use Cms89\Cms\Content\Contracts\PageEditor;
+use Cms89\Cms\Content\Domain\Page;
+use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Content\Domain\PageStatus;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -46,7 +46,8 @@ final class CmsTest extends WebTestCase
 
     private function draft(string $slug = 'about'): string
     {
-        $page = (static::getContainer()->get(CreatePage::class))(new PageInput('About us', $slug, 'Private draft'));
+        $page = new Page('About us', $slug, 'Private draft');
+        static::getContainer()->get(PageRepository::class)->save($page);
 
         return $page->getId();
     }
@@ -89,19 +90,13 @@ final class CmsTest extends WebTestCase
     public function testCreateEditPublishUnpublishAndDelete(): void
     {
         $this->signIn();
-        $this->browser->request('GET', '/admin/pages/new');
-        $this->browser->submitForm('Save draft', [
-            'page[title]' => 'About us',
-            'page[slug]' => 'about',
-            'page[content]' => "Hello\n<script>alert('xss')</script>",
+        $id = $this->draft();
+        $editor = self::getContainer()->get(PageEditor::class);
+        $editor->save($id, $editor->get($id)->version, 'About our team', 'about', [
+            'version' => 1, 'type' => 'doc', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => "<script>alert('xss')</script>"]]],
+            ],
         ]);
-        self::assertResponseStatusCodeSame(303);
-        $location = $this->browser->getResponse()->headers->get('Location');
-        self::assertMatchesRegularExpression('#/admin/pages/[a-f0-9]{32}/edit#', $location);
-        $id = explode('/', $location)[3];
-        $this->browser->followRedirect();
-        $this->browser->submitForm('Save changes', ['page[title]' => 'About our team']);
-        self::assertResponseStatusCodeSame(303);
         $this->browser->request('GET', '/about');
         self::assertResponseStatusCodeSame(404);
         $this->action($id, 'publish');
@@ -119,7 +114,7 @@ final class CmsTest extends WebTestCase
         $this->browser->request('GET', '/about');
         self::assertResponseStatusCodeSame(404);
         $this->action($id, 'delete');
-        $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
+        $this->browser->request('GET', '/admin/editor/pages/'.$id);
         self::assertResponseStatusCodeSame(404);
     }
 
@@ -251,33 +246,6 @@ final class CmsTest extends WebTestCase
         self::assertSelectorTextContains('form[action="/admin/pages/'.$id.'/publish"]', 'Update live');
     }
 
-    public function testDuplicateAndReservedSlugsShowValidationErrors(): void
-    {
-        $this->draft();
-        $this->signIn();
-        foreach (['about', 'login', 'admin', 'logout'] as $slug) {
-            $this->browser->request('GET', '/admin/pages/new');
-            $this->browser->submitForm('Save draft', [
-                'page[title]' => 'Another page',
-                'page[slug]' => $slug,
-                'page[content]' => 'Some content',
-            ]);
-            self::assertResponseStatusCodeSame(422);
-            self::assertSelectorTextContains('main form', 'about' === $slug ? 'already uses this slug' : 'reserved');
-        }
-    }
-
-    public function testEditingCannotStealAnotherSlug(): void
-    {
-        $this->draft();
-        $id = $this->draft('team');
-        $this->signIn();
-        $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
-        $this->browser->submitForm('Save changes', ['page[slug]' => 'about']);
-        self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('main form', 'already uses this slug');
-    }
-
     public function testAllMutationsRequireCsrfTokens(): void
     {
         $id = $this->draft();
@@ -286,17 +254,6 @@ final class CmsTest extends WebTestCase
             $this->browser->request('POST', '/admin/pages/'.$id.'/'.$action, ['_token' => 'invalid']);
             self::assertResponseStatusCodeSame(403);
         }
-        $this->browser->request('POST', '/admin/pages/new', [
-            'page' => ['title' => 'No token', 'slug' => 'no-token', 'content' => 'No token'],
-        ]);
-        self::assertResponseStatusCodeSame(422);
-        $this->browser->request('POST', '/admin/pages/'.$id.'/edit', [
-            'page' => ['title' => 'Changed without token', 'slug' => 'about', 'content' => 'Changed'],
-        ]);
-        self::assertResponseStatusCodeSame(422);
-        $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertInputValueSame('page[title]', 'About us');
     }
 
     public function testDeletionConfirmationDoesNotChangeThePage(): void
@@ -309,49 +266,7 @@ final class CmsTest extends WebTestCase
         self::assertSelectorTextContains('main', 'About us');
         self::assertSelectorExists('a[href="/admin/pages"]');
         self::assertSelectorExists('form[action="/admin/pages/'.$id.'/delete"] input[name="_token"]');
-        $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertInputValueSame('page[title]', 'About us');
-    }
-
-    public function testEditorKeepsFailedInputForPreviewAndUnsavedWarning(): void
-    {
-        $this->draft();
-        $this->signIn();
-        $this->browser->request('GET', '/admin/pages/new');
-        self::assertSelectorExists('[data-page-editor][data-unsaved="false"]');
-        self::assertSelectorExists('dialog[data-preview-dialog]');
-        $this->browser->submitForm('Save draft', [
-            'page[title]' => 'A different title',
-            'page[slug]' => 'about',
-            'page[content]' => 'Keep this unsaved content',
-        ]);
-        self::assertResponseStatusCodeSame(422);
-        self::assertSelectorExists('[data-page-editor][data-unsaved="true"]');
-        self::assertInputValueSame('page[title]', 'A different title');
-        self::assertSelectorTextContains('textarea', 'Keep this unsaved content');
-    }
-
-    public function testStaleFallbackFormPreservesNewerDraftAndSubmittedInput(): void
-    {
-        $id = $this->draft();
-        $this->signIn();
-        $crawler = $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
-        $form = $crawler->selectButton('Save changes')->form([
-            'page[title]' => 'My unsaved title',
-            'page[content]' => 'My unsaved content',
-        ]);
-        $this->saveNewerDraft($id);
-
-        $this->browser->submit($form);
-
-        self::assertResponseStatusCodeSame(409);
-        self::assertSelectorTextContains('[role="alert"]', 'This page changed in another tab');
-        self::assertInputValueSame('page[title]', 'My unsaved title');
-        self::assertSelectorTextContains('textarea', 'My unsaved content');
-        $this->browser->request('GET', '/admin/pages/'.$id.'/edit');
-        self::assertInputValueSame('page[title]', 'Newer title');
-        self::assertSelectorTextContains('textarea', 'Newer content');
+        self::assertSame('About us', self::getContainer()->get(PageEditor::class)->get($id)->title);
     }
 
     #[DataProvider('pageActions')]

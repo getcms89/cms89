@@ -22,7 +22,6 @@ use Symfony\Component\String\Slugger\AsciiSlugger;
 
 final class InlineTagsTest extends KernelTestCase
 {
-    private string $database;
     private EntityManager $em;
     private DoctrineTaxonomyRepository $repository;
     private InlineTags $tags;
@@ -32,12 +31,7 @@ final class InlineTagsTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
-        $database = tempnam(sys_get_temp_dir(), 'cms89-inline-tags-');
-        if (false === $database) {
-            throw new \RuntimeException('Cannot create an isolated taxonomy database.');
-        }
-        $this->database = $database;
-        $this->em = new EntityManager(TestDatabase::isolatedSqlite($database), self::getContainer()->get(EntityManagerInterface::class)->getConfiguration());
+        $this->em = new EntityManager(TestDatabase::isolatedSqlite(':memory:'), self::getContainer()->get(EntityManagerInterface::class)->getConfiguration());
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
         $this->repository = new DoctrineTaxonomyRepository($this->em);
         $this->locks = new LockFactory(new InMemoryStore());
@@ -49,7 +43,6 @@ final class InlineTagsTest extends KernelTestCase
     {
         $this->em->getConnection()->close();
         $this->em->close();
-        unlink($this->database);
         parent::tearDown();
     }
 

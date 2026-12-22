@@ -25,7 +25,6 @@ return static function (ContainerConfigurator $container): void {
         '../src/Comments/Application/CommentPage.php',
         '../src/Blog/Application/PublishedPost.php',
         '../src/Blog/Application/PublishedPosts.php',
-        '../src/Content/Application/PageInput.php',
         '../src/Content/Application/PageNotFound.php',
         '../src/Identity/Infrastructure/Security/SecurityUser.php',
         '../src/Themes/UI/Http/SidebarAreaOrder.php',

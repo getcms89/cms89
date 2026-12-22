@@ -2197,12 +2197,6 @@ parameters:
 			path: packages/cms/src/Content/Infrastructure/Sidebar/CustomContentBlockType.php
 
 		-
-			message: '#^Class Cms89\\Cms\\Content\\UI\\Form\\PageType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: packages/cms/src/Content/UI/Form/PageType.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Content\\UI\\Twig\\DocumentBlocks\:\:context\(\) has parameter \$context with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

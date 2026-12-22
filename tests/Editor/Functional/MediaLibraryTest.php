@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -15,6 +16,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 #[Group('database')]
 final class MediaLibraryTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
     private string $pageId;
@@ -28,7 +31,7 @@ final class MediaLibraryTest extends WebTestCase
         $createAdmin = static::getContainer()->get(CreateAdministrator::class);
         $createAdmin('admin@example.test', 'test-password-123');
         $createAdmin('editor@example.test', 'test-password-123');
-        $this->login('admin@example.test');
+        $this->loginForEditor('admin@example.test');
         $this->file = tempnam(sys_get_temp_dir(), 'cms-media-http-');
         file_put_contents($this->file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII='));
     }
@@ -41,10 +44,9 @@ final class MediaLibraryTest extends WebTestCase
         parent::tearDown();
     }
 
-    private function login(string $email): void
+    private function loginForEditor(string $email): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
+        $this->login($email);
         $crawler = $this->browser->request('GET', '/admin/editor/new');
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
         $this->csrf = $config['csrf'];
@@ -100,7 +102,7 @@ final class MediaLibraryTest extends WebTestCase
         $this->browser->request('GET', '/admin/editor/media', ['folderId' => 'unfiled']);
         self::assertSame(1, $this->response()['total']);
         $this->browser->restart();
-        $this->login('editor@example.test');
+        $this->loginForEditor('editor@example.test');
         $this->browser->request('GET', '/admin/editor/media/items/'.$asset['id']);
         self::assertResponseIsSuccessful();
         self::assertSame($asset['id'], $this->response()['id']);

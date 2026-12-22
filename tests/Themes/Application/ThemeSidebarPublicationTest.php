@@ -19,6 +19,7 @@ use Cms89\Cms\Themes\Contracts\ThemeDesign;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Domain\ThemeSettings;
 use Cms89\Cms\Themes\Infrastructure\Media\ThemeAreaMediaUsageProvider;
+use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineRemovedThemes;
 use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineThemeSettingsRepository;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -50,7 +51,7 @@ final class ThemeSidebarPublicationTest extends KernelTestCase
         $this->manager = new ManageThemes(
             new DoctrineThemeSettingsRepository($this->em, $areas, $sidebars), $catalog,
             $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class),
-            new LockFactory(new InMemoryStore()), $areas, $sidebars, new ThemeSidebarAssignments(),
+            new LockFactory(new InMemoryStore()), $areas, $sidebars, new ThemeSidebarAssignments(), new DoctrineRemovedThemes($this->em),
         );
         $this->media = new ThemeAreaMediaUsageProvider($this->em->getConnection(), $catalog);
     }

@@ -9,6 +9,7 @@ use Cms89\Cms\Themes\Application\ManageThemes;
 use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
 use Cms89\Cms\Themes\Application\ThemePackages;
+use Cms89\Cms\Themes\Application\ThemeSidebarAssignments;
 use Cms89\Cms\Themes\Application\ThemeSidebarConfiguration;
 use Cms89\Cms\Themes\Application\ThemeTemplateValidator;
 use Cms89\Cms\Themes\Contracts\SidebarBlockType;
@@ -19,6 +20,7 @@ use Cms89\Cms\Themes\Contracts\ThemeDesign;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Contracts\ThemeView;
 use Cms89\Cms\Themes\Infrastructure\Media\ThemeAreaMediaUsageProvider;
+use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineRemovedThemes;
 use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineThemeSettingsRepository;
 use Cms89\Cms\Themes\Infrastructure\Rendering\AvailablePageSidebarChoices;
 use Cms89\Cms\Themes\Infrastructure\Rendering\ThemeContext;
@@ -59,7 +61,7 @@ final class ThemeSidebarVariationsTest extends KernelTestCase
         $this->manager = new ManageThemes(
             new DoctrineThemeSettingsRepository($this->em, $this->areas, $this->configuration), $this->catalog,
             $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class),
-            new LockFactory(new InMemoryStore()), $this->areas, $this->configuration,
+            new LockFactory(new InMemoryStore()), $this->areas, $this->configuration, new ThemeSidebarAssignments(), new DoctrineRemovedThemes($this->em),
         );
         $this->choices = new AvailablePageSidebarChoices($this->manager, $this->catalog, $this->configuration);
     }

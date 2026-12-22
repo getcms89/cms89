@@ -10,6 +10,7 @@ use Cms89\Cms\Themes\Application\ManageThemes;
 use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
 use Cms89\Cms\Themes\Application\ThemePackages;
+use Cms89\Cms\Themes\Application\ThemeSidebarAssignments;
 use Cms89\Cms\Themes\Application\ThemeSidebarConfiguration;
 use Cms89\Cms\Themes\Application\ThemeTemplateValidator;
 use Cms89\Cms\Themes\Contracts\SidebarBlockType;
@@ -20,6 +21,7 @@ use Cms89\Cms\Themes\Contracts\ThemeConflict;
 use Cms89\Cms\Themes\Contracts\ThemeDesign;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Infrastructure\Media\ThemeAreaMediaUsageProvider;
+use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineRemovedThemes;
 use Cms89\Cms\Themes\Infrastructure\Persistence\DoctrineThemeSettingsRepository;
 use Cms89\Cms\Themes\Infrastructure\Rendering\ThemeContext;
 use Doctrine\DBAL\DriverManager;
@@ -54,7 +56,19 @@ final class ThemeAreasTest extends KernelTestCase
         $this->configuration = new ThemeAreaConfiguration(new RegisteredSidebarBlockTypes([new AreaTestBlockType()]));
         $this->catalog = $this->createStub(ThemeCatalog::class);
         $this->catalog->method('get')->willReturnCallback(fn (string $id): Theme => $this->theme($id));
-        $this->manager = new ManageThemes(new DoctrineThemeSettingsRepository($this->em, $this->configuration), $this->catalog, $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class), new LockFactory(new InMemoryStore()), $this->configuration);
+        $this->manager = $this->managerFor($this->catalog);
+    }
+
+    private function managerFor(ThemeCatalog $catalog): ManageThemes
+    {
+        $sidebars = new ThemeSidebarConfiguration($this->configuration);
+
+        return new ManageThemes(
+            new DoctrineThemeSettingsRepository($this->em, $this->configuration, $sidebars),
+            $catalog, $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class),
+            new LockFactory(new InMemoryStore()), $this->configuration, $sidebars,
+            new ThemeSidebarAssignments(), new DoctrineRemovedThemes($this->em),
+        );
     }
 
     protected function tearDown(): void
@@ -146,7 +160,7 @@ final class ThemeAreasTest extends KernelTestCase
     {
         $catalog = $this->createStub(ThemeCatalog::class);
         $catalog->method('get')->willReturn($this->theme(translations: ['fr' => ['About this site' => 'À propos du site']]));
-        $manager = new ManageThemes(new DoctrineThemeSettingsRepository($this->em, $this->configuration), $catalog, $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class), new LockFactory(new InMemoryStore()), $this->configuration);
+        $manager = $this->managerFor($catalog);
         $live = $manager->activate('evergreen', 0);
         $draft = $manager->saveAreas('evergreen', ['sidebar' => [$this->placement('1', ['title' => 'About this site']), $this->placement('2', ['title' => 'Mine'])]], $live->version);
         $variation = str_repeat('a', 32);
@@ -301,7 +315,7 @@ final class ThemeAreasTest extends KernelTestCase
         $currentTheme = $this->theme();
         $catalog = $this->createStub(ThemeCatalog::class);
         $catalog->method('get')->willReturnCallback(static function () use (&$currentTheme): Theme { return $currentTheme; });
-        $manager = new ManageThemes(new DoctrineThemeSettingsRepository($this->em, $this->configuration), $catalog, $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class), new LockFactory(new InMemoryStore()), $this->configuration);
+        $manager = $this->managerFor($catalog);
         $image = str_repeat('a', 64).'.png';
         $saved = $manager->saveAreas('evergreen', ['sidebar' => [$this->placement('2', ['title' => 'Published', 'image' => $image])]], 0);
         $live = $manager->activate('evergreen', $saved->version);
@@ -339,7 +353,7 @@ final class ThemeAreasTest extends KernelTestCase
         ]);
         $catalog = $this->createStub(ThemeCatalog::class);
         $catalog->method('get')->willReturn($theme);
-        $manager = new ManageThemes(new DoctrineThemeSettingsRepository($this->em, $this->configuration), $catalog, $this->createStub(ThemePackages::class), $this->createStub(ThemeTemplateValidator::class), new LockFactory(new InMemoryStore()), $this->configuration);
+        $manager = $this->managerFor($catalog);
         $saved = $manager->saveAreas('evergreen', [
             'mainSidebar' => [$this->placement('2', ['title' => 'Original'])],
             'footer' => [$this->placement('3', ['title' => 'Keep footer'])],

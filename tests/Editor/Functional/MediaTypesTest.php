@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -18,6 +19,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 final class MediaTypesTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
     private string $pageId;
@@ -29,8 +32,7 @@ final class MediaTypesTest extends WebTestCase
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
         (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
+        $this->login();
         $crawler = $this->browser->request('GET', '/admin/editor/new');
         self::assertResponseIsSuccessful();
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
@@ -215,8 +217,7 @@ final class MediaTypesTest extends WebTestCase
         self::assertSame(0, $this->listing()['total']);
         self::getContainer()->get(ManageUsers::class)->create('visitor@example.test', 'test-password-123', 'user');
         $this->browser->restart();
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'visitor@example.test', '_password' => 'test-password-123']);
+        $this->login('visitor@example.test');
         foreach (['/admin/editor/media', '/admin/media'] as $url) {
             $this->browser->request('GET', $url);
             self::assertResponseStatusCodeSame(403);

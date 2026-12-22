@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
@@ -16,6 +17,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 #[Group('database')]
 final class MediaManagementTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
     private string $file;
@@ -25,8 +28,7 @@ final class MediaManagementTest extends WebTestCase
         $this->browser = static::createClient();
         TestDatabase::reset(static::getContainer()->get(EntityManagerInterface::class));
         static::getContainer()->get(CreateAdministrator::class)('admin@example.test', 'test-password-123');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
+        $this->login();
         $crawler = $this->browser->request('GET', '/admin/media');
         $config = json_decode($crawler->filter('[data-media-config]')->attr('data-media-config'), true, flags: JSON_THROW_ON_ERROR);
         $this->csrf = $config['csrf'];
@@ -119,8 +121,7 @@ final class MediaManagementTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
         static::getContainer()->get(ManageUsers::class)->create('visitor@example.test', 'test-password-123', 'user');
         $this->browser->restart();
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'visitor@example.test', '_password' => 'test-password-123']);
+        $this->login('visitor@example.test');
         $this->json('POST', '/admin/editor/media/batch', ['items' => $items, 'action' => 'archive']);
         self::assertResponseStatusCodeSame(403);
         $this->json('PUT', '/admin/editor/media/items/'.$one['id'].'/metadata', ['version' => 2, 'name' => 'Forbidden']);

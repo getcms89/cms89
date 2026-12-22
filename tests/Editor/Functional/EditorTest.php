@@ -4,20 +4,24 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
-use Cms89\Cms\Content\Application\CreatePage;
-use Cms89\Cms\Content\Application\PageInput;
 use Cms89\Cms\Content\Contracts\PageEditor;
+use Cms89\Cms\Content\Domain\Page;
+use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 final class EditorTest extends WebTestCase
 {
+    use LogsIn;
+
     public function testImageUploadsStayPrivateUntilTheirPageIsPublishedAndReturnToPrivateOnUnpublish(): void
     {
         $image = tempnam(sys_get_temp_dir(), 'cms-image-');
@@ -272,8 +276,7 @@ final class EditorTest extends WebTestCase
         $em = static::getContainer()->get(EntityManagerInterface::class);
         TestDatabase::reset($em);
         (static::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
+        $this->login();
         $crawler = $this->browser->request('GET', '/admin/editor/new');
         self::assertResponseIsSuccessful();
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
@@ -333,8 +336,7 @@ final class EditorTest extends WebTestCase
     {
         self::getContainer()->get(ManageUsers::class)->create('editor@example.test', 'test-password-123', 'editor');
         $this->browser->restart();
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'editor@example.test', '_password' => 'test-password-123']);
+        $this->login('editor@example.test');
         $crawler = $this->browser->request('GET', '/admin/editor/new');
         self::assertResponseIsSuccessful();
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
@@ -568,9 +570,44 @@ final class EditorTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
     }
 
+    public function testRetiredFormsCannotCreateOrFlattenPageDrafts(): void
+    {
+        $saved = $this->save(0);
+        foreach (['/admin/pages/new', '/admin/pages/'.$this->id.'/edit'] as $path) {
+            $this->browser->request('POST', $path, ['page' => [
+                'title' => 'Changed title', 'slug' => 'changed', 'content' => 'Published text', 'version' => $saved['version'],
+            ]]);
+            self::assertResponseStatusCodeSame(405);
+        }
+        $page = self::getContainer()->get(PageEditor::class)->get($this->id);
+        self::assertSame($saved['version'], $page->version);
+        self::assertSame($saved['document'], $page->document);
+        self::assertSame('Original', $page->title);
+    }
+
+    #[Group('database')]
+    public function testDraftsCannotClaimReservedOrAlreadyUsedSlugs(): void
+    {
+        $this->save(0);
+        $this->id = bin2hex(random_bytes(16));
+        foreach (['original', 'login', 'admin', 'logout'] as $slug) {
+            $this->save(0, slug: $slug);
+            self::assertResponseStatusCodeSame(422);
+        }
+        $other = $this->save(0, slug: 'other');
+        $this->save($other['version'], slug: 'original');
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('other', self::getContainer()->get(PageEditor::class)->get($this->id)->slug);
+    }
+
+    #[Group('database')]
     public function testLegacyPlainTextPagesOpenInTheRichEditorWithoutLoss(): void
     {
-        $page = (static::getContainer()->get(CreatePage::class))(new PageInput('Legacy', 'legacy', "Line one\n<script>literal</script>"));
+        $page = new Page('Legacy', 'legacy', "Line one\n<script>literal</script>");
+        static::getContainer()->get(PageRepository::class)->save($page);
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $em->getConnection()->update('content_pages', ['draft_document' => null], ['id' => $page->getId()]);
+        $em->clear();
         $this->browser->request('GET', '/admin/editor/pages/'.$page->getId());
         self::assertResponseIsSuccessful();
         $saved = static::getContainer()->get(PageEditor::class)->get($page->getId());

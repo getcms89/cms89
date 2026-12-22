@@ -23,7 +23,7 @@ final readonly class PostPage implements PostPages
         private BlogDiscovery $discovery,
         private TaxonomyCatalog $terms,
         private Environment $twig,
-        private ?PostDiscussion $discussion = null,
+        private PostDiscussion $discussion,
     ) {
     }
 
@@ -36,7 +36,7 @@ final readonly class PostPage implements PostPages
             'more_posts' => isset($post->reading['seriesId']) ? [] : $this->discovery->related($post),
             'post_terms' => array_values(array_filter($this->terms->list(), static fn ($term) => in_array($term->id, $post->taxonomyIds, true))),
             'feed_page' => $feedPage,
-            'discussion_html' => $this->discussion?->render(new PostReference($post->id, $post->title, $post->title, $post->slug), $request) ?? '',
+            'discussion_html' => $this->discussion->render(new PostReference($post->id, $post->title, $post->title, $post->slug), $request),
         ]));
     }
 }

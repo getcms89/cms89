@@ -9,9 +9,6 @@
     <noscript>
         <p>Enable JavaScript to use the block editor.</p>
         <a class="back-link" href="{{ editor_config.listUrl }}">Back to {{ editor_config.listLabel }}</a>
-        {% if not is_post and editor_config.page.version %}
-            <a class="text-link" href="{{ path('admin_page_edit', {id: editor_config.page.id}|merge(editor_config.backParameters)) }}">Open plain-text editor</a>
-        {% endif %}
     </noscript>
 </div>
 <script type="module" src="{{ asset('bundles/cms89cms/editor/editor.js') }}"></script>

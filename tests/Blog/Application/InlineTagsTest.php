@@ -11,6 +11,7 @@ use Cms89\Cms\Blog\Application\TaxonomyConflict;
 use Cms89\Cms\Blog\Domain\TaxonomyTerm;
 use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineTaxonomyRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -33,7 +34,7 @@ final class InlineTagsTest extends KernelTestCase
         self::bootKernel();
         $this->em = new EntityManager(TestDatabase::isolatedSqlite(':memory:'), self::getContainer()->get(EntityManagerInterface::class)->getConfiguration());
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
-        $this->repository = new DoctrineTaxonomyRepository($this->em);
+        $this->repository = new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection()));
         $this->locks = new LockFactory(new InMemoryStore());
         $this->tags = new InlineTags($this->repository, new AsciiSlugger('en'), $this->locks);
         $this->manage = new ManageTaxonomy($this->repository, $this->locks);

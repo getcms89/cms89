@@ -4,32 +4,20 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
-use App\Tests\Support\TestDatabase;
-use App\Tests\Support\TestNetwork;
+use App\Tests\Support\CreatesAdminBrowser;
 use Cms89\Cms\Blog\Application\InlineTags;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
-use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Group;
-use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 #[Group('database')]
 final class InlineTagsTest extends WebTestCase
 {
-    private KernelBrowser $browser;
-    private string $csrf = '';
+    use CreatesAdminBrowser;
 
-    protected function setUp(): void
-    {
-        $this->browser = self::createClient();
-        $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        TestDatabase::reset($em);
-        (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-    }
+    private string $csrf = '';
 
     public function testOnlyStaffCanSearchOrCreateTags(): void
     {

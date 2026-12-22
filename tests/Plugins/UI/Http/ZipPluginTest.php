@@ -341,33 +341,6 @@ final class ZipPluginTest extends WebTestCase
         self::assertSame($expected."\n".$path, $check->getOutput());
     }
 
-    public function testOriginalArchiveUpgradesALegacyReceiptEvenWhenActivationStillFails(): void
-    {
-        $this->login();
-        $this->archive();
-        $path = $this->root.'/.pending-sample-zip.json';
-        $_ENV['CMS89_TEST_FAIL_ACTIVATION'] = '1';
-        try {
-            $this->submit();
-            self::assertResponseStatusCodeSame(422);
-            $record = json_decode(file_get_contents($path), true);
-            self::assertSame('example/sample-zip', $record['package']);
-            self::assertNotEmpty($record['hashes']);
-            file_put_contents($path, json_encode(['sha256' => hash_file('sha256', $this->path), 'versions' => $record['versions']]));
-            $this->submit();
-            self::assertResponseStatusCodeSame(422);
-            self::assertSame($record, json_decode(file_get_contents($path), true));
-        } finally {
-            unset($_ENV['CMS89_TEST_FAIL_ACTIVATION']);
-        }
-        $this->archive('', '1.3.0');
-        $this->submit();
-        self::assertResponseStatusCodeSame(303);
-        self::assertFileDoesNotExist($path);
-        $storage = self::getContainer()->get('doctrine.migrations.dependency_factory')->getMetadataStorage();
-        self::assertTrue($storage->getExecutedMigrations()->hasMigration(new Version('Sample\\Migrations\\Version20991231123457')));
-    }
-
     public function testRetryAllowsCorrectedCodeButProtectsCommittedMigrations(): void
     {
         $this->login();
@@ -382,7 +355,10 @@ final class ZipPluginTest extends WebTestCase
         }
         $storage = self::getContainer()->get('doctrine.migrations.dependency_factory')->getMetadataStorage();
         self::assertTrue($storage->getExecutedMigrations()->hasMigration(new Version('Sample\\Migrations\\Version20991231123456')));
-        self::assertFileExists($this->root.'/.pending-sample-zip.json');
+        $pending = $this->root.'/.pending-sample-zip.json';
+        $receipt = json_decode(file_get_contents($pending), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('example/sample-zip', $receipt['package']);
+        self::assertNotEmpty($receipt['hashes']);
         self::assertFileDoesNotExist($this->root.'/installed.json');
         self::assertDirectoryDoesNotExist($this->assets);
 
@@ -395,6 +371,7 @@ final class ZipPluginTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertFileDoesNotExist($this->root.'/installed.json');
 
+        self::assertSame($receipt, json_decode(file_get_contents($pending), true, flags: JSON_THROW_ON_ERROR));
         file_put_contents($this->path, $original);
         self::assertTrue($zip->open($this->path));
         $file = 'sample/src/SampleZipBundle.php';

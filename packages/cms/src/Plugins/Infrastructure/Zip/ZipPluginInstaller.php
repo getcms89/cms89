@@ -101,7 +101,6 @@ final readonly class ZipPluginInstaller implements PluginInstaller
                 $this->checkRemoval($registry, $id, $installed);
                 unset($installed[$id]);
                 unset($entries[$id]);
-                $digest = '';
             } else {
                 $entry = $this->archive->unpack($archive, $target, $registry);
                 $id = $entry['id'];
@@ -111,7 +110,6 @@ final readonly class ZipPluginInstaller implements PluginInstaller
                 }
                 $this->checkRelease($registry, $requested, $id, $entry, $target);
                 $entries[$id] = $entry + ['directory' => $directory];
-                $digest = hash_file('sha256', $archive);
             }
             // Even removing the last plugin must never revive an older production container.
             $manifest = ['_generation' => $directory] + $entries;
@@ -150,10 +148,10 @@ final readonly class ZipPluginInstaller implements PluginInstaller
                         $this->fs->remove([$destination.'/.cms89-install', $record]);
                     }
                 }
-                if (is_dir($source)) {
+                if (null !== $archive && is_dir($source)) {
                     $receipt = $record;
                     if (!$reuse) {
-                        $assets = $this->stageAssets($source, $destination, $receipt, $digest, $hadAssets);
+                        $assets = $this->stageAssets($source, $destination, $receipt, hash_file('sha256', $archive), $hadAssets);
                     }
                 }
             }
@@ -161,7 +159,7 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             if (!$removing && !isset($installed[$id])) {
                 $expected[] = $id;
             }
-            $this->verify($directory, $digest, $id, $removing, $expected);
+            $this->verify($directory, $id, $removing, $expected);
             if ($removing) {
                 $this->fs->dumpFile($registry->removedFile($id), json_encode($registry->history($id), JSON_THROW_ON_ERROR));
             }
@@ -338,7 +336,7 @@ final readonly class ZipPluginInstaller implements PluginInstaller
     }
 
     /** @param list<string> $expected */
-    private function verify(string $directory, string $digest, string $id, bool $removing, array $expected): void
+    private function verify(string $directory, string $id, bool $removing, array $expected): void
     {
         $php = (new PhpExecutableFinder())->find(false);
         if (!$php) {
@@ -348,7 +346,6 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             'APP_ENV' => $this->kernel->getEnvironment(),
             'APP_DEBUG' => $this->kernel->isDebug() ? '1' : '0',
             'CMS89_PLUGIN_CANDIDATE' => $directory,
-            'CMS89_PLUGIN_DIGEST' => $digest,
             'CMS89_PLUGIN_ID' => $id,
             'CMS89_PLUGIN_EXPECTED' => json_encode($expected, JSON_THROW_ON_ERROR),
             'CMS89_PLUGIN_REMOVE' => $removing ? $id : false,

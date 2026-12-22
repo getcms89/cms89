@@ -4,42 +4,31 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\UI\Http;
 
+use App\Tests\Support\CreatesAdminBrowser;
 use App\Tests\Support\LogsIn;
-use App\Tests\Support\TestDatabase;
-use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\Content\Domain\Page;
-use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Themes\Application\ThemeManager;
 use Cms89\Cms\Themes\Contracts\ThemeCatalog;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Field\ChoiceFormField;
 use Symfony\Component\Filesystem\Filesystem;
 
 final class ThemeAdminTest extends WebTestCase
 {
+    use CreatesAdminBrowser;
+
     use LogsIn;
 
-    private KernelBrowser $browser;
     /** @var list<string> */
     private array $archives = [];
     /** @var list<string> */
     private array $installedIds = [];
     /** @var list<string> Included themes that a test updated by upload */
     private array $updatedIncludedIds = [];
-
-    protected function setUp(): void
-    {
-        $this->browser = self::createClient();
-        $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        TestDatabase::reset($em);
-        (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-    }
 
     protected function tearDown(): void
     {

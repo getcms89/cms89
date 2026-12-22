@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\History\Application;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\EditPosts;
 use Cms89\Cms\Blog\Application\PostQueries;
@@ -36,6 +37,7 @@ use Cms89\Cms\History\Infrastructure\Persistence\DoctrineRevisionRepository;
 use Cms89\Cms\History\Infrastructure\Sources\RegisteredRevisionSources;
 use Cms89\Cms\Identity\Contracts\CurrentIdentity;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -45,6 +47,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final class RevisionHistoryTest extends KernelTestCase
 {
+    use CreatesDocuments;
+
     private EntityManager $em;
     private DocumentFormat $documents;
     private DoctrineRevisionRecorder $recorder;
@@ -99,7 +103,7 @@ final class RevisionHistoryTest extends KernelTestCase
             $this->em, new PostMediaReferences($connection, $this->documents),
             taxonomies: new PostTaxonomyReferences($connection), history: $this->recorder, identity: $identity, events: $events,
         );
-        $taxonomy = new TaxonomyDirectory(new DoctrineTaxonomyRepository($this->em));
+        $taxonomy = new TaxonomyDirectory(new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection())));
         $this->postEditor = new EditPosts($this->posts, $this->documents, $taxonomy);
         $urls = self::getContainer()->get(UrlGeneratorInterface::class);
         $sources = new RegisteredRevisionSources([
@@ -195,7 +199,7 @@ final class RevisionHistoryTest extends KernelTestCase
     public function testPostRestoreIncludesFeaturedImageExcerptTaxonomiesAndSharingSettings(): void
     {
         $term = new TaxonomyTerm('category', 'Craft', 'craft');
-        (new DoctrineTaxonomyRepository($this->em))->save($term);
+        (new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection())))->save($term);
         $image = ['src' => '/media/images/'.str_repeat('b', 64).'.png', 'alt' => 'Original image'];
         $post = $this->postEditor->save(
             bin2hex(random_bytes(16)), 0, 'Original post', 'original-post', $this->document('Original story'),
@@ -346,10 +350,5 @@ final class RevisionHistoryTest extends KernelTestCase
         $fields = array_column((new RevisionComparison($this->documents))->compare($before, $after), null, 'label');
         self::assertFalse($fields['Content']['changed']);
         self::assertTrue($fields['Block layout and formatting']['changed']);
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

@@ -17,7 +17,7 @@
         </div>
         {% set contact_links %}{{ slots.contactLinks|default('') }}{% endset %}
         {% if contact_links|trim %}<div class="evergreen-footer-links">{{ contact_links }}</div>{% endif %}
-        <div class="evergreen-footer-base">
+        <div class="evergreen-footer-base" data-privacy-links>
             <a class="evergreen-footer-top" href="#evergreen-top">{{ 'Back to top'|trans }}<span aria-hidden="true">↑</span></a>
             {{ slots.feedLink|default('') }}
             {% set account_link %}{{ slots.accountLink|default('') }}{% endset %}

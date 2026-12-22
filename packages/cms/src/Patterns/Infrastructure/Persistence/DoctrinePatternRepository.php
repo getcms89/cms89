@@ -19,7 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 #[AsAlias(PatternRepository::class)]
 final readonly class DoctrinePatternRepository implements PatternRepository
 {
-    public function __construct(private EntityManagerInterface $em, private DocumentFormat $documents, private ?RetiredVersions $retired = null)
+    public function __construct(private EntityManagerInterface $em, private DocumentFormat $documents, private RetiredVersions $retired)
     {
     }
 
@@ -62,7 +62,7 @@ final readonly class DoctrinePatternRepository implements PatternRepository
             if (1 !== $n) {
                 throw new PatternConflict();
             }
-            $this->retired?->remember('content_patterns', $p->getVersion());
+            $this->retired->remember('content_patterns', $p->getVersion());
             $this->em->getConnection()->delete('pattern_media_references', ['pattern_id' => $p->getId()]);
         });
         $this->em->detach($p);

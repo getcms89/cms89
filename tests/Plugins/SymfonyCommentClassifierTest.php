@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use Cms89\AiModeration\Infrastructure\Ai\SymfonyAssessmentRequester;
 use Cms89\AiModeration\Infrastructure\Ai\SymfonyCommentClassifier;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -46,7 +47,7 @@ final class SymfonyCommentClassifierTest extends KernelTestCase
 
             return new MockResponse(json_encode($reply, JSON_THROW_ON_ERROR), ['response_headers' => ['content-type: application/json']]);
         }))->withOptions(['timeout' => 15, 'max_duration' => 25]);
-        $result = (new SymfonyCommentClassifier($client))->classify($provider, $model, $key, 'Flag unrelated advertising.', $comment);
+        $result = (new SymfonyCommentClassifier(new SymfonyAssessmentRequester($client)))->classify($provider, $model, $key, 'Flag unrelated advertising.', $comment);
         self::assertTrue($result->flagged);
         self::assertSame(['spam'], $result->categories);
         self::assertSame($assessment['reason'], $result->reason);
@@ -76,7 +77,7 @@ final class SymfonyCommentClassifierTest extends KernelTestCase
         $reply['choices'][0]['finish_reason'] = $finish;
         $client = new MockHttpClient(new MockResponse(json_encode($reply, JSON_THROW_ON_ERROR)));
         $this->expectException(\RuntimeException::class);
-        (new SymfonyCommentClassifier($client))->classify('mistral', $model, 'test-key-123456', 'Flag spam.', 'A comment.');
+        (new SymfonyCommentClassifier(new SymfonyAssessmentRequester($client)))->classify('mistral', $model, 'test-key-123456', 'Flag spam.', 'A comment.');
     }
 
     public static function invalidAssessments(): iterable
@@ -95,7 +96,7 @@ final class SymfonyCommentClassifierTest extends KernelTestCase
         $key = 'sk-test-not-a-real-secret-key';
         $client = new MockHttpClient(new MockResponse(json_encode(['error' => ['message' => 'Invalid key '.$key]], JSON_THROW_ON_ERROR), ['http_code' => 401]));
         try {
-            (new SymfonyCommentClassifier($client))->classify('openai', 'gpt-4o-mini', $key, 'Flag spam.', 'A comment.');
+            (new SymfonyCommentClassifier(new SymfonyAssessmentRequester($client)))->classify('openai', 'gpt-4o-mini', $key, 'Flag spam.', 'A comment.');
             self::fail('Provider errors must fail the check.');
         } catch (\RuntimeException $error) {
             self::assertStringNotContainsString($key, $error->getMessage());

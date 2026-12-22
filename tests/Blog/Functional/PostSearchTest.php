@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\EditorPost;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -16,6 +17,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class PostSearchTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
     private int $sequence = 0;
 
@@ -24,11 +27,6 @@ final class PostSearchTest extends WebTestCase
         $this->browser = self::createClient();
         $em = self::getContainer()->get(EntityManagerInterface::class);
         TestDatabase::reset($em);
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 
     private function post(string $title, string $text = 'A story body.', bool $publish = true, ?string $slug = null): EditorPost

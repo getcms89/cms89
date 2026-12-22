@@ -346,9 +346,7 @@
             const categories = category ? [category] : choices.map((box) => box.value);
             // A theme may hide its RSS link or its entire footer at a breakpoint.
             const footer = document.querySelector('footer:not(main footer, article footer), [role="contentinfo"]');
-            const links = footer?.querySelector(
-                '[data-privacy-links], .after-footer-base, .evergreen-footer-base, .mosaic-footer-base',
-            );
+            const links = footer?.querySelector('[data-privacy-links]');
             function visible(element) {
                 if (!element || element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
                 return element.checkVisibility

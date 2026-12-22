@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Search\UI;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -19,6 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class SearchTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -190,10 +193,5 @@ final class SearchTest extends WebTestCase
         yield 'array instead of query' => [['q' => ['word']]];
         yield 'zero page' => [['q' => 'word', 'page' => 0]];
         yield 'page beyond bounded window' => [['q' => 'word', 'page' => 1001]];
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

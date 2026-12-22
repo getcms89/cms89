@@ -8,17 +8,12 @@ use Cms89\AiModeration\Application\AssessmentResult;
 use Cms89\AiModeration\Application\CommentClassifier;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 #[AsAlias(CommentClassifier::class)]
 final readonly class SymfonyCommentClassifier implements CommentClassifier
 {
-    private SymfonyAssessmentRequester $requester;
-
-    public function __construct(#[Autowire(service: 'cms89.ai_moderation.http_client')] HttpClientInterface $httpClient)
+    public function __construct(private SymfonyAssessmentRequester $requester)
     {
-        $this->requester = new SymfonyAssessmentRequester($httpClient);
     }
 
     public function classify(

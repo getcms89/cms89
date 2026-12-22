@@ -195,6 +195,10 @@ settings. Keep configured links accessible when optional widget regions are hidd
 Owners manage labels, profile URLs and order in **Site settings → Identity**.
 The standalone Contact page also uses this shared profile list.
 
+Add `data-privacy-links` to a visible container inside the footer to position
+privacy controls. Consent and Analytics fall back to the footer, then the page
+body if the footer is missing or hidden.
+
 The footer includes an RSS subscription link. In a custom footer, render
 {{ slots.feedLink|default('') }} once to offer the same link. The public layout
 handles feed discovery independently of the theme.

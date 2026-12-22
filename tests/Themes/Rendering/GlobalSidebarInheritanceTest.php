@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
@@ -25,6 +26,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class GlobalSidebarInheritanceTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     use LogsIn;
 
     private const SUPPORT = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -390,11 +393,6 @@ final class GlobalSidebarInheritanceTest extends WebTestCase
     private function blocks(string $text): array
     {
         return [['id' => str_repeat('a', 32), 'type' => 'content.custom', 'settings' => ['title' => 'Helpful links', 'document' => $this->document($text)]]];
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 
     private function manager(): ThemeManager

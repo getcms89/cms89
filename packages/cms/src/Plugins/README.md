@@ -156,10 +156,9 @@ a migration commits, resolve the cause and upload a corrected ZIP. Keep the
 same plugin ID, package and bundle.
 CMS89 verifies each committed migration filename, class and file hash
 against a private receipt in plugins/ and skips those versions. New migrations
-are allowed. For older receipts containing only an archive digest, first retry
-the original ZIP once to upgrade the receipt. Keep the installation records until
-the retry succeeds. A partially executed non-transactional migration or
-side effects from plugin PHP may still require restoring the database.
+are allowed. Keep the installation records until the retry succeeds. A partially
+executed non-transactional migration or side effects from plugin PHP may still
+require restoring the database.
 If a plugin later prevents startup, restore the previous registry (or move
 installed.json aside to boot with Composer bundles only), restore matching
 files and data, and restart workers. Never install a second copy through Composer.

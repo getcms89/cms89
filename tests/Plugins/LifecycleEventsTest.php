@@ -31,6 +31,7 @@ use Cms89\Cms\Media\Contracts\ExternalVideo;
 use Cms89\Cms\Media\Domain\Asset;
 use Cms89\Cms\Media\Domain\Folder;
 use Cms89\Cms\Media\Infrastructure\Persistence\DoctrineMediaRepository;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -214,7 +215,7 @@ final class LifecycleEventsTest extends KernelTestCase
 
     public function testMediaCreationAndMovesIncludeImportedVideosWithoutDuplicates(): void
     {
-        $media = new DoctrineMediaRepository($this->em, $this->dispatcher);
+        $media = new DoctrineMediaRepository($this->em, new RetiredVersions($this->em->getConnection()), $this->dispatcher);
         $id = str_repeat('a', 64).'.png';
         $asset = new Asset($id, str_repeat('b', 64).'.png', 'Image.png', 'image/png', 20, 10, 100);
         $media->save($asset);
@@ -247,7 +248,7 @@ final class LifecycleEventsTest extends KernelTestCase
     #[DataProvider('mediaListenerFailures')]
     public function testFailedMediaCreationListenersCannotReturnOrCacheAGhostItem(bool $uniqueFailure): void
     {
-        $media = new DoctrineMediaRepository($this->em, $this->dispatcher);
+        $media = new DoctrineMediaRepository($this->em, new RetiredVersions($this->em->getConnection()), $this->dispatcher);
         $asset = new Asset(str_repeat('c', 64).'.png', str_repeat('d', 64).'.png', 'Rejected.png', 'image/png', 20, 10, 100);
         $probe = ['id' => 'listener-probe', 'version' => 1, 'enabled' => 0, 'settings' => '[]'];
         $this->em->getConnection()->insert('plugin_states', $probe);

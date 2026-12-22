@@ -17,6 +17,7 @@ use Cms89\Cms\Media\Infrastructure\Persistence\DoctrineMediaRepository;
 use Cms89\Cms\Media\Infrastructure\Usage\GalleryMediaUsageProvider;
 use Cms89\Cms\Media\Infrastructure\Usage\TaggedMediaUsageLookup;
 use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\ORM\ORMSetup;
@@ -57,7 +58,7 @@ final class GalleryLibraryTest extends KernelTestCase
         $repository = new DoctrineGalleryRepository($this->em);
         $this->galleryUses = new GalleryMediaUsageProvider($repository, [$owner]);
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->library = new SiteGalleryLibrary($repository, new DoctrineMediaRepository($this->em), new TaggedMediaUsageLookup([$owner, $this->galleryUses]), $this->locks);
+        $this->library = new SiteGalleryLibrary($repository, new DoctrineMediaRepository($this->em, new RetiredVersions($this->em->getConnection())), new TaggedMediaUsageLookup([$owner, $this->galleryUses]), $this->locks);
         $this->images = [];
         foreach ([str_repeat('a', 64), str_repeat('b', 64)] as $hash) {
             $asset = new Asset($hash.'.png', $hash.'.png', 'Fixture.png', 'image/png', 1, 1, 100);

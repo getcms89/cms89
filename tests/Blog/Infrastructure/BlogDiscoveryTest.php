@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Infrastructure;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\EditPosts;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
@@ -15,6 +16,7 @@ use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineTaxonomyRepository;
 use Cms89\Cms\Blog\Infrastructure\Persistence\PostTaxonomyReferences;
 use Cms89\Cms\Blog\Infrastructure\Persistence\TaxonomyDirectory;
 use Cms89\Cms\Content\Contracts\DocumentFormat;
+use Cms89\Cms\Shared\Persistence\RetiredVersions;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -23,6 +25,8 @@ use Symfony\Component\Lock\LockFactory;
 
 final class BlogDiscoveryTest extends KernelTestCase
 {
+    use CreatesDocuments;
+
     private EntityManager $em;
     private DoctrineBlogDiscovery $discovery;
     private EditPosts $editor;
@@ -38,7 +42,7 @@ final class BlogDiscoveryTest extends KernelTestCase
         );
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
         $documents = self::getContainer()->get(DocumentFormat::class);
-        $terms = new DoctrineTaxonomyRepository($this->em);
+        $terms = new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection()));
         $this->taxonomy = new ManageTaxonomy($terms, self::getContainer()->get(LockFactory::class));
         $repository = new DoctrinePostRepository(
             $this->em,
@@ -56,11 +60,6 @@ final class BlogDiscoveryTest extends KernelTestCase
             $this->em->getConnection()->close();
         }
         parent::tearDown();
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 
     private function post(string $title, string $text = 'A published story.', string $excerpt = '', array $terms = [], bool $publish = true, bool $showDate = true): EditorPost

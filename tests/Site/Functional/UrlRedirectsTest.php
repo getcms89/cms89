@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Site\Functional;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Blog\Domain\PostRepository;
@@ -25,6 +26,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class UrlRedirectsTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -248,10 +251,5 @@ final class UrlRedirectsTest extends WebTestCase
         $this->browser->request('GET', $source);
         self::assertResponseRedirects($target, 301);
         self::assertTrue($this->browser->getResponse()->headers->hasCacheControlDirective('no-store'));
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
     }
 }

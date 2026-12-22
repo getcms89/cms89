@@ -88,7 +88,7 @@ final class MediaManagementTest extends KernelTestCase
         };
         $this->locks = new LockFactory(new InMemoryStore());
         $this->uploads = new UploadScope($this->locks);
-        $this->library = new SiteMediaLibrary(new DoctrineMediaRepository($this->em, $this->events, new RetiredVersions($this->em->getConnection())), new LocalImageStorage($filesystem, $this->directory.'/images'), $usage, new LocalDocumentStorage($filesystem, $this->directory.'/files'), $this->locks, $this->uploads, $variants);
+        $this->library = new SiteMediaLibrary(new DoctrineMediaRepository($this->em, new RetiredVersions($this->em->getConnection()), $this->events), new LocalImageStorage($filesystem, $this->directory.'/images'), $usage, new LocalDocumentStorage($filesystem, $this->directory.'/files'), $this->locks, $this->uploads, $variants);
     }
 
     protected function tearDown(): void
@@ -355,6 +355,7 @@ final class MediaManagementTest extends KernelTestCase
             }
         });
         $this->library->delete($asset->id, $asset->version);
+        self::assertSame($asset->version, (new RetiredVersions($this->em->getConnection()))->highest('media_assets'));
         self::assertNull($this->library->find($asset->id));
     }
 
@@ -435,7 +436,7 @@ final class MediaManagementTest extends KernelTestCase
             $asset = $other->find(Asset::class, $image->id);
             self::assertNotNull($asset);
             $asset->update('Concurrent edit', 'Saved alt', '');
-            (new DoctrineMediaRepository($other))->save($asset);
+            (new DoctrineMediaRepository($other, new RetiredVersions($other->getConnection())))->save($asset);
             try {
                 $this->library->restore($image->id, 1);
                 self::fail('An explicit no-op must still check the database version.');

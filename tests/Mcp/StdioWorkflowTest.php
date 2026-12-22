@@ -38,7 +38,10 @@ final class StdioWorkflowTest extends KernelTestCase
         $connection = self::getContainer()->get(Connections::class)->create($user->id, 'Desktop client', ['read', 'draft', 'preview', 'upload'], 7, 'https://cms.example.test/site');
         $client = new McpStdioClient($connection['token'], $em->getConnection());
         try {
-            self::assertSame(['name' => 'CMS89', 'version' => InstalledVersions::getPrettyVersion('cms89/cms')], array_intersect_key($client->server['serverInfo'], ['name' => 0, 'version' => 0]));
+            $info = $client->server['serverInfo'];
+            self::assertSame('CMS89', $info['name']);
+            self::assertSame(InstalledVersions::getPrettyVersion('cms89/cms'), $info['version']);
+            self::assertSame('https://github.com/getcms89/cms', $info['websiteUrl']);
             $list = $client->request('tools/list')['result']['tools'];
             $names = array_column($list, 'name');
             $schemas = array_column($list, 'inputSchema', 'name');

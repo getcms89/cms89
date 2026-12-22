@@ -4,9 +4,15 @@ CMS89 is a modular content management system for Symfony 8.2. Editors write page
 
 CMS89 is free software under the [GNU General Public License v3.0 or later](LICENSE).
 
+## Looking to install CMS89?
+
+Start at **[getcms89/cms](https://github.com/getcms89/cms)** for both the standalone installer and the Symfony bundle. For shared hosting, download **cms89.zip** and **cms89.zip.sha256** from [core releases](https://github.com/getcms89/cms/releases).
+
+This repository, **getcms89/cms89**, is for development, tests and contributions. The root app runs all packages together for development. The [Composer website starter](website/README.md) is under development and has no separate release yet.
+
 ## Packages
 
-This repository is a monorepo. Each folder under `packages/` is a Composer package, published as its own read-only repository:
+Each folder under `packages/` is a Composer package, published as its own read-only repository:
 
 | Package | Folder | What it is |
 | --- | --- | --- |
@@ -23,11 +29,7 @@ This repository is a monorepo. Each folder under `packages/` is a Composer packa
 | `cms89/editorial-review` | [packages/editorial-review](packages/editorial-review) | Editorial feedback on saved pages and posts |
 | `cms89/events` | [packages/events](packages/events) | An event calendar with moderated submissions |
 
-For a complete site, choose the [Composer website starter](website/README.md) with browser or CLI setup, or [install the standalone ZIP](docs/standalone.md) on shared hosting.
-
-To use CMS89 in your own Symfony app, follow the [installation guide](packages/cms/README.md). All packages share one version number; a tag on this repository releases every package.
-
-## Run this repository
+## Run the development app
 
 The repository root is a small Symfony app that installs the packages from `packages/` and holds the tests. Install Composer, the Symfony CLI, and the PHP version in `.php-version` with the extensions that `packages/cms/composer.json` requires. The Symfony CLI selects that PHP version for the commands below.
 

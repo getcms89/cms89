@@ -192,7 +192,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/cms",
-                "reference": "138512f4f1fdc0bf5075e95ff65f7a9da1a9915f"
+                "reference": "536da05072e53a22b49f1a947fa22a5a3720df7b"
             },
             "require": {
                 "composer/semver": "^3.4",
@@ -251,7 +251,7 @@
                 "GPL-3.0-or-later"
             ],
             "description": "CMS89: a modular content management system for Symfony, with pages, a blog, media, themes, comments, an MCP server for AI editors, and plugins.",
-            "homepage": "https://github.com/getcms89/cms89",
+            "homepage": "https://github.com/getcms89/cms",
             "keywords": [
                 "blog",
                 "cms",
@@ -261,7 +261,7 @@
             ],
             "support": {
                 "issues": "https://github.com/getcms89/cms89/issues",
-                "source": "https://github.com/getcms89/cms89/tree/main/packages/cms"
+                "source": "https://github.com/getcms89/cms"
             },
             "transport-options": {
                 "symlink": true,

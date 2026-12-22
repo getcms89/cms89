@@ -1,12 +1,14 @@
 # CMS89 website
 
+The `cms89/website` starter is under development. For current installation options, start at [getcms89/cms](https://github.com/getcms89/cms).
+
 This starter installs the CMS core without optional plugins. Use PHP 8.4.1 or later, Composer 2
 and a PDO driver for SQLite, MySQL or PostgreSQL. Composer resolves the core from GitHub,
 preferring stable 0.4 releases and falling back to dev-main while in beta.
 
-## Create the project
+## Test the starter locally
 
-Run this from a clean CMS89 monorepo checkout until the package is published.
+Contributors can test the unpublished starter from a clean development checkout.
 
 ```sh
 composer create-project --repository='{"type":"path","url":"./website","options":{"symlink":false,"versions":{"cms89/website":"dev-main"}}}' cms89/website ../my-site dev-main

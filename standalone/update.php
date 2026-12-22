@@ -18,11 +18,13 @@ function uploadRelease(?UploadedFile $upload, string $checksum, array $release):
     // Never discard local configuration, including a Symfony secrets vault.
     $installed = releaseManifest($release['digest'], __DIR__);
     $config = new RecursiveDirectoryIterator(__DIR__.'/config', FilesystemIterator::SKIP_DOTS);
-    foreach (new RecursiveIteratorIterator($config) as $file) {
+    $htaccess = new SplFileInfo(__DIR__.'/public/.htaccess');
+    foreach ([$htaccess, ...new RecursiveIteratorIterator($config)] as $file) {
         $path = substr($file->getPathname(), strlen(__DIR__) + 1);
         if ($file->isLink() || !$file->isFile() || !isset($installed[$path])
             || $installed[$path] !== hash_file('sha256', $file->getPathname())) {
-            throw new SetupError('Local configuration under config/ would be overwritten. Back it up and restore the original configuration before updating.');
+            $location = $file === $htaccess ? 'public/.htaccess' : 'config/';
+            throw new SetupError('Local configuration in '.$location.' would be overwritten. Back it up and restore the original configuration before updating.');
         }
     }
 

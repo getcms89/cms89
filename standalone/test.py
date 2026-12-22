@@ -247,12 +247,14 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
             assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
             assert vault.read_text() == "private sentinel" and not marker.exists()
             vault.unlink()
-            config = app / "config/bundles.php"
-            shipped = config.read_bytes()
-            config.write_bytes(shipped + b"\n// site override")
-            assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
-            assert config.read_bytes().endswith(b"// site override") and not marker.exists()
-            config.write_bytes(shipped)
+            for config in [app / "config/bundles.php", app / "public/.htaccess"]:
+                shipped = config.read_bytes()
+                custom = shipped + b"\n# site override\n"
+                config.write_bytes(custom)
+                assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+                assert config.read_bytes() == custom and not marker.exists()
+                assert token.exists() and json.loads(state.read_text()) == original
+                config.write_bytes(shipped)
             # Force a rename failure after vendor, config and public assets have switched.
             (app / "LICENSE").rename(storage / "held-license")
             assert "Could not move LICENSE" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)

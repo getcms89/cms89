@@ -19,7 +19,12 @@ Once a stable starter is tagged and listed on Packagist, use
 ## Finish installation once
 
 Point the HTTPS document root at **public/**. Keep **var/** private and writable by the
-application. Use SQLite or provide an empty database. Choose one setup method.
+application. Run Composer and CLI commands as the same account that runs PHP for the
+website. The setup key, site configuration and SQLite database are private to that
+account. On hosts with separate accounts, configure private shared access with default
+ACLs before installation. Never make these files world-readable.
+
+Use SQLite or provide an empty database. Choose one setup method.
 
 - **Browser** — Open `/setup` and paste the random key that Composer created in
   `var/setup.key`. Keep the key out of URLs and logs.
@@ -42,4 +47,4 @@ php bin/console cache:clear
 php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-Composer refreshes public assets automatically. FTP release ZIPs are for standalone installations only.
+Composer refreshes public assets automatically. Browser ZIP updates are for standalone installations only.

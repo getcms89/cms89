@@ -27,7 +27,13 @@ $keyFile = $storage.'/setup.key';
 $site = is_file($state) ? json_decode(file_get_contents($state), true, flags: JSON_THROW_ON_ERROR) : null;
 $installed = isset($site['version']);
 $cli = 'cli' === PHP_SAPI;
-// An interrupted FTP transfer must never turn a ZIP site into a Composer site.
+if ($installed && str_starts_with($site['database'], 'sqlite:') && (!is_file($storage.'/site.db') || !filesize($storage.'/site.db'))) {
+    http_response_code(503);
+    echo "The installed database is missing. Restore your backup.\n";
+    exit(1);
+}
+
+// A partial replacement must never boot a mixed release.
 $release = is_file(__DIR__.'/release.json') ? json_decode(file_get_contents(__DIR__.'/release.json'), true) : null;
 if (!isset($release['version'], $release['digest'])
     || ($installed && ('composer' === $site['version']) !== ('composer' === $release['version']))) {
@@ -37,6 +43,16 @@ if (!isset($release['version'], $release['digest'])
 }
 $zip = 'composer' !== $release['version'];
 
+$marker = $storage.'/update.pending';
+$pending = $installed && $zip && is_file($marker);
+if ($installed && $zip && ($pending
+    ? !hash_equals(trim(file_get_contents($marker)), hash_file('sha256', __DIR__.'/release.json'))
+    : $site['digest'] !== $release['digest'] || $site['version'] !== $release['version'])) {
+    http_response_code(503);
+    echo "Update interrupted. Restore the full backup.\n";
+    exit(1);
+}
+$uploading = $installed && $zip && !$pending;
 if ($installed && $cli && 'cms89:setup' === ($argv[1] ?? null)) {
     fwrite(STDERR, "CMS89 is already installed.\n");
     exit(1);
@@ -49,7 +65,7 @@ if (!$zip && !$installed && $cli && 'assets:install' === ($argv[1] ?? null)) {
     return;
 }
 
-if (!$installed || ($zip && ($site['digest'] !== $release['digest'] || $site['version'] !== $release['version'] || file_exists($keyFile)))) {
+if (!$installed || ($zip && ($pending || file_exists($keyFile)))) {
     if ($cli && 'cms89:setup' !== ($argv[1] ?? null)) {
         fwrite(STDERR, "Run php bin/console cms89:setup or finish setup in the browser first.\n");
         exit(1);

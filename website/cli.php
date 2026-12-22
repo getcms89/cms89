@@ -7,6 +7,7 @@ use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Output\ConsoleOutput;
 use Symfony\Component\Console\Question\Question;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\HttpFoundation\Request;
 
 $input = new ArgvInput();
 $io = new SymfonyStyle($input, new ConsoleOutput());
@@ -37,7 +38,10 @@ $url = $site['url'] ?? rtrim((string) $io->ask('Public site URL, including https
 if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('~^https?://[^/?#@]+$~D', $url)) {
     throw new UserFacingError('Enter an HTTP or HTTPS origin without a path.');
 }
-$answers = ['url' => $url];
+if ($zip && !str_starts_with($url, 'https://')) {
+    throw new UserFacingError('Enter the HTTPS address you will use for browser updates.');
+}
+$answers = ['url' => Request::create($url)->getSchemeAndHttpHost()];
 if (null === $site) {
     $answers['driver'] = $io->choice('Database', array_keys($drivers), array_key_first($drivers));
     if ('sqlite' !== $answers['driver']) {

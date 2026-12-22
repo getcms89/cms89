@@ -75,27 +75,29 @@ function checkKey(string $keyFile): void
     }
 }
 
-function checkUpload(string $digest): void
+function checkUpload(string $digest, string $root = __DIR__): array
 {
-    $manifest = file_get_contents(__DIR__.'/manifest.json');
+    $manifest = file_get_contents($root.'/manifest.json');
     if (!hash_equals($digest, hash('sha256', $manifest))) {
-        throw new SetupError('Upload the complete release again.');
+        throw new SetupError('The release manifest is incomplete.');
     }
     $files = json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
     foreach ($files as $path => $hash) {
-        if (!is_file(__DIR__.'/'.$path) || $hash !== hash_file('sha256', __DIR__.'/'.$path)) {
-            throw new SetupError('Incomplete upload. Check '.$path.' and use binary transfer mode.');
+        if (!is_file($root.'/'.$path) || $hash !== hash_file('sha256', $root.'/'.$path)) {
+            throw new SetupError('Incomplete upload. Check '.$path.'.');
         }
     }
-    foreach (['src', 'config', 'vendor', 'public/bundles'] as $dir) {
-        $iterator = new RecursiveDirectoryIterator(__DIR__.'/'.$dir, FilesystemIterator::SKIP_DOTS);
+    foreach (['src', 'config', 'vendor'] as $dir) {
+        $iterator = new RecursiveDirectoryIterator($root.'/'.$dir, FilesystemIterator::SKIP_DOTS);
         foreach (new RecursiveIteratorIterator($iterator) as $file) {
-            $name = substr($file->getPathname(), strlen(__DIR__) + 1);
+            $name = substr($file->getPathname(), strlen($root) + 1);
             if (!isset($files[$name])) {
-                throw new SetupError('Unexpected file in '.$dir.'. Replace this folder with the new release.');
+                throw new SetupError('Unexpected file in '.$dir.'. Check the release archive.');
             }
         }
     }
+
+    return $files;
 }
 
 function databaseUrl(array $fields): string
@@ -129,7 +131,7 @@ if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
         if (!$cli) {
             checkKey($keyFile);
         }
-        if ($zip) {
+        if ($zip && !$uploading) {
             checkUpload($release['digest']);
         }
         require __DIR__.'/vendor/autoload.php';
@@ -150,8 +152,18 @@ if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
             checkKey($keyFile);
         }
         $current = is_file($state) ? json_decode(file_get_contents($state), true, flags: JSON_THROW_ON_ERROR) : null;
-        if ($current !== $site || ($site && $site['url'] !== $url)) {
+        if ($current !== $site || ($zip && $pending !== is_file($marker)) || ($site && $site['url'] !== $url)) {
             throw new UserFacingError('Open setup again at your original site address.');
+        }
+        if ($pending && $request->files->has('release')) {
+            throw new SetupError('A release is already staged. Confirm the update without another upload.');
+        }
+        if ($uploading) {
+            require __DIR__.'/update.php';
+            uploadRelease($request->files->get('release'), $request->request->getString('checksum'), $site['version']);
+            // Boot the new dependencies in a fresh request before running migrations.
+            header('Location: /setup', true, 303);
+            exit;
         }
         if ($installed && version_compare($release['version'], $site['version'], '<')) {
             throw new UserFacingError('Downgrades require a full backup restore.');
@@ -206,6 +218,9 @@ if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
         $site['version'] = $release['version'];
         $site['digest'] = $release['digest'];
         $files->dumpFile($state, json_encode($site, JSON_THROW_ON_ERROR));
+        if ($pending) {
+            $files->remove($marker);
+        }
         $files->remove($keyFile);
         if ($cli) {
             fwrite(STDOUT, 'CMS89 is ready. Sign in at '.$site['url']."/login\n");

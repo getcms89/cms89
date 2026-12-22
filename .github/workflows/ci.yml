@@ -147,7 +147,7 @@ jobs:
           extensions: ctype, dom, exif, fileinfo, gd, iconv, mbstring, pdo_sqlite, zip
           tools: composer:v2
           coverage: none
-      - name: Build and exercise the FTP distribution
+      - name: Build and exercise browser ZIP updates
         run: |
           version=0.0.1-dev
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi
@@ -182,8 +182,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          sha256sum cms89.zip > cms89.zip.sha256
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" cms89.zip --clobber
+            gh release upload "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --clobber
           else
-            gh release create "$GITHUB_REF_NAME" cms89.zip --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --verify-tag --generate-notes
           fi

@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["composer", "install", "--no-dev", "--no-scripts", "--prefer-dist", "--no-interaction", "--no-progress"], cwd=app, check=True)
     subprocess.run(["php", "bin/console", "assets:install", "public"], cwd=app, check=True,
                    env={**os.environ, "APP_ENV": "prod", "APP_DEBUG": "0", "APP_SECRET": secrets.token_hex()})
-    # Composer links path packages back to the monorepo. Ship plain directories for FTP.
+    # Composer links path packages back to the monorepo. Ship plain directories.
     for package in (app / "vendor/cms89").iterdir():
         if package.is_symlink():
             src = package.resolve()
@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as work:
         shutil.rmtree(app / "var")
     for name in ("bootstrap.php", "setup.php", "form.php", "cli.php", "src/InstallSite.php", "public/.htaccess", "public/index.php", "bin/console"):
         shutil.copyfile(root / "website" / name, app / name)
+    shutil.copyfile(root / "standalone/update.php", app / "update.php")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         timestamp = time.localtime()[:6]
 

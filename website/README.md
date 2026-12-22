@@ -1,0 +1,50 @@
+# CMS89 website
+
+This starter installs the CMS core without optional plugins. Use PHP 8.4.1 or later, Composer 2
+and a PDO driver for SQLite, MySQL or PostgreSQL. Composer resolves the core from GitHub,
+preferring stable 0.4 releases and falling back to dev-main while in beta.
+
+## Create the project
+
+Run this from a clean CMS89 monorepo checkout until the package is published.
+
+```sh
+composer create-project --repository='{"type":"path","url":"./website","options":{"symlink":false,"versions":{"cms89/website":"dev-main"}}}' cms89/website ../my-site dev-main
+cd ../my-site
+```
+
+Once a stable starter is tagged and listed on Packagist, use
+`composer create-project cms89/website my-site` instead.
+
+## Finish installation once
+
+Point the HTTPS document root at **public/**. Keep **var/** private and writable by the
+application. Run Composer and CLI commands as the same account that runs PHP for the
+website. The setup key, site configuration and SQLite database are private to that
+account. On hosts with separate accounts, configure private shared access with default
+ACLs before installation. Never make these files world-readable.
+
+Use SQLite or provide an empty database. Choose one setup method.
+
+- **Browser** — Open `/setup` and paste the random key that Composer created in
+  `var/setup.key`. Keep the key out of URLs and logs.
+- **Terminal** — Run `php bin/console cms89:setup` and answer the prompts.
+  Enter the public origin including the scheme and any nonstandard port.
+
+Both paths create the first administrator and remove the key. Sign in at `/login`.
+The CLI refuses a second installation. The website ignores any replacement key and
+uses normal routing for `/setup` (404 on a fresh site). Installing the core bundle
+alone in an existing Symfony project adds no installer.
+
+## Update with Composer
+
+Back up the entire project and database together, including `var/site.json` (credentials
+and secret), uploads and the SQLite file if used. Keep the lockfile. During maintenance run
+
+```sh
+composer update 'cms89/*' --with-all-dependencies
+php bin/console cache:clear
+php bin/console doctrine:migrations:migrate --no-interaction
+```
+
+Composer refreshes public assets automatically. Browser ZIP updates are for standalone installations only.

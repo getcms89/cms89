@@ -1,0 +1,317 @@
+"""Exercise the standalone ZIP or the Composer project over HTTP."""
+from http.client import HTTPConnection
+from pathlib import Path
+from contextlib import contextmanager
+import hashlib
+import io
+import json
+import secrets
+import re
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import zipfile
+
+
+key = secrets.token_hex()
+fields = dict(key=key, driver="sqlite", name="Test journal", language="fr", timezone="Europe/Paris",
+              email="owner@example.com", password=secrets.token_hex(16))
+fields["confirm"] = fields["password"]
+driver = os.environ.get("TEST_DRIVER", "sqlite")
+if driver != "sqlite":
+    fields.update(driver=driver, host="127.0.0.1", port=os.environ["TEST_PORT"],
+                  dbname="cms89", user=os.environ["TEST_USER"], dbpassword=os.environ["TEST_PASSWORD"])
+cookies = {}
+
+
+def request(path, status, data=None, upload=None):
+    client = HTTPConnection("127.0.0.1", port, timeout=120)
+    headers = {"Content-Type": "application/x-www-form-urlencoded", "Origin": f"http://{host}", "Host": host,
+               "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())}
+    body = None if data is None else urllib.parse.urlencode(data)
+    if upload is not None:
+        boundary = secrets.token_hex()
+        headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+        body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                        for k, v in data.items())
+        body += f'--{boundary}\r\nContent-Disposition: form-data; name="release"; filename="cms89.zip"\r\n\r\n'.encode()
+        body += upload + f"\r\n--{boundary}--\r\n".encode()
+    client.request("GET" if data is None else "POST", path, body, headers)
+    response = client.getresponse()
+    for header, value in response.getheaders():
+        if header.lower() == "set-cookie":
+            name, content = value.split(";")[0].split("=", 1)
+            cookies[name] = content
+    body = response.read().decode()
+    client.close()
+    assert response.status == status, (path, response.status, body[-550:])
+    assert key not in body and fields["password"] not in body
+    if status == 303:
+        assert response.getheader("Location") == ("/setup" if upload is not None else "/login")
+    return body
+
+
+@contextmanager
+def serve(app, hostname=None):
+    global port, host
+    cookies.clear()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    host = hostname or f"127.0.0.1:{port}"
+    server = subprocess.Popen(["php", "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
+                               "-d", "upload_max_filesize=32M", "-d", "post_max_size=36M", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
+    try:
+        for attempt in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port)).close()
+                break
+            except ConnectionRefusedError:
+                time.sleep(.05)
+        yield
+    finally:
+        server.terminate()
+        server.wait()
+
+
+def sign_in():
+    login = request("/login", 200)
+    csrf = re.search('name="_csrf_token" value="([^"]+)"', login)[1]
+    request("/login", 302, {"_username": fields["email"], "_password": fields["password"], "_csrf_token": csrf})
+    request("/admin", 200)
+
+
+def check_project(work):
+    repository = {"type": "path", "url": "./website",
+                  "options": {"symlink": False, "versions": {"cms89/website": "dev-main"}}}
+    app = work / "website"
+    subprocess.run(["composer", "create-project", "--no-interaction", "--no-progress",
+                    "--repository=" + json.dumps(repository), "cms89/website", str(app), "dev-main"], check=True)
+    assert (app / "public/bundles/cms89cms/site.css").is_file()
+    for method in ["web", "cli"]:
+        if method == "cli":
+            # Use a fresh private data directory with the same installed dependencies.
+            (app / "var").rename(work / "web-site-data")
+            (app / "var").mkdir()
+        token = app / "var/setup.key"
+        state = app / "var/site.json"
+        setup = ["php", "bin/console", "cms89:setup"]
+        with serve(app, "example.org" if method == "cli" else None):
+            if method == "web":
+                assert "Install CMS89" in request("/setup", 200)
+                request("/setup", 422, dict(fields, key="wrong"))
+                request("/setup", 303, dict(fields, key=token.read_text()))
+            else:
+                answers = ["http://EXAMPLE.org:80", "sqlite", fields["name"], "fr", "Europe/Paris",
+                           fields["email"], fields["password"], fields["password"]]
+                run = subprocess.run(setup, cwd=app, input="\n".join(answers)+"\n", text=True, capture_output=True)
+                assert fields["password"] not in run.stdout + run.stderr
+                assert run.returncode == 0, run.stderr
+            assert not token.exists()
+            saved = state.read_bytes()
+            if method == "cli":
+                assert json.loads(saved)["url"] == "http://example.org"
+            db = app / "var/site.db"
+            backup = db.with_suffix(".backup")
+            db.rename(backup)
+            assert "Restore your backup" in request("/", 503)
+            migrate = ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction"]
+            assert subprocess.run(migrate, cwd=app).returncode != 0
+            assert not db.exists() and state.read_bytes() == saved
+            backup.rename(db)
+            request("/setup", 404)
+            token.write_text(key)
+            request("/setup?retry=1", 404)
+            request("/setup", 405, dict(fields, email="other@example.com"))
+            assert subprocess.run(setup, cwd=app, stdin=subprocess.DEVNULL).returncode != 0
+            assert state.read_bytes() == saved
+            assert "Test journal" in request("/login", 200)
+            sign_in()
+        print("Composer", method, "setup, lockout and administrator login passed")
+
+
+if sys.argv[1] == "--composer":
+    with tempfile.TemporaryDirectory() as work:
+        check_project(Path(work))
+    sys.exit(0)
+
+with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as release:
+    app = Path(work)
+    assert not any(name.startswith(("var/", "plugins/", "node_modules/", "vendor/phpunit/")) for name in release.namelist())
+    assert [name for name in release.namelist() if name.startswith("public/") and name.endswith(".php")] == ["public/index.php"]
+    for entry in release.infolist():
+        assert entry.date_time[0] > 1980  # ZIP tools can preserve timestamps used by OPcache.
+        assert entry.external_attr >> 16 == (0o100755 if entry.filename == "bin/console" else 0o100644)
+    assert "config/secrets/prod/prod.decrypt.private.php" not in release.namelist()
+    release.extractall(app)
+    storage = app / "var"
+    storage.mkdir()
+    token = storage / "setup.key"
+    state = storage / "site.json"
+    db = storage / "site.db"
+    with serve(app):
+        assert "setup.key" in request("/setup", 200)
+        token.write_text(key)
+        assert "Install CMS89" in request("/setup", 200)
+        assert "Check the key" in request("/setup", 422, dict(fields, key="incorrect"))
+        assert "do not match" in request("/setup", 422, dict(fields, confirm="mistake"))
+        assert not db.exists() and not state.exists()
+        if driver == "sqlite":
+            connection = sqlite3.connect(db)
+            connection.execute("CREATE TABLE unrelated (id INTEGER)")
+            assert "empty database" in request("/setup", 422, fields)
+            assert not state.exists()
+            connection.close()
+            db.unlink()
+        # Simulate the release before the Events migration. Updating must create its
+        # table while preserving the original administrator and site settings.
+        previous = json.loads((app / "release.json").read_text())
+        previous["version"] = "0.0.0"
+        if driver == "sqlite":
+            manifest = json.loads((app / "manifest.json").read_text())
+            migration = "vendor/cms89/events/migrations/Version20261221120640.php"
+            (app / migration).unlink()
+            del manifest[migration]
+            payload = json.dumps(manifest).encode()
+            (app / "manifest.json").write_bytes(payload)
+            previous.update(version="0.0.0", digest=hashlib.sha256(payload).hexdigest())
+        (app / "release.json").write_text(json.dumps(previous))
+        request("/setup", 303, fields)
+        assert not token.exists()
+        assert "Test journal" in request("/login", 200)
+        request("/admin", 302)
+        request("/setup", 404)
+        request("/setup", 405, fields)
+        original = json.loads(state.read_text())
+        assert original["secret"] and original["url"] == f"http://127.0.0.1:{port}"
+        if driver == "sqlite":
+            connection = sqlite3.connect(db)
+            assert connection.execute("SELECT email FROM identity_users").fetchall() == [(fields["email"],)]
+            assert not connection.execute("SELECT name FROM sqlite_master WHERE name='plugin_events'").fetchall()
+            before = {name: connection.execute(f'SELECT * FROM "{name}"').fetchall()
+                      for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                      if name not in ("doctrine_migration_versions", "sqlite_sequence")}
+            connection.close()
+        # An uploaded plugin survives the transfer outside the release directories.
+        plugin = app / "plugins" / ("a" * 32)
+        (plugin / "src").mkdir(parents=True)
+        (plugin / "public").mkdir()
+        (plugin / "src/SampleBundle.php").write_text(
+            r"<?php namespace Example; final class SampleBundle extends \Symfony\Component\HttpKernel\Bundle\Bundle {}")
+        (plugin / "plugin.json").write_text(json.dumps({
+            "id": "sample", "bundle": "Example\\SampleBundle", "version": "1.0.0"}))
+        (plugin / "composer.json").write_text(json.dumps({
+            "name": "example/sample", "type": "symfony-bundle", "require": {"cms89/plugin-api": "^1.0"}, "autoload": {"psr-4": {"Example\\": "src/"}}}))
+        (plugin / "public/site.css").write_text("body { color: blue }")
+        old_assets = app / "public/bundles/sample"
+        old_assets.mkdir()
+        (old_assets / "site.css").write_text("old copy")
+        (app / "plugins/installed.json").write_text(json.dumps({"sample": {
+            "bundle": "Example\\SampleBundle", "namespace": "Example\\", "package": "example/sample",
+            "directory": plugin.name, "version": "1.0.0"}}))
+        sentinel = storage / "images_prod" / "example.txt"
+        sentinel.parent.mkdir(exist_ok=True)
+        sentinel.write_text("Preserved upload")
+        token.write_text(key)
+        request("/", 503)
+        marker = storage / "update.pending"
+        marker.write_text("interrupted")
+        request("/", 503)
+        request("/setup", 503, {"key": key})
+        assert subprocess.run(["php", "bin/console", "about"], cwd=app).returncode != 0
+        marker.unlink()
+        assert "Upload a release" in request("/setup", 200)
+        archive = Path(sys.argv[1]).read_bytes()
+        checksum = hashlib.sha256(archive).hexdigest()
+        assert "Check the key" in request("/setup", 422, {"key": "wrong", "checksum": checksum}, archive)
+        assert "does not match" in request("/setup", 422, {"key": key, "checksum": "0"*64}, archive)
+        invalid = io.BytesIO()
+        with zipfile.ZipFile(invalid, "w") as bad:
+            bad.writestr("release.json", release.read("release.json"))
+            bad.writestr("../site.json", "bad")
+        corrupt = invalid.getvalue()
+        assert "Invalid release archive" in request("/setup", 422, {
+            "key": key, "checksum": hashlib.sha256(corrupt).hexdigest()}, corrupt)
+        assert json.loads((app / "release.json").read_text()) == previous
+        assert not marker.exists() and token.exists()
+        if driver == "sqlite":
+            # Reject local files and edits before replacing any shipped directory.
+            vault = app / "config/secrets/prod/prod.decrypt.private.php"
+            vault.parent.mkdir(parents=True, exist_ok=True)
+            vault.write_text("private sentinel")
+            assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+            assert vault.read_text() == "private sentinel" and not marker.exists()
+            vault.unlink()
+            for config in [app / "config/bundles.php", app / "public/.htaccess"]:
+                shipped = config.read_bytes()
+                custom = shipped + b"\n# site override\n"
+                config.write_bytes(custom)
+                assert "Local configuration" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+                assert config.read_bytes() == custom and not marker.exists()
+                assert token.exists() and json.loads(state.read_text()) == original
+                config.write_bytes(shipped)
+            # Force a rename failure after vendor, config and public assets have switched.
+            (app / "LICENSE").rename(storage / "held-license")
+            assert "Could not move LICENSE" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+            assert not marker.exists() and not (app / migration).exists()
+            assert (old_assets / "site.css").read_text() == "old copy"
+            assert json.loads(state.read_text()) == original
+            (storage / "held-license").rename(app / "LICENSE")
+        (app / ".env.local").write_text("# Private configuration")
+        request("/setup", 303, {"key": key, "checksum": checksum}, archive)
+        assert "already staged" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+        assert marker.exists() and json.loads(state.read_text()) == original
+        assert (app / ".env.local").read_text() == "# Private configuration"
+        request("/", 503)
+        saved = state.read_bytes()
+        state.rename(storage / "held-site.json")
+        assert "Restore the full backup" in request("/setup", 503)
+        request("/setup", 503, fields)
+        blocked = subprocess.run(["php", "bin/console", "cms89:setup", "--prepare"], cwd=app,
+                                 capture_output=True, text=True)
+        assert blocked.returncode != 0 and "Restore the full backup" in blocked.stdout
+        assert not state.exists() and token.exists() and marker.exists()
+        (storage / "held-site.json").rename(state)
+        stale = app / "config/packages/removed.yaml"
+        stale.write_text("# Old configuration")
+        assert "Unexpected file" in request("/setup", 422, {"key": key})
+        stale.unlink()
+        (app / "vendor/composer/autoload_real.php").unlink()
+        assert "Incomplete upload" in request("/setup", 422, {"key": key})
+        release.extract("vendor/composer/autoload_real.php", app)
+        assert "Finish your update" in request("/setup", 200)
+        request("/setup", 422, {"key": "wrong"})
+        assert token.exists() and json.loads(state.read_text()) == original
+        # Plugin validation can stop Doctrine with a nonzero exit and no exception.
+        (plugin / "composer.json").rename(plugin / "held.json")
+        failure = request("/setup", 422, {"key": key})
+        reason = "Include valid plugin.json and composer.json"
+        assert "Migration failed" in failure and reason not in failure
+        log = (storage / "php-errors.log").read_text()
+        assert "CMS89 migration failed" in log and reason in log
+        assert all(secret not in log for secret in [key, original["secret"], original["database"], fields["password"]])
+        assert marker.exists() and token.exists() and state.read_bytes() == saved
+        request("/", 503)
+        (plugin / "held.json").rename(plugin / "composer.json")
+        request("/setup", 303, dict(fields, email="other@example.com"))
+        assert not token.exists()
+        assert not marker.exists()
+        assert json.loads(state.read_text()) == {**original, **json.loads(release.read("release.json"))}
+        assert (app / "public/bundles/sample/site.css").read_bytes() == (plugin / "public/site.css").read_bytes()
+        assert sentinel.read_text() == "Preserved upload"
+        if driver == "sqlite":
+            connection = sqlite3.connect(db)
+            assert connection.execute("SELECT count(*) FROM plugin_events").fetchone() == (0,)
+            for name, rows in before.items():
+                assert connection.execute(f'SELECT * FROM "{name}"').fetchall() == rows, name
+            connection.close()
+        token.write_text(key)
+        assert "newer" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
+        token.unlink()
+        sign_in()
+        print(driver, "standalone installation, browser ZIP update and administrator login passed")

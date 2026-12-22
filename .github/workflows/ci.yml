@@ -137,8 +137,54 @@ jobs:
             exit 1
           fi
 
+  standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, dom, exif, fileinfo, gd, iconv, mbstring, pdo_sqlite, zip
+          tools: composer:v2
+          coverage: none
+      - name: Build and exercise browser ZIP updates
+        run: |
+          version=0.0.1-dev
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi
+          python3 standalone/build.py "$version"
+          python3 standalone/test.py var/cms89.zip
+      - name: Exercise Composer create-project with web and CLI setup
+        run: python3 standalone/test.py --composer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone
+          path: var/cms89.zip
+          compression-level: 0
+
   publish:
     if: github.event_name == 'push' && !github.event.deleted
-    needs: [php, php-postgresql, php-mysql, frontend]
+    needs: [php, php-postgresql, php-mysql, frontend, standalone]
     uses: ./.github/workflows/split.yml
     secrets: inherit
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone
+      - name: Attach the tested ZIP to the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum cms89.zip > cms89.zip.sha256
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --verify-tag --generate-notes
+          fi

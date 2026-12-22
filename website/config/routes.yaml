@@ -1,0 +1,10 @@
+_security:
+    resource: security.route_loader
+    type: service
+mcp:
+    # Import the HTTP routes for the configured MCP servers.
+    resource: .
+    type: mcp
+# The CMS routes end with the site's page routes, so import them after your own.
+cms89:
+    resource: '@Cms89CmsBundle/config/routes.php'

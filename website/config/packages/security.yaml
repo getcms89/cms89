@@ -1,0 +1,50 @@
+security:
+    password_hashers:
+        Cms89\Cms\Identity\Infrastructure\Security\SecurityUser: auto
+    role_hierarchy:
+        ROLE_ADMIN: [ROLE_EDITOR]
+        ROLE_EDITOR: [ROLE_USER]
+    providers:
+        cms_users:
+            id: Cms89\Cms\Identity\Infrastructure\Security\UserProvider
+    firewalls:
+        # AI apps reach the MCP endpoint with a bearer token; a 401 tells them where to sign in.
+        mcp:
+            pattern: ^/mcp(?:/|$)
+            stateless: true
+            provider: cms_users
+            access_token:
+                token_handler: Cms89\Cms\Mcp\Infrastructure\Security\ConnectionTokens
+                failure_handler: Cms89\Cms\Mcp\Infrastructure\Security\BearerChallenge
+            entry_point: Cms89\Cms\Mcp\Infrastructure\Security\BearerChallenge
+        main:
+            lazy: true
+            provider: cms_users
+            login_throttling:
+                max_attempts: 5
+                interval: '1 minute'
+            form_login:
+                login_path: cms89_login
+                check_path: cms89_login
+                enable_csrf: true
+                default_target_path: admin_home
+                success_handler: Cms89\Cms\Identity\Infrastructure\Security\LoginSuccessHandler
+            remember_me:
+                secret: '%kernel.secret%'
+                name: CMS89REMEMBERME
+                lifetime: 2592000 # Thirty days; only when explicitly requested.
+                secure: auto
+                httponly: true
+                samesite: lax
+                signature_properties: [password, version]
+            logout:
+                path: cms89_logout
+                target: cms89_home
+                enable_csrf: true
+    access_control:
+        - { path: '^/mcp(?:/|$)', roles: ROLE_EDITOR }
+        - { path: '^/account(?:/|$)', roles: ROLE_USER }
+        - { path: '^/admin/comments(?:/|$)', roles: ROLE_ADMIN }
+        - { path: '^/admin/users(?:/|$)', roles: ROLE_ADMIN }
+        - { path: '^/admin/site(?:/|$)', roles: ROLE_ADMIN }
+        - { path: '^/admin(?:/|$)', roles: ROLE_EDITOR }

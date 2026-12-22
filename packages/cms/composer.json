@@ -3,10 +3,10 @@
     "description": "CMS89: a modular content management system for Symfony, with pages, a blog, media, themes, comments, an MCP server for AI editors, and plugins.",
     "type": "symfony-bundle",
     "license": "GPL-3.0-or-later",
-    "homepage": "https://github.com/getcms89/cms89",
+    "homepage": "https://github.com/getcms89/cms",
     "support": {
         "issues": "https://github.com/getcms89/cms89/issues",
-        "source": "https://github.com/getcms89/cms89/tree/main/packages/cms"
+        "source": "https://github.com/getcms89/cms"
     },
     "keywords": [
         "cms",

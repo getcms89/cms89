@@ -171,20 +171,17 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
     needs: publish
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: standalone
-      - name: Attach the tested ZIP to the tagged release
+      - name: Publish the tested ZIP on getcms89/cms
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.CMS_RELEASE_TOKEN }}
+          GH_REPO: getcms89/cms
         run: |
+          : "${GH_TOKEN:?Set CMS_RELEASE_TOKEN to publish releases on getcms89/cms}"
           sha256sum cms89.zip > cms89.zip.sha256
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --verify-tag --generate-notes
-          fi
+          gh release create "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --verify-tag \
+            --title "CMS89 $GITHUB_REF_NAME" \
+            --notes "Download **cms89.zip** and **cms89.zip.sha256** for installation or updates. The source archives contain only the Symfony bundle. [Installation and update guide](https://github.com/getcms89/cms/blob/$GITHUB_REF_NAME/docs/standalone.md)"

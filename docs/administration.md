@@ -1,5 +1,7 @@
 # Site administration
 
+To install or update the whole CMS on a standalone site, follow the [standalone guide](../packages/cms/docs/standalone.md). The plugin and theme upload screens each accept only their own package type.
+
 ## Analytics
 
 Enable [Analytics](../packages/analytics) in **Extensions → Plugins**. Administrators

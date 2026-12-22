@@ -6,10 +6,11 @@ No analytics service or geolocation service is required.
 
 ## Installation
 
-Install the bundle through Symfony Flex and install its public assets.
+On a standalone site, skip directly to enabling the bundled plugin. For a Symfony Flex app with the CMS installed, run the following commands.
 
 ```sh
-composer require cms89/consent
+composer config repositories.consent vcs https://github.com/getcms89/consent
+composer require "cms89/consent:^0.4 || dev-main"
 php bin/console assets:install public
 ```
 

@@ -30,7 +30,17 @@ with tempfile.TemporaryDirectory() as work:
             raise RuntimeError(f"Unexpected symlink {name}")
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, app / name)
-    subprocess.run(["composer", "install", "--no-dev", "--no-scripts", "--prefer-dist", "--no-interaction", "--no-progress"], cwd=app, check=True)
+
+    # Path packages inherit the development branch in the monorepo lockfile.
+    lockfile = app / "composer.lock"
+    lock = json.loads(lockfile.read_text())
+    for package in lock["packages"]:
+        if package["name"].startswith("cms89/") and package["dist"]["type"] == "path":
+            package["version"] = version
+    lockfile.write_text(json.dumps(lock))
+
+    subprocess.run(["composer", "install", "--no-dev", "--no-scripts", "--prefer-dist", "--no-interaction", "--no-progress"],
+                   cwd=app, check=True, env={**os.environ, "COMPOSER_ROOT_VERSION": version})
     subprocess.run(["php", "bin/console", "assets:install", "public"], cwd=app, check=True,
                    env={**os.environ, "APP_ENV": "prod", "APP_DEBUG": "0", "APP_SECRET": secrets.token_hex()})
     # Composer links path packages back to the monorepo. Ship plain directories.

@@ -1,36 +1,37 @@
 # Install CMS89 on shared hosting
 
-Use the **cms89.zip** asset on a [CMS89 release](https://github.com/getcms89/cms89/releases). GitHub's source archives omit dependencies. The standalone ZIP includes production PHP dependencies, compiled assets and the bundled plugins. It needs no Composer, Node.js or shell access on the host.
+Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms89/cms](https://github.com/getcms89/cms/releases). Skip older tags without these assets. GitHub's source archives omit dependencies. The standalone ZIP includes production PHP dependencies, compiled assets and the bundled plugins. It needs no Composer, Node.js or shell access on the host.
 
 ## Before you start
 
-- Choose a single-server PHP host with HTTPS, PHP 8.4.1 or later and the extensions listed in the [requirements](../packages/cms/README.md#requirements). Enable PDO with SQLite, MySQL or PostgreSQL. For a database server, create a dedicated empty database and a user allowed to run migrations.
+- Choose a single-server PHP host with HTTPS, PHP 8.4.1 or later and the extensions listed in the [requirements](../README.md#requirements). Enable PDO with SQLite, MySQL or PostgreSQL. For a database server, create a dedicated empty database and a user allowed to run migrations.
 - The domain must serve **only the public/ directory**, at the root of the domain. Keep everything else outside the web root, including the ZIP. Stop if your hosting plan cannot do this. Apache needs permission to use the included `.htaccess` with `FallbackResource`. On other servers route missing files to `public/index.php`. PHP must see the real HTTPS scheme and hostname.
-- Extract the ZIP with your hosting file manager, including hidden files. Allow enough space for about 11,000 files, the site data, cache and backups.
+- Verify the ZIP with a SHA-256 tool before uploading. For example, run `sha256sum -c cms89.zip.sha256` in the download folder. Stop if the checksum differs.
+- Allow enough space for about 11,000 files, the site data, cache and backups.
 
 ## First installation
 
-1. Extract the archive into an empty private folder. Create a writable `var/` alongside `public/`. PHP needs write access to `var/` for setup. Browser updates also require write access to shipped files. Keep its contents private.
+1. Extract the archive with your hosting file manager or extract it locally and transfer the contents over SFTP or FTPS in binary mode. Use an empty private directory and include hidden files such as `.env` and `public/.htaccess`. Create a writable `var/` alongside `public/`. PHP needs write access to `var/` for setup. Browser updates also require write access to shipped files. Keep its contents private.
 2. Generate a random string of at least 32 characters in your password manager. Save it as the only line of `var/setup.key` in plain text. Use a different password for your administrator account. The key proves that you control the hosting account.
 3. Open `https://your-domain.example/setup` at the final address. The installer uses this address as the site URL. Fix any reported requirements, enter your key and choose a database. SQLite stores its database in `var/site.db`. For MySQL or PostgreSQL enter the connection details from the host.
 4. Choose the site name, language and time zone. Enter the first administrator's email and password. Select **Install CMS89**. Successful setup removes the key, closes the installer and sends you to sign in. Choose a homepage in **Workspace → Overview**.
 
-Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use a private `.env.local` for overrides such as mail delivery. See [production configuration](../packages/cms/README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
+Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use a private `.env.local` for overrides such as mail delivery. See [production configuration](../README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
 
 ## Update a standalone site in the browser
 
-This is for installations from **cms89.zip**. Use [Composer updates](../website/README.md#update-with-composer) for the website starter. Existing Symfony applications keep their own deployment process.
+This is for installations from **cms89.zip**. Use Composer updates for the website starter. Existing Symfony applications keep their own deployment process.
 
 ### Before updating
 
-- Download **cms89.zip** and **cms89.zip.sha256** from the same newer [official release](https://github.com/getcms89/cms89/releases). Copy the first 64 characters of the checksum file. Get the checksum directly from the official release. A checksum supplied with an untrusted archive cannot establish its origin.
+- Download **cms89.zip** and **cms89.zip.sha256** from the same newer [official release](https://github.com/getcms89/cms/releases). Copy the first 64 characters of the checksum file. Get the checksum directly from the official release. A checksum supplied with an untrusted archive cannot establish its origin.
 - Check the new release requirements. PHP must be able to replace the shipped application files, including those under `public/`. Keep the installation on one filesystem. Allow room for the uploaded archive and a second extracted copy. Allow at least 32 MB per upload, a larger POST limit and enough execution time to extract and verify the release. If OPcache is enabled, allow timestamp checks and per-file invalidation.
 - Keep custom files out of `bin/`, `config/`, `src/`, `vendor/` and `public/bundles/`. Those directories belong to the distribution. Setup stops before replacement if it finds added or modified files under `config/`, including a local secrets vault, or a changed `public/.htaccess`. Back up local files and move application overrides to `.env.local` or the hosting environment. If your host added Apache directives, ask the host how to keep them in effect before restoring the original `public/.htaccess` and retrying. Setup keeps `plugins/` and rebuilds uploaded plugin assets from it.
 
 ### Install the release
 
 1. Pause workers and scheduled jobs. Use your hosting file manager to create a fresh private `var/setup.key` as for installation. Check that the homepage reports maintenance and wait for in-flight requests to finish.
-2. Back up the entire installation and database together, including private files and any external database. A [content archive](backups.md) alone excludes accounts and secrets. Keep a restorable copy outside the web root.
+2. Back up the entire installation and database together, including private files and any external database. A [content archive](https://github.com/getcms89/cms89/blob/main/docs/backups.md) alone excludes accounts and secrets. Keep a restorable copy outside the web root.
 3. Open `/setup` at the original HTTPS address. Enter the key, choose **cms89.zip**, paste the checksum and select **Upload CMS89**. Keep the ZIP intact. The updater verifies it in a private directory before replacing the shipped files.
 4. On **Finish your update**, confirm the version and enter the key again. Select **Update CMS89**. This request runs pending migrations using the new code and existing database, then closes setup. Check login, pages, search, plugins and media before restarting workers and schedules.
 

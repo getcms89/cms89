@@ -149,6 +149,13 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert entry.external_attr >> 16 == (0o100755 if entry.filename == "bin/console" else 0o100644)
     assert "config/secrets/prod/prod.decrypt.private.php" not in release.namelist()
     release.extractall(app)
+    version = json.loads(release.read("release.json"))["version"]
+    installed = json.loads(subprocess.check_output([
+        "php", "-r", r'require "vendor/autoload.php"; echo json_encode(Composer\InstalledVersions::getRawData()["versions"]);'
+    ], cwd=app))
+    for manifest in (Path(__file__).resolve().parents[1] / "packages").glob("*/composer.json"):
+        name = json.loads(manifest.read_text())["name"]
+        assert installed[name]["pretty_version"] == version, name
     storage = app / "var"
     storage.mkdir()
     token = storage / "setup.key"

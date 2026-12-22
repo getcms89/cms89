@@ -1,10 +1,19 @@
-# CMS89 for Symfony
+# CMS89
+
+## Install CMS89
+
+- **Shared hosting or FTP** — Download **cms89.zip** and **cms89.zip.sha256** from [Releases](https://github.com/getcms89/cms/releases). Follow the [web installer and browser update guide](docs/standalone.md). The ZIP includes dependencies and bundled plugins.
+- **Symfony with Composer** — Follow the [bundle instructions](#install-the-bundle) below. Manage updates with Composer. The separate `cms89/website` starter with browser and CLI setup is still in development.
+
+GitHub's automatic source archives contain only the bundle. Choose a release with the **cms89.zip** asset for a complete site.
+
+## Symfony bundle
 
 `cms89/cms` is a content management system packaged as a Symfony bundle. Editors write pages and posts in a block editor with autosave, revisions and scheduled publishing, and manage media, navigation, themes and comments. AI editors can connect over MCP, and optional plugins add features such as contact forms, events or classifieds.
 
 The CMS owns the whole site: it serves `/`, `/blog` (or wherever the Blog page is moved), `/search`, `/login`, `/account` and `/admin`. Install it in a new Symfony app.
 
-CMS89 is free software under the GNU General Public License v3.0 or later. It is developed in the [CMS89 monorepo](https://github.com/getcms89/cms89); this repository is a read-only copy for Composer.
+CMS89 is free software under the GNU General Public License v3.0 or later. It is developed in the [CMS89 monorepo](https://github.com/getcms89/cms89). The [core repository](https://github.com/getcms89/cms) hosts the Composer package and standalone releases.
 
 ## Requirements
 
@@ -12,14 +21,17 @@ CMS89 is free software under the GNU General Public License v3.0 or later. It is
 - Symfony 8.2.
 - SQLite, PostgreSQL or MySQL.
 
-## Install
+## Install the bundle
+
+During beta, Composer can fetch packages directly from their GitHub repositories. The commands below allow the development branch until a compatible 0.4 release is available. The bundle alone does not add a `/setup` installer.
 
 1. Create the app and require the bundle. Symfony Flex registers `Cms89CmsBundle` and the bundles it depends on.
 
    ```sh
    symfony new my-site --version=8.2
    cd my-site
-   composer require cms89/cms
+   composer config repositories.cms89 vcs https://github.com/getcms89/cms
+   composer require "cms89/cms:^0.4 || dev-main"
    ```
 
 2. Import the CMS routes at the end of `config/routes.yaml`. The CMS ends with the site's page routes, so it must come after your own routes.
@@ -108,10 +120,11 @@ Sign in at `/login`. **Workspace → Overview** walks you through choosing a hom
 
 ## Plugins
 
-Plugins are separate packages. Require one, run its migrations, then enable it under **Extensions → Plugins**:
+The standalone ZIP already includes the bundled plugins. In a Composer site, plugins are separate packages. Require one, run its migrations, then enable it under **Extensions → Plugins**:
 
 ```sh
-composer require cms89/contact-form
+composer config repositories.contact-form vcs https://github.com/getcms89/contact-form
+composer require "cms89/contact-form:^0.4 || dev-main"
 php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
@@ -153,15 +166,17 @@ Flex removes the bundle from `config/bundles.php`, and Composer clears the cache
 
 ## Production
 
+**Standalone sites** get `APP_SECRET` and `DEFAULT_URI` from `var/site.json` during setup. Keep that file private and use [browser updates](docs/standalone.md#update-a-standalone-site-in-the-browser). The manual secret, URL and Composer steps below apply to custom Symfony apps.
+
 - Set a unique `APP_SECRET` in the secrets vault or local environment before starting production. The development placeholder stops production boot. Rotating the secret invalidates existing signed previews and remember-me cookies. Plan to issue new links and have users sign in again.
 - Set `DEFAULT_URI` to the public site URL, including its scheme and any nonstandard port. Production requests must match that origin. If you serve aliases, configure Symfony's `framework.trusted_hosts` with an explicit allowlist. OAuth and MCP require the canonical origin even then. Behind a reverse proxy, trust only its actual addresses and configure the forwarded headers it sets.
 - Configure a shared Symfony Lock store on all web and worker hosts in a multi-server deployment. Local file locks coordinate only processes using the same filesystem.
 - Keep `var/` on durable storage: it holds uploads, installed themes, plugin secrets and backups.
-- A new site sends no email: `MAILER_DSN` starts as `null://null`, and the sender defaults to the placeholder `CMS89 <no-reply@example.test>`. Before opening registration, set `MAILER_DSN`, `MAILER_FROM` and `DEFAULT_URI` in `.env.local` (see [Members and account emails](https://github.com/getcms89/cms89/blob/main/docs/administration.md#members-and-account-emails)).
+- A new site sends no email: `MAILER_DSN` starts as `null://null`, and the sender defaults to the placeholder `CMS89 <no-reply@example.test>`. Before opening registration, set `MAILER_DSN` and `MAILER_FROM` in `.env.local` (see [Members and account emails](https://github.com/getcms89/cms89/blob/main/docs/administration.md#members-and-account-emails)).
 - Scheduled posts and pages go live during normal site visits. For exact timing on a quiet site, also run `php bin/console cms89:publish-due --env=prod` every minute from cron (see [Publishing](https://github.com/getcms89/cms89/blob/main/docs/publishing.md)).
 - If you use the AI moderation plugin, keep a worker running: `php bin/console messenger:consume ai_moderation --time-limit=3600`.
 - Before updating, back up the full database, files, configuration, secrets and current release. Test the restore. A CMS content archive excludes accounts, credentials and plugin data.
-- Update the CMS and plugins together, run migrations once and clear the cache. Keep the tables and migration records of removed plugins.
+- **Composer sites only** — Update the CMS and plugins together, run migrations once and clear the cache. Keep the tables and migration records of removed plugins.
 
   ```sh
   composer update "cms89/*"

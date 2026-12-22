@@ -198,5 +198,11 @@ and exercises setup, maintenance, checksum rejection, a browser ZIP update and a
 Run `python3 standalone/test.py --composer` to install the [website starter](../website/README.md)
 using a local Composer path repository and exercise both setup methods. The starter lives
 outside `packages/` so it does not participate in automatic bundle publishing.
-CI builds the ZIP and tests both distribution paths on every PR. Version tags attach the tested ZIP and its SHA-256 checksum to GitHub Releases
-after package publication succeeds. See the [hosting guide](standalone.md).
+
+### Publish a version
+
+1. Before tagging, configure `CMS_RELEASE_TOKEN` in the [monorepo Actions secrets](https://github.com/getcms89/cms89/settings/secrets/actions). Use a fine-grained GitHub token limited to `getcms89/cms` with **Contents** read and write. The default workflow token is scoped to the monorepo. The split deploy keys cover Git pushes only.
+2. Push a version tag such as `v0.4.0` on the reviewed commit in `getcms89/cms89`. CI tests the ZIP and both Composer setup paths, then publishes matching tags to every package repository.
+3. After all splits succeed, CI uses the tested artifact to create a [getcms89/cms release](https://github.com/getcms89/cms/releases) on the existing core tag. Download both `cms89.zip` and `cms89.zip.sha256` and run `sha256sum -c cms89.zip.sha256`. Follow the [hosting guide](../packages/cms/docs/standalone.md) for a final installation check.
+
+If publishing fails, check for an incomplete draft on the core repository before retrying the failed job. Preserve published assets. Ship corrections under a new version.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Application;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\DeletePost;
 use Cms89\Cms\Blog\Application\EditPosts;
@@ -40,6 +41,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 final class CommentManagementTest extends KernelTestCase
 {
+    use CreatesDocuments;
+
     private string $database;
     private EntityManager $em;
     private PostRepository $posts;
@@ -93,13 +96,6 @@ final class CommentManagementTest extends KernelTestCase
             TestDatabase::isolatedSqlite($this->database),
             self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
         );
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
-        ]];
     }
 
     public function testSubmissionsStorePlainTextAndThePublicNameButAlwaysStartPending(): void

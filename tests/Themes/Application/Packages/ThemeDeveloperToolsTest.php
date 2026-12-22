@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Application\Packages;
 
+use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
 use Cms89\Cms\Themes\Contracts\ThemeInvalid;
 use Cms89\Cms\Themes\Infrastructure\Packages\DirectoryThemeCatalog;
 use Cms89\Cms\Themes\Infrastructure\Packages\DirectoryThemeDeveloperTools;
@@ -42,7 +43,7 @@ final class ThemeDeveloperToolsTest extends KernelTestCase
         $this->files = new Filesystem();
         $routes = new RouteCollection();
         $routes->add('theme_asset', new Route('/themes/{id}/{fingerprint}/{path}'));
-        $this->validator = new ValidatedThemeTemplates(new ThemeSandboxFactory(new ThemeAssets(new UrlGenerator($routes, new RequestContext())), $this->directory.'/cache'));
+        $this->validator = new ValidatedThemeTemplates(new ThemeSandboxFactory(new ThemeAssets(new UrlGenerator($routes, new RequestContext())), $this->directory.'/cache'), self::getContainer()->get(ThemeAreaConfiguration::class));
         $this->locks = new LockFactory(new InMemoryStore());
         $this->tools = new DirectoryThemeDeveloperTools(new ThemeManifest(), $this->validator, $this->files, $this->locks);
         $this->fixture($this->source);
@@ -65,6 +66,18 @@ final class ThemeDeveloperToolsTest extends KernelTestCase
         $this->files->dumpFile($this->source.'/templates/page.html.twig', '{{ constant("PHP_VERSION") }}');
         self::assertSame(Command::FAILURE, $command->execute(['source' => $this->source], ['interactive' => false]));
         self::assertStringContainsString('not allowed', $command->getDisplay());
+    }
+
+    public function testValidatorRejectsUnavailableAreaBlocks(): void
+    {
+        $path = $this->source.'/theme.json';
+        $manifest = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        $manifest['areas']['sidebar'] = ['label' => 'Sidebar', 'allowedBlocks' => ['missing.block'], 'maxBlocks' => 1];
+        $this->files->dumpFile($path, json_encode($manifest, JSON_THROW_ON_ERROR));
+
+        $command = new CommandTester(new ValidateThemeCommand($this->tools));
+        self::assertSame(Command::FAILURE, $command->execute(['source' => $this->source]));
+        self::assertStringContainsString('block is not available', $command->getDisplay());
     }
 
     public function testPackCommandCreatesAnUploadableZipContainingOnlyValidatedThemeFiles(): void

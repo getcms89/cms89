@@ -110,6 +110,8 @@ named data-provider cases to manual exception loops or unconditional assertions.
 npm ci
 npm run check
 npm test
+npx playwright-core install --no-shell chromium
+npm run test:browser
 npm run build
 ```
 

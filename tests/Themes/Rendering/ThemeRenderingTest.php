@@ -6,7 +6,10 @@ namespace App\Tests\Themes\Rendering;
 
 use Cms89\Cms\Site\Contracts\SiteIdentity;
 use Cms89\Cms\Site\Contracts\SiteIdentityProvider;
+use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
 use Cms89\Cms\Themes\Application\ThemeManager;
+use Cms89\Cms\Themes\Application\ThemeSidebarAssignments;
+use Cms89\Cms\Themes\Application\ThemeSidebarConfiguration;
 use Cms89\Cms\Themes\Contracts\CurrentTheme;
 use Cms89\Cms\Themes\Contracts\Theme;
 use Cms89\Cms\Themes\Contracts\ThemeCatalog;
@@ -36,6 +39,7 @@ final class ThemeRenderingTest extends KernelTestCase
     private string $directory;
     private ThemeSandboxFactory $factory;
     private ThemeAssets $assets;
+    private ValidatedThemeTemplates $validator;
 
     protected function setUp(): void
     {
@@ -48,6 +52,7 @@ final class ThemeRenderingTest extends KernelTestCase
         $routes->add('theme_asset', new Route('/theme/{id}/{fingerprint}/{path}', requirements: ['path' => '.+']));
         $this->assets = new ThemeAssets(new UrlGenerator($routes, new RequestContext()));
         $this->factory = new ThemeSandboxFactory($this->assets, $this->directory.'/cache');
+        $this->validator = new ValidatedThemeTemplates($this->factory, self::getContainer()->get(ThemeAreaConfiguration::class));
     }
 
     protected function tearDown(): void
@@ -76,7 +81,7 @@ final class ThemeRenderingTest extends KernelTestCase
         $theme = $this->theme(['templates/post-card.html.twig' => '<a aria-label="{{ \'Read %title%\'|trans({\'%title%\': post.title}) }}">{{ \'Read more\'|trans }}</a> {{ \'%minutes% min read\'|trans({\'%minutes%\': 4}) }}|{{ post.subtitle|trans }}|{{ \'By %author% in %topic%\'|trans({\'%author%\': slots.author, \'%topic%\': post.topic}) }}'], ['post-card' => 'templates/post-card.html.twig'], translations: [
             'fr' => ['Read %title%' => 'Lire « %title% »', 'Read more' => 'Lire la suite', 'By %author% in %topic%' => 'Par %author% dans %topic%'],
         ]);
-        (new ValidatedThemeTemplates($this->factory))->validate($theme);
+        $this->validator->validate($theme);
         // An unset setting translates to nothing. A slot keeps its HTML in a parameter, and other values are still escaped.
         $data = ['post' => ['title' => '<b>Été</b>', 'subtitle' => null, 'topic' => '<i>Fêtes</i>']];
         $author = ['author' => '<a href="/authors/ana">Ana</a>'];
@@ -89,7 +94,7 @@ final class ThemeRenderingTest extends KernelTestCase
         $theme = $this->theme([
             'templates/record.html.twig' => '{% if record.kind == "directory-entry" %}<aside class="{{ record.layout }}">{{ slots.practical }}</aside>{% else %}{{ slots.content }}{% endif %}',
         ], ['record' => 'templates/record.html.twig']);
-        (new ValidatedThemeTemplates($this->factory))->validate($theme);
+        $this->validator->validate($theme);
         $renderer = $this->renderer(new ThemeView($theme, ThemeDesign::defaults()));
         $fragments = ['practical' => '<p>12 rue des Docks</p>', 'content' => 'Default record'];
         self::assertSame('<aside class="compact"><p>12 rue des Docks</p></aside>', $renderer->render('record', [
@@ -119,7 +124,7 @@ final class ThemeRenderingTest extends KernelTestCase
             'templates/layout.html.twig' => '{% include "parts/header.html.twig" %}<main>{{ slots.content }}</main>',
             'parts/header.html.twig' => '<header>{{ site.name }}</header>',
         ], ['layout' => 'templates/layout.html.twig']);
-        (new ValidatedThemeTemplates($this->factory))->validate($theme);
+        $this->validator->validate($theme);
         $renderer = $this->renderer(new ThemeView($theme, ThemeDesign::defaults()));
         $html = $renderer->render('layout', ['site' => ['name' => 'Public site']], ['content' => '<p>Body</p>'], 'fallback');
         self::assertSame('<header>Public site</header><main><p>Body</p></main>', $html);
@@ -130,7 +135,7 @@ final class ThemeRenderingTest extends KernelTestCase
     {
         $theme = $this->theme(['templates/page.html.twig' => $source], ['page' => 'templates/page.html.twig']);
         $this->expectException(ThemeInvalid::class);
-        (new ValidatedThemeTemplates($this->factory))->validate($theme);
+        $this->validator->validate($theme);
     }
 
     public static function unsafeTemplates(): iterable
@@ -155,7 +160,7 @@ final class ThemeRenderingTest extends KernelTestCase
         ] as $files) {
             $theme = $this->theme($files, ['layout' => 'templates/layout.html.twig']);
             try {
-                (new ValidatedThemeTemplates($this->factory))->validate($theme);
+                $this->validator->validate($theme);
                 self::fail('Invalid theme was accepted.');
             } catch (ThemeInvalid $exception) {
                 self::assertNotSame('', $exception->getMessage());
@@ -166,7 +171,7 @@ final class ThemeRenderingTest extends KernelTestCase
     public function testLoopBudgetRejectsExpensiveTemplatesAndResetsBetweenRenders(): void
     {
         $theme = $this->theme(['templates/page.html.twig' => '{% for row in rows %}{% for cell in row %}x{% endfor %}{% endfor %}'], ['page' => 'templates/page.html.twig']);
-        (new ValidatedThemeTemplates($this->factory))->validate($theme);
+        $this->validator->validate($theme);
         $renderer = $this->renderer(new ThemeView($theme, ThemeDesign::defaults()));
         self::assertSame('fallback', $renderer->render('page', ['rows' => array_fill(0, 101, array_fill(0, 101, 'x'))], [], 'fallback'));
         self::assertSame('xx', $renderer->render('page', ['rows' => [['a', 'b']]], [], 'fallback'));
@@ -207,7 +212,7 @@ final class ThemeRenderingTest extends KernelTestCase
         $requests = new RequestStack();
         $authorization = $this->createStub(AuthorizationCheckerInterface::class);
         $authorization->method('isGranted')->willReturn(true);
-        $current = new ThemeContext($catalog, $manager, $requests, $authorization, new NullLogger());
+        $current = $this->context($catalog, $manager, $requests, $authorization);
         $requests->push(Request::create('/?theme_preview=editorial'));
         self::assertSame('editorial', $current->get()->theme->id);
         self::assertSame('#aabbcc', $current->get()->settings['accent']);
@@ -221,7 +226,7 @@ final class ThemeRenderingTest extends KernelTestCase
         $regular->method('isGranted')->willReturn(false);
         $requests->pop();
         $requests->push(Request::create('/?theme_preview=editorial'));
-        $current = new ThemeContext($catalog, $manager, $requests, $regular, new NullLogger());
+        $current = $this->context($catalog, $manager, $requests, $regular);
         self::assertSame('evergreen', $current->get()->theme->id);
         self::assertFalse($current->get()->preview);
         self::assertSame('#123456', $current->get()->settings['accent']);
@@ -240,18 +245,26 @@ final class ThemeRenderingTest extends KernelTestCase
         });
         $manager = $this->createStub(ThemeManager::class);
         $manager->method('state')->willReturn(new ThemeState('broken', 2, ['broken' => ['accent' => '#ffffff']], ['accent' => '#ffffff']));
-        $current = new ThemeContext($catalog, $manager, new RequestStack(), $this->createStub(AuthorizationCheckerInterface::class), new NullLogger());
+        $current = $this->context($catalog, $manager, new RequestStack(), $this->createStub(AuthorizationCheckerInterface::class));
         self::assertSame('evergreen', $current->get()->theme->id);
         self::assertSame($theme->defaults, $current->get()->settings);
         $requests = new RequestStack();
         $requests->push(Request::create('/?theme_preview=broken'));
         $admin = $this->createStub(AuthorizationCheckerInterface::class);
         $admin->method('isGranted')->willReturn(true);
-        $preview = new ThemeContext($catalog, $manager, $requests, $admin, new NullLogger());
+        $preview = $this->context($catalog, $manager, $requests, $admin);
         self::assertTrue($preview->get()->preview);
         self::assertSame('evergreen', $preview->get()->theme->id);
         self::assertSame($theme->defaults, $preview->get()->settings);
         self::assertNotNull($preview->get()->error);
+    }
+
+    private function context(ThemeCatalog $catalog, ThemeManager $manager, RequestStack $requests, AuthorizationCheckerInterface $authorization): ThemeContext
+    {
+        $services = self::getContainer();
+
+        return new ThemeContext($catalog, $manager, $requests, $authorization, new NullLogger(),
+            $services->get(ThemeAreaConfiguration::class), $services->get(ThemeSidebarConfiguration::class), $services->get(ThemeSidebarAssignments::class));
     }
 
     private function theme(array $files, array $slots, string $id = 'test-theme', array $translations = []): Theme

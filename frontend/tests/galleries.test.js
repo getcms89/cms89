@@ -27,6 +27,7 @@ function button(target, label) {
 }
 function mount({
     document = { type: 'doc', version: 1, content: [{ type: 'paragraph' }] },
+    config = {},
     index = null,
     range = { from: 1, to: 1 },
     validateDocument,
@@ -42,7 +43,7 @@ function mount({
     const result = api.mountGallery(target, {
         document,
         media,
-        config: {},
+        config,
         index,
         range,
         onclose: () => {
@@ -155,4 +156,32 @@ test('host document limits reject the gallery without changing document or dismi
     assert.equal(item.closed, 0);
     assert.equal(item.editor.getJSON().content[0].type, 'paragraph');
     assert.match(item.target.querySelector('[role=alert]').textContent, /size limit/);
+});
+test('saving unchanged local settings closes without adding an undo step', async () => {
+    const attrs = { images: [{ src: sources[0], alt: '', caption: '' }], layout: 'grid', columns: 3, lightbox: true };
+    const item = mount({ document: { type: 'doc', version: 1, content: [{ type: 'gallery', attrs }] }, index: 0 });
+    await settle();
+    button(item.target, 'Save gallery').click();
+    await settle();
+    assert.equal(item.closed, 1);
+    assert.equal(item.editor.can().undo(), false);
+});
+test('returning from the gallery library cannot overwrite a replaced gallery', async () => {
+    const attrs = { images: [{ src: sources[0], alt: '', caption: '' }], layout: 'grid', columns: 3, lightbox: true };
+    const item = mount({
+        document: { type: 'doc', version: 1, content: [{ type: 'gallery', attrs }] },
+        index: 0,
+        config: { galleryLibraryUrl: '/galleries' },
+    });
+    await settle();
+    button(item.target, 'Save as reusable gallery').click();
+    await settle();
+    item.editor.commands.setContent({ type: 'doc', content: [{ type: 'gallery', attrs: { ...attrs, columns: 4 } }] });
+    button(item.target, 'Create a page-only gallery').click();
+    await settle();
+    button(item.target, 'Save gallery').click();
+    await settle();
+    assert.equal(item.editor.getJSON().content[0].attrs.columns, 4);
+    assert.equal(item.closed, 0);
+    assert.match(item.target.querySelector('[role=alert]').textContent, /changed/);
 });

@@ -2,38 +2,11 @@
     import { onMount, untrack } from 'svelte';
     import MediaLibrary from './MediaLibrary.svelte';
     import { galleryAdditions, reorderImages, imageDefaults } from './media-defaults.js';
-    import {
-        insertGallery,
-        updateGallery,
-        updateGalleryAt,
-        normalizeGallery,
-        galleryLimit,
-    } from '../editor/core/gallery.js';
-    import { withinDocumentLimits } from './document-limits.js';
-    let {
-        editor,
-        media,
-        config,
-        index = null,
-        position = null,
-        range = null,
-        onclose,
-        validateDocument = withinDocumentLimits,
-        initialDraft = null,
-        onSaveToLibrary = null,
-    } = $props();
+    import { galleryLimit } from '../editor/core/gallery.js';
+    let { media, config, editing, initialDraft, onapply, onclose, onSaveToLibrary = null } = $props();
     const id = $props.id();
     let nextKey = 0;
-    const targetNode = untrack(() =>
-        position !== null
-            ? editor.state.doc.nodeAt(position)
-            : index !== null
-              ? editor.state.doc.maybeChild(index)
-              : null,
-    );
-    const editing = untrack(() => position !== null || index !== null);
-    const original = targetNode?.type.name === 'gallery' ? targetNode.attrs : {};
-    const initial = untrack(() => initialDraft || original);
+    const initial = untrack(() => initialDraft);
     let images = $state((initial.images || []).map((image) => ({ ...image, key: String(nextKey++) })));
     let layout = $state(initial.layout || 'grid');
     let columns = $state(initial.columns || 3);
@@ -52,36 +25,16 @@
     function move(from, to) {
         images = reorderImages(images, from, to);
     }
-    async function apply(event) {
+    function attributes() {
+        return { images: images.map(imageDefaults), layout, columns, lightbox };
+    }
+    function apply(event) {
         event.preventDefault();
-        const attrs = {
-            images: images.map(imageDefaults),
-            layout,
-            columns,
-            lightbox,
-        };
-        if (
-            editing &&
-            (position !== null ? editor.state.doc.nodeAt(position) : editor.state.doc.maybeChild(index)) !== targetNode
-        ) {
-            error = 'This gallery changed. Close these settings and reopen them.';
-            return;
+        try {
+            onapply(attributes());
+        } catch (reason) {
+            error = reason.message;
         }
-        if (editing && JSON.stringify(normalizeGallery(original)) === JSON.stringify(attrs)) {
-            onclose();
-            return;
-        }
-        const command = !editing
-            ? insertGallery(attrs, range, validateDocument)
-            : position !== null
-              ? updateGalleryAt(position, attrs, validateDocument)
-              : updateGallery(index, attrs, validateDocument);
-        if (!editor.chain().focus().command(command).run()) {
-            error =
-                'The gallery could not be saved. Check the image count and keep the document within its size limit.';
-            return;
-        }
-        onclose();
     }
     onMount(() => {
         dialog.showModal();
@@ -212,13 +165,7 @@
                     class="button button-secondary"
                     type="button"
                     disabled={!images.length}
-                    onclick={() =>
-                        onSaveToLibrary({
-                            images: images.map(imageDefaults),
-                            layout,
-                            columns,
-                            lightbox,
-                        })}>Save as reusable gallery</button
+                    onclick={() => onSaveToLibrary(attributes())}>Save as reusable gallery</button
                 >{/if}<button class="button button-secondary" type="button" onclick={onclose}>Cancel</button><button
                 class="button"
                 type="submit"

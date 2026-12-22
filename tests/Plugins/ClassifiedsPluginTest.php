@@ -240,6 +240,29 @@ final class ClassifiedsPluginTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    public function testChoiceFieldsRequireOneToTwentyFiveDistinctOptions(): void
+    {
+        $this->enable();
+        $this->login(self::ADMIN);
+        $admin = '/admin/plugins/classifieds/topics';
+        $this->browser->request('GET', $admin.'/new');
+        $this->browser->submitForm('Save topic', ['topic_settings[label]' => 'Equipment']);
+        self::assertResponseRedirects($admin.'/equipment', 303);
+
+        $this->browser->request('GET', $admin.'/equipment/fields/new');
+        $field = ['topic_field[label]' => 'Size', 'topic_field[type]' => 'choice'];
+        foreach (['', "Small\n Small ", implode("\n", range(1, 26)), str_repeat('x', 101)] as $invalid) {
+            $this->browser->submitForm('Save field', $field + ['topic_field[choices]' => $invalid]);
+            self::assertResponseStatusCodeSame(422);
+            self::assertSelectorTextContains('form[name="topic_field"]', 'Enter between 1 and 25 different choices');
+        }
+        $this->browser->submitForm('Save field', $field + ['topic_field[choices]' => implode("\n", range(1, 25))]);
+        self::assertResponseRedirects($admin.'/equipment', 303);
+        $fields = self::getContainer()->get(TopicRepository::class)->find('equipment')->getFields();
+        self::assertCount(1, $fields);
+        self::assertSame(array_map(strval(...), range(1, 25)), reset($fields)->choices);
+    }
+
     public function testAdminsConfigureTopicsAndMembersCanOnlySaveFieldsOfTheSelectedTopic(): void
     {
         $this->enable();

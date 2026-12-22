@@ -20,14 +20,14 @@ use Twig\Node\Node;
 #[AsAlias(ThemeTemplateValidator::class)]
 final readonly class ValidatedThemeTemplates implements ThemeTemplateValidator
 {
-    public function __construct(private ThemeSandboxFactory $factory, private ?ThemeAreaConfiguration $areas = null)
+    public function __construct(private ThemeSandboxFactory $factory, private ThemeAreaConfiguration $areas)
     {
     }
 
     public function validate(Theme $theme): void
     {
         try {
-            $this->areas?->normalizeDefaults($theme);
+            $this->areas->normalizeDefaults($theme);
             $runtime = $this->factory->create($theme);
             $environment = $runtime['environment'];
             $dependencies = [];

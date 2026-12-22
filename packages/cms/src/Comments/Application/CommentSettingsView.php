@@ -9,12 +9,12 @@ final readonly class CommentSettingsView
     public function __construct(
         public bool $requireApproval,
         public int $version,
-        public int $cooldownSeconds = 10,
-        public int $minuteLimit = 5,
-        public int $hourlyLimit = 30,
-        public int $ipMinuteLimit = 60,
-        public int $ipHourlyLimit = 300,
-        public int $duplicateWindowSeconds = 600,
+        public int $cooldownSeconds,
+        public int $minuteLimit,
+        public int $hourlyLimit,
+        public int $ipMinuteLimit,
+        public int $ipHourlyLimit,
+        public int $duplicateWindowSeconds,
     ) {
     }
 

@@ -17,7 +17,10 @@ final readonly class ManageCommentSettings
     {
         $settings = $this->settings->get();
 
-        return new CommentSettingsView($settings?->requiresApproval() ?? true, $settings?->getVersion() ?? 0, ...($settings ?? new CommentSettings())->protection());
+        $version = $settings?->getVersion() ?? 0;
+        $settings ??= new CommentSettings();
+
+        return new CommentSettingsView($settings->requiresApproval(), $version, ...$settings->protection());
     }
 
     /** @param array<string, mixed> $protection */

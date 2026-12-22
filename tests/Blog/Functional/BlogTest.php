@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
@@ -29,6 +30,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 #[Group('database')]
 final class BlogTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     use LogsIn;
 
     private KernelBrowser $browser;
@@ -193,13 +196,6 @@ final class BlogTest extends WebTestCase
         $this->csrf = $config['csrf'];
 
         return $config;
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
-        ]];
     }
 
     private function send(string $method, string $path, array $payload, ?string $token = null): array

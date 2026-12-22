@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\UI\Http;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
@@ -16,6 +17,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class MultiSidebarTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -24,9 +27,7 @@ final class MultiSidebarTest extends WebTestCase
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
         (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login();
     }
 
     public function testVariationsStayBoundToTheirRegionAndForeignChoicesAreRejected(): void

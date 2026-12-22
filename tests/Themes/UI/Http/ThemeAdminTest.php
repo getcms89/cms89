@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\UI\Http;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -21,6 +22,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class ThemeAdminTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     /** @var list<string> */
     private array $archives = [];
@@ -607,13 +610,6 @@ final class ThemeAdminTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('.theme-upload-form', 'Unsupported theme file');
         self::assertSame('evergreen', self::getContainer()->get(ThemeManager::class)->state()->activeId);
-    }
-
-    private function login(string $email = 'admin@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function archive(string $id, array $extra = [], array $manifest = []): string

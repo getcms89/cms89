@@ -131,14 +131,14 @@ final class ThemeAdminController extends AbstractController
 
                 return ['id' => $target->id, 'label' => $target->label, 'url' => $url];
             }, $this->previews->all()),
-            'activate_form' => $this->actionForm('theme_activate', 'admin_theme_activate', $id, $state->version),
+            'activate_form' => $this->actionForm('activate', $id, $state->version),
         ], new Response(status: $status, headers: ['Cache-Control' => 'private, no-store']));
     }
 
     #[Route('/{id}/activate', name: 'admin_theme_activate', methods: ['POST'], requirements: ['id' => '[a-z][a-z0-9]*(?:-[a-z0-9]+)*'])]
     public function activate(string $id, Request $request): Response
     {
-        return $this->action($id, $request, false);
+        return $this->action($id, $request, 'activate');
     }
 
     #[Route('/{id}/remove', name: 'admin_theme_remove_confirm', methods: ['GET'], requirements: ['id' => '[a-z][a-z0-9]*(?:-[a-z0-9]+)*'])]
@@ -158,58 +158,45 @@ final class ThemeAdminController extends AbstractController
 
         return $this->render('@themes/remove.html.twig', [
             'theme' => $theme,
-            'remove_form' => $this->actionForm('theme_remove', 'admin_theme_remove', $id, $state->version),
+            'remove_form' => $this->actionForm('remove', $id, $state->version),
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
     #[Route('/{id}/remove', name: 'admin_theme_remove', methods: ['POST'], requirements: ['id' => '[a-z][a-z0-9]*(?:-[a-z0-9]+)*'])]
     public function remove(string $id, Request $request): Response
     {
-        return $this->action($id, $request, true);
+        return $this->action($id, $request, 'remove');
     }
 
     #[Route('/{id}/restore', name: 'admin_theme_restore', methods: ['POST'], requirements: ['id' => '[a-z][a-z0-9]*(?:-[a-z0-9]+)*'])]
     public function restore(string $id, Request $request): Response
     {
-        $form = $this->actionForm('theme_restore', 'admin_theme_restore', $id, $this->manager->state()->version);
-        $form->handleRequest($request);
-        if (!$form->isSubmitted() || !$form->isValid()) {
-            throw $this->createAccessDeniedException('Reload Appearance before trying this action.');
-        }
-        try {
-            $theme = $this->themes->get($id);
-            $this->manager->restore($id, (int) $form->get('version')->getData());
-            $this->addFlash('success', sprintf('%s is back in Appearance, with its saved design.', $theme->name));
-        } catch (ThemeMissing) {
-            throw $this->createNotFoundException();
-        } catch (ThemeConflict $error) {
-            return $this->render('@themes/conflict.html.twig', ['message' => $error->getMessage()], new Response(status: 409, headers: ['Cache-Control' => 'private, no-store']));
-        } catch (UserFacingError $error) {
-            return $this->render('@themes/conflict.html.twig', ['message' => $error->getMessage()], new Response(status: 422, headers: ['Cache-Control' => 'private, no-store']));
-        }
-
-        return $this->redirectToRoute('admin_themes', status: 303);
+        return $this->action($id, $request, 'restore');
     }
 
-    private function action(string $id, Request $request, bool $remove): Response
+    private function action(string $id, Request $request, string $action): Response
     {
-        $state = $this->manager->state();
-        $form = $this->actionForm($remove ? 'theme_remove' : 'theme_activate', $remove ? 'admin_theme_remove' : 'admin_theme_activate', $id, $state->version);
+        $form = $this->actionForm($action, $id, $this->manager->state()->version);
         $form->handleRequest($request);
         if (!$form->isSubmitted() || !$form->isValid()) {
             throw $this->createAccessDeniedException('Reload Appearance before trying this action.');
         }
+        $version = (int) $form->get('version')->getData();
         try {
-            if ($remove) {
+            if ('restore' === $action) {
                 $theme = $this->themes->get($id);
-                $this->manager->remove($id, (int) $form->get('version')->getData());
+                $this->manager->restore($id, $version);
+                $this->addFlash('success', sprintf('%s is back in Appearance, with its saved design.', $theme->name));
+            } elseif ('remove' === $action) {
+                $theme = $this->themes->get($id);
+                $this->manager->remove($id, $version);
                 $this->addFlash('success', match (true) {
                     $theme->bundled => sprintf('%s removed from Appearance. You can add it back below, with its saved design.', $theme->name),
                     null !== $theme->bundledVersion => sprintf('%s is back to version %s, included with CMS89. Your design choices are kept.', $theme->name, $theme->bundledVersion),
                     default => 'Theme removed. Your content is kept.',
                 });
             } else {
-                $this->manager->activate($id, (int) $form->get('version')->getData());
+                $this->manager->activate($id, $version);
                 $this->addFlash('success', 'Theme applied. Your website now uses its saved design.');
             }
         } catch (ThemeMissing) {
@@ -240,7 +227,7 @@ final class ThemeAdminController extends AbstractController
         }
         $restoreForms = [];
         foreach ($removed as $id => $theme) {
-            $restoreForms[$id] = $this->actionForm('theme_restore', 'admin_theme_restore', $id, $state->version)->createView();
+            $restoreForms[$id] = $this->actionForm('restore', $id, $state->version)->createView();
         }
 
         return $this->render('@themes/index.html.twig', [
@@ -294,10 +281,12 @@ final class ThemeAdminController extends AbstractController
         return $this->createForm(ThemeUploadType::class, options: ['action' => $this->generateUrl('admin_theme_upload')]);
     }
 
-    private function actionForm(string $name, string $route, string $id, int $version): FormInterface
+    private function actionForm(string $action, string $id, int $version): FormInterface
     {
+        $name = 'theme_'.$action;
+
         return $this->forms->createNamedBuilder($name.'_'.$id, FormType::class, ['version' => $version], [
-            'action' => $this->generateUrl($route, ['id' => $id]),
+            'action' => $this->generateUrl('admin_'.$name, ['id' => $id]),
             'method' => 'POST', 'csrf_token_id' => $name.'_'.$id,
         ])->add('version', HiddenType::class, ['constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[0-9]{1,10}$/D')]])->getForm();
     }

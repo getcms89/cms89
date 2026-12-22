@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageSeries;
@@ -23,6 +24,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[Group('database')]
 final class BlogAddressTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $blogId;
 
@@ -63,13 +66,6 @@ final class BlogAddressTest extends WebTestCase
         $page = $pages->get($this->blogId);
         $page = $pages->save($this->blogId, $page->version, 'Journal', $slug, $this->document('Notes.', true));
         $pages->publish($this->blogId, $page->version);
-    }
-
-    private function login(string $email): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     public function testRenamingTheBlogPageMovesEveryBlogAddress(): void

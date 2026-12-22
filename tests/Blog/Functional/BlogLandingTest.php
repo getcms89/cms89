@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Application\DeletePage;
@@ -20,6 +21,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class BlogLandingTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $id;
 
@@ -62,13 +65,6 @@ final class BlogLandingTest extends WebTestCase
             $item('page', $this->id, 'Journal page'),
             $item('blog', 'index', 'Legacy blog link'),
         ]);
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     public function testTheBlogPageUsesPublishedPageContentAndTheExistingEditorWorkflow(): void

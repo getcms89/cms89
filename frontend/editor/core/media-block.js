@@ -1,6 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { Node } from '@tiptap/core';
-import { insertBlocksAtSelection } from './block-insertion.js';
+import { insertBlocksAtSelection, topLevelPosition } from './block-insertion.js';
 import { normalizeVideoSource, safeFileSource, mediaFileSize } from './media-sources.js';
 
 function fileAttrs(attrs, policy) {
@@ -222,25 +222,9 @@ export function insertMedia(type, attrs, range) {
     };
 }
 export function updateMedia(type, index, attrs) {
-    return ({ editor, state, tr, dispatch }) => {
-        if (
-            editor?.isEditable === false ||
-            !Number.isInteger(index) ||
-            index < 0 ||
-            index >= state.doc.childCount ||
-            state.doc.child(index).type.name !== type ||
-            !allowed(editor, type, { ...state.doc.child(index).attrs, ...attrs })
-        )
-            return false;
-        const next = { ...state.doc.child(index).attrs, ...attrs };
-        if (type === 'video') next.src = normalizeVideoSource(next.src).sourceUrl;
-        if (Object.keys(next).every((key) => next[key] === state.doc.child(index).attrs[key])) return false;
-        if (dispatch) {
-            let pos = 0;
-            for (let i = 0; i < index; i++) pos += state.doc.child(i).nodeSize;
-            dispatch(closeHistory(tr.setNodeMarkup(pos, null, next)));
-        }
-        return true;
+    return (context) => {
+        const position = topLevelPosition(context.state.doc, index);
+        return position !== null && updateMediaAt(type, position, attrs)(context);
     };
 }
 

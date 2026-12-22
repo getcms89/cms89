@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Content\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Contracts\PostEditor;
 use Cms89\Cms\Content\Domain\Document;
@@ -19,6 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 /** What "/" shows before anyone has chosen a homepage. */
 final class HomepageFallbackTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -159,12 +162,5 @@ final class HomepageFallbackTest extends WebTestCase
             ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
             ...($feed ? [['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => ['layout' => 'list', 'pageSize' => 10]]]] : []),
         ]];
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

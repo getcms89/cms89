@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Plugins;
 
 use App\Tests\Support\ConfiguresAi;
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\AiModeration\Application\AssessmentResult;
@@ -29,6 +30,8 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 final class AiModerationRequestTest extends WebTestCase
 {
+    use LogsIn;
+
     use ConfiguresAi;
     use UsesIsolatedDatabase;
 
@@ -145,7 +148,7 @@ final class AiModerationRequestTest extends WebTestCase
         self::assertCount(1, $this->calls, 'A later GET must not automatically retry a request-time failure.');
 
         $this->browser->restart();
-        $this->login('admin');
+        $this->loginAccount('admin');
         $this->browser->request('GET', '/admin/plugins/ai-moderation/reviews?id='.$id.'&filter=all');
         self::assertSelectorTextContains('.ai-review-state', 'Check failed');
         self::assertStringNotContainsString(self::KEY, (string) $this->browser->getResponse()->getContent());
@@ -264,7 +267,7 @@ final class AiModerationRequestTest extends WebTestCase
 
     private function submitThroughBrowser(): string
     {
-        $this->login('reader');
+        $this->loginAccount('reader');
         $this->browser->request('GET', '/blog/request-story');
         $this->browser->submitForm('Submit comment', ['comment[body]' => self::BODY]);
         self::assertResponseRedirects('/blog/request-story#comments', 303);
@@ -274,11 +277,9 @@ final class AiModerationRequestTest extends WebTestCase
         return $id;
     }
 
-    private function login(string $account): void
+    private function loginAccount(string $account): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'request-'.$account.'@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('request-'.$account.'@example.test');
     }
 
     private function reviews(): ReviewComments

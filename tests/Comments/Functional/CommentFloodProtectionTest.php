@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -16,6 +17,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class CommentFloodProtectionTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $postId;
 
@@ -42,11 +45,9 @@ final class CommentFloodProtectionTest extends WebTestCase
         $settings->configure($current->requireApproval, $current->version, $protection);
     }
 
-    private function login(string $account = 'reader'): void
+    private function loginAccount(string $account = 'reader'): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $account.'-flood@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login($account.'-flood@example.test');
     }
 
     private function submit(string $body): void
@@ -57,7 +58,7 @@ final class CommentFloodProtectionTest extends WebTestCase
 
     public function testDefaultCooldownReturnsActualWaitAndPreservesTheNextComment(): void
     {
-        $this->login();
+        $this->loginAccount();
         $this->submit('My first comment.');
         self::assertResponseRedirects('/blog/flood-story#comments', 303);
         $this->submit('Please keep my next comment.');
@@ -74,7 +75,7 @@ final class CommentFloodProtectionTest extends WebTestCase
     public function testRepeatedPlainTextWithEquivalentFormNewlinesIsNotSavedTwice(): void
     {
         $this->configure(['cooldownSeconds' => 0]);
-        $this->login();
+        $this->loginAccount();
         $this->submit("  One response.\r\nAnother line.  ");
         self::assertResponseRedirects('/blog/flood-story#comments', 303);
         $this->submit("One response.\nAnother line.");
@@ -91,13 +92,13 @@ final class CommentFloodProtectionTest extends WebTestCase
     public function testNetworkQuotaCombinesAccountsAndIgnoresUntrustedForwardedAddressHeaders(): void
     {
         $this->configure(['cooldownSeconds' => 0, 'minuteLimit' => 10, 'hourlyLimit' => 10, 'ipMinuteLimit' => 10, 'ipHourlyLimit' => 10, 'duplicateWindowSeconds' => 0]);
-        $this->login();
+        $this->loginAccount();
         for ($index = 0; $index < 10; ++$index) {
             $this->submit('Shared network response '.$index);
             self::assertResponseRedirects('/blog/flood-story#comments', 303);
         }
         $this->browser->restart();
-        $this->login('other');
+        $this->loginAccount('other');
         $this->browser->setServerParameter('HTTP_X_FORWARDED_FOR', '192.0.2.99');
         $this->submit('Another account cannot bypass this network quota.');
         self::assertResponseStatusCodeSame(429);
@@ -110,7 +111,7 @@ final class CommentFloodProtectionTest extends WebTestCase
     {
         $this->configure(['cooldownSeconds' => 0, 'minuteLimit' => 10, 'hourlyLimit' => 10, 'ipMinuteLimit' => 10, 'ipHourlyLimit' => 10, 'duplicateWindowSeconds' => 0]);
         $network = TestNetwork::prefix();
-        $this->login();
+        $this->loginAccount();
         for ($index = 0; $index < 10; ++$index) {
             // A new source address for every comment, all in one /64.
             $this->browser->setServerParameter('REMOTE_ADDR', $network.dechex($index + 1));
@@ -118,7 +119,7 @@ final class CommentFloodProtectionTest extends WebTestCase
             self::assertResponseRedirects('/blog/flood-story#comments', 303);
         }
         $this->browser->restart();
-        $this->login('other');
+        $this->loginAccount('other');
         $this->browser->setServerParameter('REMOTE_ADDR', $network.'abcd:ef01:2345');
         $this->submit('Another address in the same network.');
         self::assertResponseStatusCodeSame(429);

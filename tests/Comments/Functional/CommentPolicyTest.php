@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -21,6 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class CommentPolicyTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $postId;
     private string $readerId;
@@ -50,12 +53,12 @@ final class CommentPolicyTest extends WebTestCase
         self::assertResponseRedirects('http://localhost/login');
         foreach (['reader', 'editor'] as $account) {
             $this->browser->restart();
-            $this->login($account);
+            $this->loginAccount($account);
             $this->browser->request('GET', '/admin/comments/settings');
             self::assertResponseStatusCodeSame(403);
         }
         $this->browser->restart();
-        $this->login('admin');
+        $this->loginAccount('admin');
         $this->browser->request('GET', '/admin/comments');
         self::assertSelectorExists('a[href="/admin/comments/settings"]');
         $this->browser->request('GET', '/admin/comments/settings');
@@ -71,7 +74,7 @@ final class CommentPolicyTest extends WebTestCase
         self::assertSame('pending', self::getContainer()->get(CommentQueries::class)->moderation()->items[0]->status);
 
         $this->browser->restart();
-        $this->login('reader');
+        $this->loginAccount('reader');
         $this->browser->request('GET', '/blog/policy-story');
         self::assertSelectorTextContains('form[name="comment"]', 'Comments appear immediately');
         $this->browser->submitForm('Submit comment', ['comment[body]' => 'Visible right away.']);
@@ -86,7 +89,7 @@ final class CommentPolicyTest extends WebTestCase
 
     public function testSettingsRejectStaleOrInvalidRequestsAndCanRestoreApprovalForFutureComments(): void
     {
-        $this->login('admin');
+        $this->loginAccount('admin');
         $crawler = $this->browser->request('GET', '/admin/comments/settings');
         $stale = $crawler->selectButton('Save comment settings')->form();
         self::getContainer()->get(ManageCommentSettings::class)->configure(false, 0);
@@ -104,7 +107,7 @@ final class CommentPolicyTest extends WebTestCase
         self::assertTrue(self::getContainer()->get(ManageCommentSettings::class)->get()->requireApproval);
 
         $this->browser->restart();
-        $this->login('reader');
+        $this->loginAccount('reader');
         $this->browser->request('GET', '/blog/policy-story');
         $this->browser->submitForm('Submit comment', ['comment[body]' => 'Back to approval.']);
         self::assertResponseRedirects('/blog/policy-story#comments', 303);
@@ -124,7 +127,7 @@ final class CommentPolicyTest extends WebTestCase
         };
         self::getContainer()->set(CommentReviews::class, new CommentReviews([$provider]));
         $this->browser->disableReboot();
-        $this->login('admin');
+        $this->loginAccount('admin');
         $this->browser->request('GET', '/admin/comments');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.comment-review', 'Example reviewer · Flagged');
@@ -135,10 +138,8 @@ final class CommentPolicyTest extends WebTestCase
         self::assertSame($comment->id, self::getContainer()->get(CommentQueries::class)->moderation()->items[0]->id);
     }
 
-    private function login(string $account): void
+    private function loginAccount(string $account): void
     {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $account.'@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login($account.'@example.test');
     }
 }

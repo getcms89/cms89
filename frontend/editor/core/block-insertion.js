@@ -1,6 +1,11 @@
 import { Fragment } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 
+export function topLevelPosition(doc, index) {
+    if (!Number.isInteger(index) || index < 0 || index >= doc.childCount) return null;
+    return doc.resolve(0).posAtIndex(index, 0);
+}
+
 // A block belongs to its nearest page-content container, not a list/table cell.
 export function insertionRange(tr, containers = ['doc', 'section', 'column']) {
     const anchor = tr.selection.$from;

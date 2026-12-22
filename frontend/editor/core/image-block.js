@@ -3,7 +3,7 @@ import { Node } from '@tiptap/core';
 import { imagePresentation, normalizeImageAdjustments } from './image-adjustments.js';
 import { ImageView } from './image-view.js';
 import { safeImageSource } from './image-sources.js';
-import { insertBlocksAtSelection } from './block-insertion.js';
+import { insertBlocksAtSelection, topLevelPosition } from './block-insertion.js';
 
 export const ImageBlock = Node.create({
     name: 'image',
@@ -100,29 +100,9 @@ export function insertImage(attrs, range) {
 }
 
 export function updateImage(index, attrs) {
-    return ({ editor, state, tr, dispatch }) => {
-        if (
-            editor?.isEditable === false ||
-            !Number.isInteger(index) ||
-            index < 0 ||
-            index >= state.doc.childCount ||
-            state.doc.child(index).type.name !== 'image' ||
-            !attrs ||
-            typeof attrs !== 'object' ||
-            Array.isArray(attrs)
-        )
-            return false;
-        const policy =
-            editor?.extensionManager.extensions.find((extension) => extension.name === 'image')?.options
-                .isImageSource || safeImageSource;
-        if ('src' in attrs && !policy(attrs.src)) return false;
-        if (Object.keys(attrs).every((key) => attrs[key] === state.doc.child(index).attrs[key])) return false;
-        if (dispatch) {
-            let pos = 0;
-            for (let i = 0; i < index; i++) pos += state.doc.child(i).nodeSize;
-            dispatch(closeHistory(tr.setNodeMarkup(pos, null, { ...state.doc.child(index).attrs, ...attrs })));
-        }
-        return true;
+    return (context) => {
+        const position = topLevelPosition(context.state.doc, index);
+        return position !== null && updateImageAt(position, attrs)(context);
     };
 }
 

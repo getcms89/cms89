@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -18,6 +19,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final class SidebarMediaTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $assetId;
 
@@ -115,13 +118,6 @@ final class SidebarMediaTest extends WebTestCase
             $this->browser->request('GET', $url);
             self::assertResponseStatusCodeSame($status);
         }
-    }
-
-    private function login(): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function apply(string $action): void

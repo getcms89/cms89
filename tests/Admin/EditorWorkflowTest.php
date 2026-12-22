@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Admin;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -18,6 +19,8 @@ use Symfony\Component\DomCrawler\Crawler;
 
 final class EditorWorkflowTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -26,9 +29,7 @@ final class EditorWorkflowTest extends WebTestCase
         $this->browser->setServerParameter('REMOTE_ADDR', TestNetwork::address());
         TestDatabase::reset(self::getContainer()->get(EntityManagerInterface::class));
         self::getContainer()->get(ManageUsers::class)->create('workflow-editor@example.test', 'test-password-123', 'editor');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'workflow-editor@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('workflow-editor@example.test');
     }
 
     public function testEditingAndRestoringFromAFilteredLibraryKeepsItsSearchAndPage(): void

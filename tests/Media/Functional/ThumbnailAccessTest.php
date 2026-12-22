@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Media\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -19,6 +20,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final class ThumbnailAccessTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $assetId;
     private string $pageId;
@@ -144,12 +147,5 @@ final class ThumbnailAccessTest extends WebTestCase
         }
         $this->browser->request('GET', '/media/images/'.str_repeat('f', 64).'.png/sizes/640');
         self::assertResponseStatusCodeSame(404);
-    }
-
-    private function login(string $email): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

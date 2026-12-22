@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
@@ -13,6 +14,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class AiModerationPolicyUiTest extends WebTestCase
 {
+    use LogsIn;
+
     use UsesIsolatedDatabase;
 
     private KernelBrowser $browser;
@@ -24,9 +27,7 @@ final class AiModerationPolicyUiTest extends WebTestCase
         $this->browser->disableReboot();
         $this->createIsolatedSchema(self::getContainer()->get(EntityManagerInterface::class));
         self::getContainer()->get(ManageUsers::class)->create('policy-admin@example.test', 'test-password-123', 'admin');
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'policy-admin@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('policy-admin@example.test');
     }
 
     public function testFlaggedCommentPolicyIsVisibleAndCanMoveCommentsToPending(): void

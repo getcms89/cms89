@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Blog\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\EditorPost;
@@ -28,6 +29,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 #[Group('database')]
 final class BlogTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $id;
     private string $csrf;
@@ -48,13 +51,6 @@ final class BlogTest extends WebTestCase
         $users = self::getContainer()->get(ManageUsers::class);
         $users->create('editor@example.test', 'test-password-123', 'editor');
         $users->create('visitor@example.test', 'test-password-123', 'user');
-    }
-
-    private function login(string $email = 'editor@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     public function testReaderDatesOnlyAdvanceForPublishedRevisions(): void
@@ -189,7 +185,7 @@ final class BlogTest extends WebTestCase
 
     private function editor(): array
     {
-        $this->login();
+        $this->login('editor@example.test');
         $crawler = $this->browser->request('GET', '/admin/editor/posts/new');
         self::assertResponseIsSuccessful();
         $config = json_decode($crawler->filter('[data-editor-config]')->attr('data-editor-config'), true, flags: JSON_THROW_ON_ERROR);
@@ -231,7 +227,7 @@ final class BlogTest extends WebTestCase
 
     public function testLibraryCombinesFiltersOnEditableVersionsAndPreservesThemOnReturn(): void
     {
-        $this->login();
+        $this->login('editor@example.test');
         $terms = self::getContainer()->get(TaxonomyRepository::class);
         $terms->insert($category = new TaxonomyTerm('category', 'Energy', 'energy'));
         $terms->insert($tag = new TaxonomyTerm('tag', 'Storage', 'storage'));

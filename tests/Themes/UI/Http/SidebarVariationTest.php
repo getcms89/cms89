@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\UI\Http;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
@@ -19,6 +20,8 @@ use Symfony\Component\DomCrawler\Field\ChoiceFormField;
 
 final class SidebarVariationTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -403,12 +406,5 @@ final class SidebarVariationTest extends WebTestCase
     private function manager(): ThemeManager
     {
         return self::getContainer()->get(ThemeManager::class);
-    }
-
-    private function login(string $email = 'admin@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

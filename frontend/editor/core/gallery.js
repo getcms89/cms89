@@ -3,7 +3,7 @@ import { EditorState } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import { Transform } from '@tiptap/pm/transform';
 import { safeImageSource } from './image-sources.js';
-import { insertBlocksAtSelection } from './block-insertion.js';
+import { insertBlocksAtSelection, topLevelPosition } from './block-insertion.js';
 
 import { galleryLimit } from './gallery-limit.js';
 export { galleryLimit };
@@ -280,26 +280,9 @@ export function insertGallery(attrs, range, validateDocument = null) {
     };
 }
 export function updateGallery(index, attrs, validateDocument = null) {
-    return ({ editor, state, tr, dispatch }) => {
-        if (
-            editor?.isEditable === false ||
-            !Number.isInteger(index) ||
-            index < 0 ||
-            index >= state.doc.childCount ||
-            state.doc.child(index).type.name !== 'gallery'
-        )
-            return false;
-        const next = allowed(editor, { ...state.doc.child(index).attrs, ...attrs });
-        if (!next || JSON.stringify(next) === JSON.stringify(state.doc.child(index).attrs)) return false;
-        if (dispatch) {
-            let pos = 0;
-            for (let i = 0; i < index; i++) pos += state.doc.child(i).nodeSize;
-            const candidate = new Transform(tr.doc).setNodeMarkup(pos, null, next);
-            if (validateDocument && !validateDocument({ ...candidate.doc.toJSON(), version: 1 })) return false;
-            for (const step of candidate.steps) tr.step(step);
-            dispatch(closeHistory(tr));
-        }
-        return true;
+    return (context) => {
+        const position = topLevelPosition(context.state.doc, index);
+        return position !== null && updateGalleryAt(position, attrs, validateDocument)(context);
     };
 }
 

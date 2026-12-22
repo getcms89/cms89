@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Editor\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -16,6 +17,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class ReusableGalleryPublicationTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $csrf;
     private array $adminCookies;
@@ -42,9 +45,7 @@ final class ReusableGalleryPublicationTest extends WebTestCase
         } finally {
             unlink($temporary);
         }
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => 'shared-gallery@example.test', '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
+        $this->login('shared-gallery@example.test');
         $crawler = $this->browser->request('GET', '/admin/media');
         $config = json_decode($crawler->filter('[data-media-config]')->attr('data-media-config'), true, flags: JSON_THROW_ON_ERROR);
         $this->csrf = $config['csrf'];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Comments\Functional;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestDatabase;
 use App\Tests\Support\TestNetwork;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
@@ -21,6 +22,8 @@ use Symfony\Component\DomCrawler\Crawler;
 #[Group('database')]
 final class CommentsTest extends WebTestCase
 {
+    use LogsIn;
+
     private KernelBrowser $browser;
     private string $postId;
     private string $visitorId;
@@ -43,13 +46,6 @@ final class CommentsTest extends WebTestCase
         ]);
         $posts->publish($post->id, $post->version);
         $this->postId = $post->id;
-    }
-
-    private function login(string $email = 'visitor@example.test'): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $email, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 
     private function submit(string $body = 'A thoughtful response.'): void
@@ -86,7 +82,7 @@ final class CommentsTest extends WebTestCase
         $this->browser->request('GET', '/blog/comment-story');
         self::assertSelectorNotExists('form[name="comment"]');
         self::assertSelectorExists('#comments a[href^="/login?"]');
-        $this->login();
+        $this->login('visitor@example.test');
         $this->submit("<script>alert(1)</script>\nSecond line.");
         self::assertResponseRedirects('/blog/comment-story#comments', 303);
         $this->browser->followRedirect();
@@ -136,7 +132,7 @@ final class CommentsTest extends WebTestCase
 
     public function testInvalidCommentFormsPreserveWritingAndCannotForgeTheAuthor(): void
     {
-        $this->login();
+        $this->login('visitor@example.test');
         $this->browser->request('GET', '/blog/comment-story');
         $this->browser->request('POST', '/blog/comment-story/comments', [
             'comment' => ['authorName' => 'Reader', 'body' => 'Keep this text.', '_token' => 'invalid'],
@@ -168,7 +164,7 @@ final class CommentsTest extends WebTestCase
 
     public function testTheAccountUsernameOverridesTamperedCommentNames(): void
     {
-        $this->login();
+        $this->login('visitor@example.test');
         $crawler = $this->browser->request('GET', '/blog/comment-story');
         self::assertInputValueSame('comment[authorName]', 'visitor-reader');
         self::assertSelectorExists('input[name="comment[authorName]"][disabled][readonly]');
@@ -218,7 +214,7 @@ final class CommentsTest extends WebTestCase
         $post = $posts->publish($post->id, $post->version);
         $posts->save($post->id, $post->version, $post->title, $post->slug, $post->document, taxonomyIds: [$draftCategory->id]);
 
-        $this->login();
+        $this->login('visitor@example.test');
         $this->browser->request('POST', '/blog/comment-story/comments', [
             'comment' => ['authorName' => 'Reader', 'body' => 'Keep this text.', '_token' => 'invalid'],
         ]);

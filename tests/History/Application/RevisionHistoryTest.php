@@ -45,7 +45,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final class RevisionHistoryTest extends KernelTestCase
 {
-    private string $database;
     private EntityManager $em;
     private DocumentFormat $documents;
     private DoctrineRevisionRecorder $recorder;
@@ -60,13 +59,8 @@ final class RevisionHistoryTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
-        $database = tempnam(sys_get_temp_dir(), 'cms89-history-');
-        if (false === $database) {
-            throw new \RuntimeException('Cannot create an isolated history test database.');
-        }
-        $this->database = $database;
         $this->em = new EntityManager(
-            TestDatabase::isolatedSqlite($database),
+            TestDatabase::isolatedSqlite(':memory:'),
             self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
         );
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
@@ -121,9 +115,6 @@ final class RevisionHistoryTest extends KernelTestCase
         if (isset($this->em)) {
             $this->em->close();
             $this->em->getConnection()->close();
-        }
-        if (isset($this->database)) {
-            unlink($this->database);
         }
         parent::tearDown();
     }

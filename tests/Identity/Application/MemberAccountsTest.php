@@ -29,7 +29,6 @@ use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 
 final class MemberAccountsTest extends KernelTestCase
 {
-    private string $database;
     private EntityManager $em;
     private DoctrineUserRepository $users;
     private RegistrationSettings $settings;
@@ -40,12 +39,7 @@ final class MemberAccountsTest extends KernelTestCase
     protected function setUp(): void
     {
         self::bootKernel();
-        $database = tempnam(sys_get_temp_dir(), 'cms89-members-');
-        if (false === $database) {
-            throw new \RuntimeException('Cannot create an isolated test database.');
-        }
-        $this->database = $database;
-        $this->em = new EntityManager(TestDatabase::isolatedSqlite($database), self::getContainer()->get(EntityManagerInterface::class)->getConfiguration());
+        $this->em = new EntityManager(TestDatabase::isolatedSqlite(':memory:'), self::getContainer()->get(EntityManagerInterface::class)->getConfiguration());
         (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
         $this->users = new DoctrineUserRepository($this->em);
         $this->settings = new RegistrationSettings(new DoctrineAccountSettingsRepository($this->em));
@@ -58,9 +52,6 @@ final class MemberAccountsTest extends KernelTestCase
         if (isset($this->em)) {
             $this->em->close();
             $this->em->getConnection()->close();
-        }
-        if (isset($this->database)) {
-            unlink($this->database);
         }
         parent::tearDown();
     }

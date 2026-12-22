@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Plugins;
 
+use App\Tests\Support\LogsIn;
 use App\Tests\Support\TestNetwork;
 use App\Tests\Support\UsesIsolatedDatabase;
 use Cms89\Cms\Content\Contracts\PageEditor;
@@ -34,6 +35,8 @@ use Symfony\Component\Mime\Email;
 
 final class DirectoryPluginTest extends WebTestCase
 {
+    use LogsIn;
+
     use MailerAssertionsTrait;
 
     use UsesIsolatedDatabase {
@@ -947,12 +950,5 @@ final class DirectoryPluginTest extends WebTestCase
     {
         $plugins = self::getContainer()->get(PluginManager::class);
         $plugins->enable('directory', $plugins->get('directory')->version);
-    }
-
-    private function login(string $address): void
-    {
-        $this->browser->request('GET', '/login');
-        $this->browser->submitForm('Sign in', ['_username' => $address, '_password' => 'test-password-123']);
-        self::assertResponseRedirects();
     }
 }

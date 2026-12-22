@@ -6,8 +6,6 @@ namespace Cms89\Cms\Identity\UI\Form;
 
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
-use Symfony\Component\Form\Extension\Core\Type\PasswordType;
-use Symfony\Component\Form\Extension\Core\Type\RepeatedType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -18,13 +16,7 @@ final class ResetPasswordType extends AbstractType
     {
         $builder
             ->add('token', HiddenType::class, ['empty_data' => '', 'constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[a-f0-9]{32}\.[a-f0-9]{64}$/D')]])
-            ->add('plainPassword', RepeatedType::class, [
-                'type' => PasswordType::class, 'invalid_message' => 'The passwords must match.',
-                'options' => ['trim' => false, 'empty_data' => '', 'attr' => ['autocomplete' => 'new-password']],
-                'first_options' => ['label' => 'New password', 'help' => 'Use at least 12 characters and at most 72 bytes.'],
-                'second_options' => ['label' => 'Confirm password'],
-                'constraints' => [new Assert\NotBlank()],
-            ]);
+            ->add('plainPassword', ConfirmedPasswordType::class);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

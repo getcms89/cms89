@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+use App\InstallSite;
+use App\Kernel;
+use Cms89\Cms\Identity\Application\PasswordRules;
+use Cms89\Cms\Shared\Error\UserFacingError;
+use Cms89\Cms\Site\Contracts\SiteIdentity;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\FlockStore;
+
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header('Referrer-Policy: no-referrer');
+header('Content-Type: text/html; charset=UTF-8');
+if ('/setup' !== parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)) {
+    if (null === $site && 'GET' === $_SERVER['REQUEST_METHOD']) {
+        header('Location: /setup', true, 303);
+    } else {
+        http_response_code(503);
+        echo 'CMS89 is being updated. Please try again shortly.';
+    }
+    exit;
+}
+
+$installed = isset($site['version']);
+$issues = [];
+$drivers = [];
+foreach (['ctype', 'dom', 'exif', 'fileinfo', 'gd', 'iconv', 'mbstring', 'zip', 'pdo'] as $extension) {
+    if (!extension_loaded($extension)) {
+        $issues[] = 'Enable the PHP '.$extension.' extension.';
+    }
+}
+foreach (['sqlite' => 'SQLite', 'mysql' => 'MySQL', 'pgsql' => 'PostgreSQL'] as $driver => $label) {
+    if (extension_loaded('pdo_'.$driver)) {
+        $drivers[$driver] = $label;
+    }
+}
+if (!$drivers) {
+    $issues[] = 'Enable a supported PDO driver.';
+}
+if (!is_dir($storage) || !is_writable($storage)) {
+    $issues[] = 'Create a writable var folder beside public.';
+}
+if (!is_readable($keyFile)) {
+    $issues[] = 'Upload a fresh random key of at least 32 characters to var/setup.key.';
+}
+if (!is_file(__DIR__.'/vendor/autoload.php')) {
+    $issues[] = 'Finish uploading the CMS89 files.';
+}
+$https = !empty($_SERVER['HTTPS']) && 'off' !== $_SERVER['HTTPS'];
+if (!$https && !('cli-server' === PHP_SAPI && '127.0.0.1' === $_SERVER['REMOTE_ADDR'])) {
+    $issues[] = 'Open setup over HTTPS.';
+}
+$url = ($https ? 'https://' : 'http://').$_SERVER['HTTP_HOST'];
+$error = null;
+
+// Check the transfer before loading a potentially incomplete Composer installation.
+final class SetupError extends RuntimeException
+{
+}
+
+function checkKey(string $keyFile): void
+{
+    $key = is_file($keyFile) ? trim(file_get_contents($keyFile)) : '';
+    if (strlen($key) < 32 || !is_string($_POST['key'] ?? null) || !hash_equals($key, $_POST['key'])) {
+        throw new SetupError('Check the key in var/setup.key. Use at least 32 random characters.');
+    }
+}
+
+function checkUpload(string $digest): void
+{
+    $manifest = file_get_contents(__DIR__.'/manifest.json');
+    if (!hash_equals($digest, hash('sha256', $manifest))) {
+        throw new SetupError('Upload the complete release again.');
+    }
+    $files = json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
+    foreach ($files as $path => $hash) {
+        if (!is_file(__DIR__.'/'.$path) || $hash !== hash_file('sha256', __DIR__.'/'.$path)) {
+            throw new SetupError('Incomplete upload. Check '.$path.' and use binary transfer mode.');
+        }
+    }
+    foreach (['src', 'config', 'vendor', 'public/bundles'] as $dir) {
+        $iterator = new RecursiveDirectoryIterator(__DIR__.'/'.$dir, FilesystemIterator::SKIP_DOTS);
+        foreach (new RecursiveIteratorIterator($iterator) as $file) {
+            $name = substr($file->getPathname(), strlen(__DIR__) + 1);
+            if (!isset($files[$name])) {
+                throw new SetupError('Unexpected file in '.$dir.'. Replace this folder with the new release.');
+            }
+        }
+    }
+}
+
+function databaseUrl(array $fields): string
+{
+    if ('sqlite' === $fields['driver']) {
+        return 'sqlite:///%kernel.project_dir%/var/site.db';
+    }
+    $mysql = 'mysql' === $fields['driver'];
+    $port = $fields['port'] ?: ($mysql ? 3306 : 5432);
+    if (!filter_var($fields['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+        || !filter_var($port, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]])
+        || !preg_match('/^[a-zA-Z0-9_-]+$/D', $fields['dbname']) || '' === $fields['user']) {
+        throw new UserFacingError('Check the database host, port, name and username.');
+    }
+
+    // Doctrine's env(resolve:) processes percent escapes before URL decoding.
+    $encode = static fn (string $value): string => str_replace('%', '%%', rawurlencode($value));
+
+    return sprintf('%s://%s:%s@%s:%d/%s?charset=%s', $mysql ? 'mysql' : 'postgresql',
+        $encode($fields['user']), $encode($fields['dbpassword']), $fields['host'], $port,
+        $fields['dbname'], $mysql ? 'utf8mb4' : 'utf8');
+}
+
+if (!$issues && 'POST' === $_SERVER['REQUEST_METHOD']) {
+    try {
+        checkKey($keyFile);
+        checkUpload($release['digest']);
+        require __DIR__.'/vendor/autoload.php';
+        $request = Request::createFromGlobals();
+        $url = $request->getSchemeAndHttpHost();
+        $lock = (new LockFactory(new FlockStore($storage)))->createLock('cms89-setup');
+        if (!$lock->acquire()) {
+            throw new UserFacingError('Setup is already running.');
+        }
+        clearstatcache();
+        checkKey($keyFile);
+        $current = is_file($state) ? json_decode(file_get_contents($state), true, flags: JSON_THROW_ON_ERROR) : null;
+        if ($current !== $site || ($site && $site['url'] !== $url)) {
+            throw new UserFacingError('Open setup again at your original site address.');
+        }
+        if ($installed && version_compare($release['version'], $site['version'], '<')) {
+            throw new UserFacingError('Downgrades require a full backup restore.');
+        }
+        $fields = $request->request->all();
+        if (!$installed) {
+            $identity = SiteIdentity::normalize(array_intersect_key($fields, array_flip(['name', 'language', 'timezone'])));
+            $email = trim($request->request->getString('email'));
+            $password = $request->request->getString('password');
+            if ('' === trim($fields['name'] ?? '') || strlen($email) > 180 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new UserFacingError('Enter your site name and a valid email address.');
+            }
+            PasswordRules::validate($password);
+            if ($password !== $request->request->getString('confirm')) {
+                throw new UserFacingError('The passwords do not match.');
+            }
+        }
+        $fresh = null === $site;
+        if ($fresh) {
+            if (!isset($drivers[$fields['driver'] ?? ''])) {
+                throw new UserFacingError('Select an available database driver.');
+            }
+            $site = ['database' => databaseUrl($fields), 'url' => $url, 'secret' => bin2hex(random_bytes(32))];
+        }
+        umask(0077);
+        cms89Environment($site, $release['digest']);
+        (new Dotenv())->loadEnv(__DIR__.'/.env');
+        $kernel = new Kernel('prod', false);
+        $kernel->boot();
+        $installer = $kernel->getContainer()->get(InstallSite::class);
+        $schema = $installer->database->createSchemaManager();
+        $files = new Filesystem();
+        if ($fresh) {
+            if ($schema->introspectTableNames()) {
+                throw new UserFacingError('Choose an empty database. Existing tables were left untouched.');
+            }
+            // Bind retries to this empty database before running any migration.
+            $files->dumpFile($state, json_encode($site, JSON_THROW_ON_ERROR));
+        } elseif ($installed && !$schema->tableExists('identity_users')) {
+            throw new UserFacingError('The installed database is missing. Restore your backup.');
+        }
+        $console = new Application($kernel);
+        $console->setAutoExit(false);
+        $console->setCatchExceptions(false);
+        $input = new ArrayInput(['command' => 'doctrine:migrations:migrate', '--allow-no-migration' => true]);
+        $input->setInteractive(false);
+        if (0 !== $console->run($input, new NullOutput())) {
+            throw new UserFacingError('Migration failed. Check the server logs before retrying.');
+        }
+        if (!$installed) {
+            $installer->initialize($identity, $email, $password);
+        }
+        $site['version'] = $release['version'];
+        $site['digest'] = $release['digest'];
+        $files->dumpFile($state, json_encode($site, JSON_THROW_ON_ERROR));
+        $files->remove($keyFile);
+        header('Location: /login', true, 303);
+        exit;
+    } catch (SetupError|UserFacingError $exception) {
+        $error = $exception->getMessage();
+    } catch (Throwable $exception) {
+        error_log('CMS89 setup failed: '.get_class($exception).' at '.basename($exception->getFile()).':'.$exception->getLine());
+        $error = 'Setup failed. Check the database connection, file permissions and server logs.';
+    }
+    http_response_code(422);
+}
+require __DIR__.'/form.php';

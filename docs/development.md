@@ -188,3 +188,12 @@ and test a fresh install and an upgrade from the previous release before tagging
 ## Package releases
 
 Pushes to main and version tags run the full CI suite. Only a successful push build can call the split workflow. Pull requests and manual CI runs never publish. The split workflow discovers manifests in `packages/*/composer.json`. Add the corresponding write deploy key before merging a package. For example, `contact-form` uses `SPLIT_KEY_CONTACT_FORM`. The workflow checks every split and performs a dry run of every push before enabling the publishing jobs. If a remote becomes unavailable during publication, fix access and rerun the workflow for the same commit or tag. Each split produces the same commit on retry. Git cannot make pushes to separate repositories atomic.
+
+### Standalone distribution
+
+From a clean checkout with Python 3, Composer and the project PHP extensions, run
+`python3 standalone/build.py v0.0.1-dev` and `python3 standalone/test.py var/cms89.zip`.
+The test extracts the actual archive into a temporary directory, starts a loopback PHP server
+and exercises setup, maintenance, interrupted uploads, an update and administrator login.
+CI builds the ZIP on every PR. Version tags attach the tested ZIP to GitHub Releases
+after package publication succeeds. See the [hosting guide](standalone.md).

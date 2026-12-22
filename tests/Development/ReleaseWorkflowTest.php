@@ -21,7 +21,11 @@ final class ReleaseWorkflowTest extends TestCase
         $publish = $ci['jobs']['publish'];
         self::assertSame('./.github/workflows/split.yml', $publish['uses']);
         self::assertSame("github.event_name == 'push' && !github.event.deleted", $publish['if']);
-        self::assertEqualsCanonicalizing(array_diff(array_keys($ci['jobs']), ['publish']), $publish['needs']);
+        self::assertEqualsCanonicalizing(array_diff(array_keys($ci['jobs']), ['publish', 'release']), $publish['needs']);
+        self::assertContains('standalone', $publish['needs']);
+        $release = $ci['jobs']['release'];
+        self::assertSame('publish', $release['needs']);
+        self::assertSame("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted", $release['if']);
         self::assertContains('preflight', $split['jobs']['split']['needs']);
     }
 }

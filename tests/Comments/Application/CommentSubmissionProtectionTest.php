@@ -120,9 +120,10 @@ final class CommentSubmissionProtectionTest extends KernelTestCase
 
     public function testSettingsPersistValidateAndRejectStaleChangesWithoutResettingUnchangedVersions(): void
     {
-        self::assertSame(10, $this->settings->get()->cooldownSeconds);
-        self::assertSame(5, $this->settings->get()->minuteLimit);
-        self::assertSame(30, $this->settings->get()->hourlyLimit);
+        $defaults = $this->settings->get();
+        self::assertSame(0, $defaults->version);
+        self::assertTrue($defaults->requireApproval);
+        self::assertSame([10, 5, 30, 60, 300, 600], array_values($defaults->protection()));
         $this->configure(['cooldownSeconds' => 0, 'minuteLimit' => 3, 'hourlyLimit' => 6, 'ipMinuteLimit' => 20, 'ipHourlyLimit' => 60, 'duplicateWindowSeconds' => 180]);
         $this->em->clear();
         $loaded = $this->settings->get();

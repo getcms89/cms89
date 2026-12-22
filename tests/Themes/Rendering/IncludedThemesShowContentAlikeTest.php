@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -24,6 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class IncludedThemesShowContentAlikeTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -117,12 +120,5 @@ final class IncludedThemesShowContentAlikeTest extends WebTestCase
         self::assertStringContainsString('Notes from the longest ride of the year.', $card->text());
         self::assertCount(1, $card->filter('time[datetime]'));
         self::assertCount(1, $card->filter('img'));
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
-        ]];
     }
 }

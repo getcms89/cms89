@@ -8,8 +8,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"frontend/**/*.{js,mjs,svelte,css}\" \"packages/*/public/*.{js,css}\" \"*.config.js\"",
     "test": "node --test frontend/editor/tests/*.test.js frontend/cms/*.test.js frontend/tests/*.test.js",
-    "test:preview-browser": "node --test frontend/tests/preview.browser.mjs",
-    "test:consent-browser": "node --test frontend/tests/consent.browser.mjs"
+    "test:browser": "node --test --test-concurrency=1 frontend/tests/*.browser.mjs"
   },
   "dependencies": {
     "@tiptap/core": "^3.0.0",

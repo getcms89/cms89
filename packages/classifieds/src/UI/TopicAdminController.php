@@ -123,8 +123,8 @@ final class TopicAdminController extends AbstractController
                 $choices = 'choice' === $data['type']
                     ? array_values(array_filter(array_map(trim(...), preg_split('/\R/u', $data['choices']) ?: []), static fn (string $value): bool => '' !== $value))
                     : [];
-                if ('choice' === $data['type'] && ([] === $choices || count($choices) > TopicField::OPTION_LIMIT || count(array_unique($choices)) !== count($choices)
-                    || array_any($choices, static fn (string $choice): bool => mb_strlen($choice) > 100))) {
+                if (!TopicField::validChoices($data['type'], $choices)
+                    || array_any($choices, static fn (string $choice): bool => mb_strlen($choice) > 100)) {
                     $form->get('choices')->addError(new FormError($this->text('invalid_choices', $language)));
                 } else {
                     try {

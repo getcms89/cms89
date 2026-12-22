@@ -34,7 +34,7 @@ After `npm ci`, run the fast matrix and the full browser checks.
 ```sh
 node --test frontend/tests/public-scripts.test.js frontend/tests/analytics.test.js
 npx playwright-core install --no-shell chromium
-npm run test:consent-browser
+npm run test:browser
 ```
 
 The matrix varies read and write failures, session storage availability,

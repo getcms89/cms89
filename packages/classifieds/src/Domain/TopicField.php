@@ -21,10 +21,19 @@ final readonly class TopicField
         public array $choices = [],
     ) {
         if (!preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $key) || '' === trim($label) || mb_strlen($label) > self::LABEL_LIMIT
-            || !in_array($type, self::TYPES, true) || count($choices) > self::OPTION_LIMIT
-            || ('choice' === $type) !== ([] !== $choices) || count(array_unique($choices)) !== count($choices)) {
+            || !in_array($type, self::TYPES, true) || !self::validChoices($type, $choices)) {
             throw new UserFacingError('Invalid topic field definition.');
         }
+    }
+
+    /** @param list<string> $choices */
+    public static function validChoices(string $type, array $choices): bool
+    {
+        if ('choice' !== $type) {
+            return [] === $choices;
+        }
+
+        return [] !== $choices && count($choices) <= self::OPTION_LIMIT && count(array_unique($choices)) === count($choices);
     }
 
     /** @return array{label: string, type: string, required: bool, choices: list<string>} */

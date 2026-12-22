@@ -107,7 +107,7 @@ final class ThemeSidebarVariationsTest extends KernelTestCase
         $requests = new RequestStack();
         $authorization = $this->createStub(AuthorizationCheckerInterface::class);
         $authorization->method('isGranted')->willReturn(true);
-        $context = new ThemeContext($this->catalog, $this->manager, $requests, $authorization, new NullLogger(), $this->areas, $this->configuration);
+        $context = new ThemeContext($this->catalog, $this->manager, $requests, $authorization, new NullLogger(), $this->areas, $this->configuration, new ThemeSidebarAssignments());
         $requests->push(Request::create('/'));
         self::assertSame('Published name', $context->get()->variations[$id]['name']);
         self::assertSame('Published text', $context->get()->variations[$id]['blocks'][0]['settings']['title']);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Site\Functional;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Content\Application\DeletePage;
 use Cms89\Cms\Content\Contracts\EditorPage;
@@ -15,6 +16,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class PublicNavigationTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
@@ -33,12 +36,6 @@ final class PublicNavigationTest extends WebTestCase
     }
 
     /** @return array<string, mixed> */
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
-        ]];
-    }
 
     /**
      * @param list<array<string, mixed>> $children

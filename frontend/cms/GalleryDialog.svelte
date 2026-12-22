@@ -9,6 +9,7 @@
         normalizeGallery,
         refreshGalleryPreviews,
     } from '../editor/core/gallery.js';
+    import { imageDefaults } from './media-defaults.js';
     import { withinDocumentLimits } from './document-limits.js';
 
     let {
@@ -29,27 +30,30 @@
               : null,
     );
     const editing = untrack(() => position !== null || index !== null);
-    const linkedId = untrack(() => (targetNode?.type.name === 'gallery' ? targetNode.attrs.galleryId : null));
+    const original = targetNode?.type.name === 'gallery' ? targetNode.attrs : {};
+    const linkedId = original.galleryId;
     const hasLibrary = untrack(() => !!config.galleryLibraryUrl);
     let mode = $state((editing && !linkedId) || !hasLibrary ? 'local' : 'library');
-    let localDraft = $state.raw(null);
+    let localDraft = $state.raw(original);
     let libraryDraft = $state.raw(null);
 
     function useGallery(gallery, { linked = true } = {}) {
-        if (
-            editing &&
-            (position !== null ? editor.state.doc.nodeAt(position) : editor.state.doc.maybeChild(index)) !== targetNode
-        ) {
-            throw new Error('This gallery placement changed. Close the gallery library and reopen it.');
-        }
-        const attrs = {
-            images: gallery.images.map(({ src, alt = '', caption = '' }) => ({ src, alt, caption })),
+        apply({
+            images: gallery.images.map(imageDefaults),
             layout: gallery.layout,
             columns: gallery.columns,
             lightbox: gallery.lightbox,
             galleryId: linked ? gallery.id : null,
-        };
-        if (editing && JSON.stringify(normalizeGallery(targetNode.attrs)) === JSON.stringify(normalizeGallery(attrs))) {
+        });
+    }
+    function apply(attrs) {
+        if (
+            editing &&
+            (position !== null ? editor.state.doc.nodeAt(position) : editor.state.doc.maybeChild(index)) !== targetNode
+        ) {
+            throw new Error('This gallery placement changed. Close the dialog and reopen it.');
+        }
+        if (editing && JSON.stringify(normalizeGallery(original)) === JSON.stringify(normalizeGallery(attrs))) {
             onclose();
             return;
         }
@@ -89,14 +93,11 @@
     />
 {:else}
     <LocalGalleryDialog
-        {editor}
         {media}
         {config}
-        {index}
-        {position}
-        {range}
+        {editing}
         {onclose}
-        {validateDocument}
+        onapply={apply}
         initialDraft={localDraft}
         onSaveToLibrary={hasLibrary ? saveToLibrary : null}
     />

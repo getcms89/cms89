@@ -125,8 +125,7 @@ jobs:
       - name: Check consent, history restores and private editor previews
         run: |
           npx playwright-core install --no-shell chromium
-          npm run test:consent-browser
-          npm run test:preview-browser
+          npm run test:browser
       - name: Build and check admin JavaScript sizes
         run: npm run build
       - name: Verify shipped frontend assets

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Themes\Rendering;
 
+use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\PostEditor;
@@ -15,6 +16,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class PostCardMetadataTest extends WebTestCase
 {
+    use CreatesDocuments;
+
     public function testThemeCardsReceivePublishedTopicsAndRealReadingTimeOnPagesAndFilteredArchives(): void
     {
         $browser = self::createClient();
@@ -86,12 +89,5 @@ TWIG);
             unlink($archive);
             (new Filesystem())->remove(self::getContainer()->getParameter('kernel.project_dir').'/var/themes_test/'.$id);
         }
-    }
-
-    private function document(string $text): array
-    {
-        return ['version' => 1, 'type' => 'doc', 'content' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]],
-        ]];
     }
 }

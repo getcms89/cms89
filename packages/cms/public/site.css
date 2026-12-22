@@ -165,24 +165,6 @@
     position: relative;
     z-index: 1;
 }
-.section-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
-    border-bottom: 1px solid #cbd5c5;
-    padding-bottom: 18px;
-}
-.section-heading h2 {
-    font-size: 0.78rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin: 0;
-}
-.section-heading > span {
-    font-size: 0.72rem;
-    color: #87917e;
-}
 .site-footer {
     max-width: 1146px;
     margin: 0 auto;

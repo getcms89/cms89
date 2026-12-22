@@ -195,18 +195,14 @@ settings. Keep configured links accessible when optional widget regions are hidd
 Owners manage labels, profile URLs and order in **Site settings → Identity**.
 The standalone Contact page also uses this shared profile list.
 
-Add `data-privacy-links` to a visible container inside the footer to position
-privacy controls. Consent and Analytics fall back to the footer, then the page
-body if the footer is missing or hidden.
-
 The footer includes an RSS subscription link. In a custom footer, render
 {{ slots.feedLink|default('') }} once to offer the same link. The public layout
 handles feed discovery independently of the theme.
 
-To position the **Privacy settings** button, add `data-privacy-links` to a
-visible row inside your site footer. The button appears when optional tools
-are configured. If the row is hidden, the CMS uses the footer itself, or the
-end of the page if the footer is unavailable.
+To position the privacy controls, add `data-privacy-links` to a visible row inside
+the site footer. Consent and standalone Analytics use the footer itself when
+the row is hidden or missing. If the footer is unavailable, Consent keeps the
+button in its privacy container and standalone Analytics uses the page body.
 
 The optional accountLink fragment is the footer's way in: **Sign in** for
 visitors who are not signed in and **Workspace** for editors, or nothing for a

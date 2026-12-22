@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Themes\Infrastructure\Rendering;
 
-use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
 use Cms89\Cms\Themes\Application\ThemeManager;
 use Cms89\Cms\Themes\Application\ThemeSidebarAssignments;
@@ -33,9 +32,9 @@ final class ThemeContext implements CurrentTheme
         private readonly RequestStack $requests,
         private readonly AuthorizationCheckerInterface $authorization,
         private readonly LoggerInterface $logger,
-        private readonly ?ThemeAreaConfiguration $areas = null,
-        private readonly ?ThemeSidebarConfiguration $sidebars = null,
-        private readonly ThemeSidebarAssignments $assignments = new ThemeSidebarAssignments(),
+        private readonly ThemeAreaConfiguration $areas,
+        private readonly ThemeSidebarConfiguration $sidebars,
+        private readonly ThemeSidebarAssignments $assignments,
     ) {
         $this->views = new \WeakMap();
     }
@@ -72,16 +71,15 @@ final class ThemeContext implements CurrentTheme
             $this->logger->warning('Invalid stored theme settings. Using the theme defaults.', ['theme' => $id]);
         }
         $storedAreas = $id === $theme->id ? ($preview ? ($state->areasById[$id] ?? []) : $state->activeAreas) : [];
-        $configuration = $this->areas ?? new ThemeAreaConfiguration(new RegisteredSidebarBlockTypes([]));
         try {
-            $areas = $configuration->resolve($theme, is_array($storedAreas) ? $storedAreas : []);
+            $areas = $this->areas->resolve($theme, is_array($storedAreas) ? $storedAreas : []);
         } catch (ThemeInvalid) {
             $areas = [];
             $this->logger->warning('Invalid theme sidebar declarations. Omitting sidebar blocks.', ['theme' => $id]);
         }
         $storedVariations = $id === $theme->id ? ($preview ? ($state->variationsById[$id] ?? []) : $state->activeVariations) : [];
         try {
-            $variations = ($this->sidebars ?? new ThemeSidebarConfiguration($configuration))->resolve($theme, is_array($storedVariations) ? $storedVariations : []);
+            $variations = $this->sidebars->resolve($theme, is_array($storedVariations) ? $storedVariations : []);
         } catch (ThemeInvalid) {
             $variations = [];
             $this->logger->warning('Invalid theme sidebar policy. Omitting sidebar variations.', ['theme' => $id]);

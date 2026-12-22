@@ -29,10 +29,10 @@ final readonly class ManageThemes implements ThemeManager
         private ThemePackages $packages,
         private ThemeTemplateValidator $validator,
         private LockFactory $locks,
-        private ?ThemeAreaConfiguration $areas = null,
-        private ?ThemeSidebarConfiguration $sidebars = null,
-        private ?ThemeSidebarAssignments $assignments = null,
-        private ?RemovedThemes $removed = null,
+        private ThemeAreaConfiguration $areas,
+        private ThemeSidebarConfiguration $sidebars,
+        private ThemeSidebarAssignments $assignments,
+        private RemovedThemes $removed,
     ) {
     }
 
@@ -40,7 +40,7 @@ final readonly class ManageThemes implements ThemeManager
     {
         $settings = $this->settings->get();
 
-        return new ThemeState($settings?->getActiveId() ?? 'evergreen', $settings?->getVersion() ?? 0, $settings?->getSettingsById() ?? [], $settings?->getActiveSettings() ?? [], $settings?->getAreasById() ?? [], $settings?->getActiveAreas() ?? [], $settings?->getVariationsById() ?? [], $settings?->getActiveVariations() ?? [], $settings?->getSidebarAssignmentsById() ?? [], $settings?->getActiveSidebarAssignments() ?? [], $this->removed?->ids() ?? []);
+        return new ThemeState($settings?->getActiveId() ?? 'evergreen', $settings?->getVersion() ?? 0, $settings?->getSettingsById() ?? [], $settings?->getActiveSettings() ?? [], $settings?->getAreasById() ?? [], $settings?->getActiveAreas() ?? [], $settings?->getVariationsById() ?? [], $settings?->getActiveVariations() ?? [], $settings?->getSidebarAssignmentsById() ?? [], $settings?->getActiveSidebarAssignments() ?? [], $this->removed->ids());
     }
 
     public function install(string $zipPath): Theme
@@ -48,7 +48,7 @@ final readonly class ManageThemes implements ThemeManager
         return $this->locked(function () use ($zipPath): Theme {
             $theme = $this->packages->install($zipPath);
             // Uploading a theme that was removed from Appearance shows it again.
-            $this->removed?->forget($theme->id);
+            $this->removed->forget($theme->id);
 
             return $theme;
         });
@@ -73,11 +73,10 @@ final readonly class ManageThemes implements ThemeManager
         return $this->locked(function () use ($id, $areas, $version): ThemeState {
             $theme = $this->catalog->get($id);
             $entity = $this->current($version);
-            $configuration = $this->areaConfiguration();
             $storedAreas = $entity->getAreasById()[$id] ?? [];
-            $normalized = $configuration->submitChanges($theme, is_array($storedAreas) ? $storedAreas : [], $areas);
+            $normalized = $this->areas->submitChanges($theme, is_array($storedAreas) ? $storedAreas : [], $areas);
             $storedVariations = $entity->getVariationsById()[$id] ?? [];
-            $this->sidebarConfiguration()->checkTotal($normalized, $this->sidebarConfiguration()->resolve($theme, is_array($storedVariations) ? $storedVariations : []));
+            $this->sidebars->checkTotal($normalized, $this->sidebars->resolve($theme, is_array($storedVariations) ? $storedVariations : []));
             $entity->saveAreas($id, $normalized);
             $this->settings->save($entity);
 
@@ -100,9 +99,8 @@ final readonly class ManageThemes implements ThemeManager
                 throw new ThemeInvalid('Use a valid sidebar variation ID.');
             }
             $entity = $this->current($version);
-            $configuration = $this->sidebarConfiguration();
             $stored = $entity->getVariationsById()[$id] ?? [];
-            $previous = $configuration->resolve($theme, is_array($stored) ? $stored : []);
+            $previous = $this->sidebars->resolve($theme, is_array($stored) ? $stored : []);
             $area ??= $previous[$variationId]['area'] ?? array_key_first($policies);
             if (null === $area || !($policies[$area]['allowVariations'] ?? false)) {
                 throw new ThemeInvalid('This sidebar region does not allow named variations.');
@@ -110,11 +108,11 @@ final readonly class ManageThemes implements ThemeManager
             if (isset($previous[$variationId]) && $previous[$variationId]['area'] !== $area) {
                 throw new ThemeInvalid('An existing sidebar belongs to its original region. Create a copy for another region.');
             }
-            $variations = $configuration->submit($theme, [...$previous, $variationId => [
+            $variations = $this->sidebars->submit($theme, [...$previous, $variationId => [
                 'id' => $variationId, 'name' => $name, 'area' => $area, 'blocks' => $blocks,
             ]]);
             $storedAreas = $entity->getAreasById()[$id] ?? [];
-            $configuration->checkTotal($this->areaConfiguration()->resolve($theme, is_array($storedAreas) ? $storedAreas : []), $variations);
+            $this->sidebars->checkTotal($this->areas->resolve($theme, is_array($storedAreas) ? $storedAreas : []), $variations);
             $entity->saveVariations($id, $variations);
             $this->settings->save($entity);
 
@@ -128,11 +126,11 @@ final readonly class ManageThemes implements ThemeManager
             $theme = $this->catalog->get($id);
             $entity = $this->current($version);
             $stored = $entity->getVariationsById()[$id] ?? [];
-            $variations = $this->sidebarConfiguration()->resolve($theme, is_array($stored) ? $stored : []);
+            $variations = $this->sidebars->resolve($theme, is_array($stored) ? $stored : []);
             if (!isset($variations[$variationId])) {
                 throw new ThemeInvalid('This sidebar variation is no longer available.');
             }
-            $assignments = $this->assignmentConfiguration()->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations);
+            $assignments = $this->assignments->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations);
             foreach ($assignments as $context => $regions) {
                 foreach ($regions as $area => $choice) {
                     if ($choice === $variationId) {
@@ -154,8 +152,8 @@ final readonly class ManageThemes implements ThemeManager
         return $this->locked(function () use ($id, $assignments, $version): ThemeState {
             $theme = $this->catalog->get($id);
             $entity = $this->current($version);
-            $variations = $this->sidebarConfiguration()->resolve($theme, $entity->getVariationsById()[$id] ?? []);
-            $entity->saveSidebarAssignments($id, $this->assignmentConfiguration()->submit($theme, $assignments, $variations));
+            $variations = $this->sidebars->resolve($theme, $entity->getVariationsById()[$id] ?? []);
+            $entity->saveSidebarAssignments($id, $this->assignments->submit($theme, $assignments, $variations));
             $this->settings->save($entity);
 
             return $this->state();
@@ -176,7 +174,7 @@ final readonly class ManageThemes implements ThemeManager
                 throw new ThemeInvalid('This theme does not offer configurable sidebars.');
             }
             $this->validator->validate($theme);
-            $draft = $this->areaConfiguration()->resolve($theme, $entity->getAreasById()[$id] ?? []);
+            $draft = $this->areas->resolve($theme, $entity->getAreasById()[$id] ?? []);
             // Publish every declared sidebar together; unrelated regions keep their live snapshots.
             $areas = $entity->getActiveAreas();
             foreach ($policies as $area => $policy) {
@@ -185,11 +183,11 @@ final readonly class ManageThemes implements ThemeManager
                 }
                 $areas[$area] = $draft[$area];
             }
-            $variations = $this->sidebarConfiguration()->resolve($theme, $entity->getVariationsById()[$id] ?? []);
-            $this->sidebarConfiguration()->checkTotal($areas, $variations);
+            $variations = $this->sidebars->resolve($theme, $entity->getVariationsById()[$id] ?? []);
+            $this->sidebars->checkTotal($areas, $variations);
             $assignments = null === $assignments
-                ? $this->assignmentConfiguration()->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations)
-                : $this->assignmentConfiguration()->submit($theme, $assignments, $variations);
+                ? $this->assignments->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations)
+                : $this->assignments->submit($theme, $assignments, $variations);
             $entity->saveSidebarAssignments($id, $assignments);
             $entity->publishSidebars($areas, $variations, $assignments);
             $this->settings->save($entity);
@@ -205,18 +203,17 @@ final readonly class ManageThemes implements ThemeManager
             $entity = $this->current($version);
             $this->validator->validate($theme);
             $design = ThemeDesign::resolve($theme, $entity->getSettingsById()[$id] ?? []);
-            $configuration = $this->areaConfiguration();
-            $configuration->normalizeDefaults($theme);
+            $this->areas->normalizeDefaults($theme);
             $storedAreas = $entity->getAreasById()[$id] ?? [];
-            $areas = $configuration->resolve($theme, is_array($storedAreas) ? $storedAreas : []);
+            $areas = $this->areas->resolve($theme, is_array($storedAreas) ? $storedAreas : []);
             $storedVariations = $entity->getVariationsById()[$id] ?? [];
-            $variations = $this->sidebarConfiguration()->resolve($theme, is_array($storedVariations) ? $storedVariations : []);
-            $this->sidebarConfiguration()->checkTotal($areas, $variations);
-            $assignments = $this->assignmentConfiguration()->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations);
+            $variations = $this->sidebars->resolve($theme, is_array($storedVariations) ? $storedVariations : []);
+            $this->sidebars->checkTotal($areas, $variations);
+            $assignments = $this->assignments->resolve($theme, $entity->getSidebarAssignmentsById()[$id] ?? [], $variations);
             $entity->activate($id, $design, $areas, $variations, $assignments);
             $this->settings->save($entity);
             // The live theme is always listed in Appearance.
-            $this->removed?->forget($id);
+            $this->removed->forget($id);
 
             return $this->state();
         });
@@ -228,7 +225,7 @@ final readonly class ManageThemes implements ThemeManager
             $theme = $this->catalog->get($id);
             $entity = $this->current($version);
             if ($theme->bundled) {
-                if ($entity->getActiveId() === $id || null === $this->removed) {
+                if ($entity->getActiveId() === $id) {
                     throw new ThemeInvalid('Activate another theme before removing this one.');
                 }
                 // Included themes come back with every CMS89 update, so they are hidden instead.
@@ -260,7 +257,7 @@ final readonly class ManageThemes implements ThemeManager
         return $this->locked(function () use ($id, $version): ThemeState {
             $this->catalog->get($id);
             $this->current($version);
-            if (null === $this->removed || !in_array($id, $this->removed->ids(), true)) {
+            if (!in_array($id, $this->removed->ids(), true)) {
                 throw new ThemeInvalid('This theme is already in Appearance.');
             }
             $this->removed->forget($id);
@@ -283,13 +280,11 @@ final readonly class ManageThemes implements ThemeManager
                 if (null === $entity) {
                     return;
                 }
-                $areas = $this->areaConfiguration();
-                $sidebars = $this->sidebarConfiguration();
                 $changed = false;
                 foreach ($entity->getAreasById() as $id => $stored) {
                     $theme = $this->installed($id);
                     if (null !== $theme && is_array($stored)) {
-                        $translated = $this->orUnchanged(fn (): array => $areas->switchLanguage($theme, $stored, $change->from, $change->to), $stored);
+                        $translated = $this->orUnchanged(fn (): array => $this->areas->switchLanguage($theme, $stored, $change->from, $change->to), $stored);
                         if ($translated !== $stored) {
                             $entity->saveAreas($theme->id, $translated);
                             $changed = true;
@@ -299,7 +294,7 @@ final readonly class ManageThemes implements ThemeManager
                 foreach ($entity->getVariationsById() as $id => $stored) {
                     $theme = $this->installed($id);
                     if (null !== $theme && is_array($stored)) {
-                        $translated = $this->orUnchanged(fn (): array => $sidebars->switchLanguage($theme, $stored, $change->from, $change->to), $stored);
+                        $translated = $this->orUnchanged(fn (): array => $this->sidebars->switchLanguage($theme, $stored, $change->from, $change->to), $stored);
                         if ($translated !== $stored) {
                             $entity->saveVariations($theme->id, $translated);
                             $changed = true;
@@ -308,8 +303,8 @@ final readonly class ManageThemes implements ThemeManager
                 }
                 $live = $this->installed($entity->getActiveId());
                 if (null !== $live) {
-                    $liveAreas = $this->orUnchanged(fn (): array => $areas->switchLanguage($live, $entity->getActiveAreas(), $change->from, $change->to), $entity->getActiveAreas());
-                    $liveVariations = $this->orUnchanged(fn (): array => $sidebars->switchLanguage($live, $entity->getActiveVariations(), $change->from, $change->to), $entity->getActiveVariations());
+                    $liveAreas = $this->orUnchanged(fn (): array => $this->areas->switchLanguage($live, $entity->getActiveAreas(), $change->from, $change->to), $entity->getActiveAreas());
+                    $liveVariations = $this->orUnchanged(fn (): array => $this->sidebars->switchLanguage($live, $entity->getActiveVariations(), $change->from, $change->to), $entity->getActiveVariations());
                     if ($liveAreas !== $entity->getActiveAreas() || $liveVariations !== $entity->getActiveVariations()) {
                         $entity->publishSidebars($liveAreas, $liveVariations, $entity->getActiveSidebarAssignments());
                         $changed = true;
@@ -348,21 +343,6 @@ final readonly class ManageThemes implements ThemeManager
             // A theme whose declarations no longer validate keeps its saved text.
             return $stored;
         }
-    }
-
-    private function assignmentConfiguration(): ThemeSidebarAssignments
-    {
-        return $this->assignments ?? new ThemeSidebarAssignments();
-    }
-
-    private function sidebarConfiguration(): ThemeSidebarConfiguration
-    {
-        return $this->sidebars ?? new ThemeSidebarConfiguration($this->areaConfiguration());
-    }
-
-    private function areaConfiguration(): ThemeAreaConfiguration
-    {
-        return $this->areas ?? new ThemeAreaConfiguration(new RegisteredSidebarBlockTypes([]));
     }
 
     private function current(int $version): ThemeSettings

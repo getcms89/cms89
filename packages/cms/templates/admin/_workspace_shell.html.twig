@@ -51,7 +51,7 @@
 {% set plugin_section = current and (current.route == 'admin_plugins' or current.parent|default(null) == 'admin_plugins') %}
 {% set visible_plugins = plugin_section ? plugin_links : plugin_links|filter(link => link.queues) %}
 {% set detail = {
-    admin_editor_new: 'New page', admin_page_new: 'New page', admin_editor_edit: 'Edit page', admin_page_edit: 'Edit page',
+    admin_editor_new: 'New page', admin_editor_edit: 'Edit page',
     admin_page_delete_confirmation: 'Delete page',
     admin_post_editor_new: 'New post', admin_post_editor_edit: 'Edit post', admin_post_delete_confirmation: 'Delete post',
     admin_user_new: 'New user', admin_user_edit: 'Edit user',

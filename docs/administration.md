@@ -33,8 +33,7 @@ whitespace is preserved; terminals that cannot hide input are rejected. Sign-in
 is limited to five failed attempts per username/IP per minute, with an additional
 IP-wide limit.
 Visit `/login`, then `/admin/pages`. Create page opens the block editor.
-A plain-text fallback is available for existing pages from the page library;
-saving through that fallback deliberately replaces rich formatting with paragraphs.
+Page editing requires JavaScript. Existing plain-text pages open in the block editor.
 
 SQLite is the development default. Database files, sessions, and local backups
 live under `var/` and are ignored by Git. No default account is seeded.

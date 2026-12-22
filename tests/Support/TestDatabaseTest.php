@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
-use Cms89\Cms\Content\Application\CreatePage;
-use Cms89\Cms\Content\Application\PageInput;
+use Cms89\Cms\Content\Domain\Page;
+use Cms89\Cms\Content\Domain\PageRepository;
 use Cms89\Cms\Identity\Application\CreateAdministrator;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -37,7 +37,8 @@ final class TestDatabaseTest extends KernelTestCase
         $connection = $em->getConnection();
         TestDatabase::reset($em);
         (self::getContainer()->get(CreateAdministrator::class))('admin@example.test', 'test-password-123');
-        (self::getContainer()->get(CreatePage::class))(new PageInput('About us', 'about', 'Draft'));
+        $page = new Page('About us', 'about', 'Draft');
+        self::getContainer()->get(PageRepository::class)->save($page);
         self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM identity_users'));
 
         // Later resets in the same run empty the tables instead of rebuilding them.

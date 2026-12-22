@@ -102,6 +102,15 @@ for (const shell of ['packages/cms/public/cms.css', 'packages/cms/public/site.cs
     });
 }
 
+test('taxonomy editor fields keep their vertical spacing', (t) => {
+    const { style } = controls(
+        t,
+        'packages/cms/public/cms.css',
+        '<form><div class="editor-fields"><div><input></div><div><input></div></div></form>',
+    );
+    assert.ok(parseFloat(style('.editor-fields > div').marginBottom) > 0);
+});
+
 test('shared defaults preserve the compact admin search component', (t) => {
     const { style } = controls(
         t,

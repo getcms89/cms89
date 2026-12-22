@@ -19,8 +19,8 @@ final readonly class DoctrineThemeSettingsRepository implements ThemeSettingsRep
 {
     public function __construct(
         private EntityManagerInterface $em,
-        private ?ThemeAreaConfiguration $areas = null,
-        private ?ThemeSidebarConfiguration $sidebars = null,
+        private ThemeAreaConfiguration $areas,
+        private ThemeSidebarConfiguration $sidebars,
     ) {
     }
 
@@ -35,9 +35,7 @@ final readonly class DoctrineThemeSettingsRepository implements ThemeSettingsRep
             $this->em->getConnection()->transactional(function () use ($settings): void {
                 $this->em->persist($settings);
                 $this->em->flush();
-                if (null !== $this->areas) {
-                    $this->rebuildMediaReferences($settings);
-                }
+                $this->rebuildMediaReferences($settings);
             });
         } catch (\Throwable $error) {
             $this->em->clear();
@@ -57,17 +55,16 @@ final readonly class DoctrineThemeSettingsRepository implements ThemeSettingsRep
                 $references[$themeId][$assetId] = ['draft' => 1, 'published' => 0];
             }
         }
-        $sidebars = $this->sidebars ?? new ThemeSidebarConfiguration($this->areas);
         foreach ($settings->getVariationsById() as $themeId => $variations) {
             if (!is_string($themeId) || !preg_match('/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $themeId) || strlen($themeId) > 40 || !is_array($variations)) {
                 continue;
             }
-            foreach ($sidebars->mediaReferenceIds($variations) as $assetId) {
+            foreach ($this->sidebars->mediaReferenceIds($variations) as $assetId) {
                 $references[$themeId][$assetId] ??= ['draft' => 0, 'published' => 0];
                 $references[$themeId][$assetId]['draft'] = 1;
             }
         }
-        foreach (array_unique([...$this->areas->mediaReferenceIds($settings->getActiveAreas()), ...$sidebars->mediaReferenceIds($settings->getActiveVariations())]) as $assetId) {
+        foreach (array_unique([...$this->areas->mediaReferenceIds($settings->getActiveAreas()), ...$this->sidebars->mediaReferenceIds($settings->getActiveVariations())]) as $assetId) {
             $themeId = $settings->getActiveId();
             $references[$themeId][$assetId] ??= ['draft' => 0, 'published' => 0];
             $references[$themeId][$assetId]['published'] = 1;

@@ -229,7 +229,6 @@ final class EditorController extends AbstractController
                 'mediaContentType' => 'page',
                 'listUrl' => $this->generateUrl($destination['route'], $destination['parameters']),
                 'listLabel' => $destination['label'],
-                'backParameters' => $back->parameters(),
                 'publicBase' => $this->generateUrl('cms89_home'),
                 'recoveryKey' => 'cms89:'.hash('sha256', $this->getUser()->getUserIdentifier()).':'.(0 === $page['version'] ? 'new' : $page['id']),
             ],

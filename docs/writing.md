@@ -225,8 +225,8 @@ The project's php.ini gives Symfony CLI uploads 10 MB per file and 12 MB per
 request; production PHP/FPM and the web server must allow those sizes too.
 Image validation limits uploads to 2 MB and 20 megapixels.
 
-Each editor save and publication request carries its expected version. Fallback
-forms and page-list actions also reject stale versions. Concurrent
+Each editor save and publication request carries its expected version. Page-list
+actions also reject stale versions. Concurrent
 changes return 409 instead of overwriting newer work. Conflicts stop autosave and
 offer a local copy/reload path. Browser recovery is per account and content item.
 Choose **Restore local draft** to review your browser copy with autosave paused.
@@ -292,8 +292,7 @@ browser tab; name a homepage “Home” even when its title is hidden.
 
 The switches follow the same draft/publish workflow as content, including
 autosave, local recovery, preview, and conflict protection. Save a draft and
-**Publish / Update live page** to apply them publicly. The plain-text fallback
-exposes the same choices.
+**Publish / Update live page** to apply them publicly.
 
 ## Blog
 

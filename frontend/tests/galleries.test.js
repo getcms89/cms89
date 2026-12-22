@@ -69,7 +69,7 @@ before(async () => {
             "export function mountGallery(target,props){const element=document.createElement('div');target.append(element);const editor=createEditor({element,document:props.document});const component=mount(GalleryDialog,{target,props:{...props,editor}});flushSync();return {editor,destroy:async()=>{await unmount(component);editor.destroy();}};}",
         ].join('\n'),
     });
-    dom = createTestDom('https://cms.test/admin/pages/new');
+    dom = createTestDom('https://cms.test/admin/editor/new');
     window = dom.window;
     api = await compiled.load();
 });

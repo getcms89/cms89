@@ -101,8 +101,6 @@
 :root[data-admin-appearance='dark'] .theme-preview-target,
 :root[data-admin-appearance='dark'] .theme-preview-frame,
 :root[data-admin-appearance='dark'] .site-settings-card,
-:root[data-admin-appearance='dark'] .preview-dialog,
-:root[data-admin-appearance='dark'] .preview-toolbar,
 :root[data-admin-appearance='dark'] .pattern-dialog,
 :root[data-admin-appearance='dark'] .pattern-choice,
 :root[data-admin-appearance='dark'] .image-dialog,
@@ -322,10 +320,6 @@
 }
 
 :root[data-admin-appearance='dark'] .page-heading .eyebrow,
-:root[data-admin-appearance='dark'] .url-preview,
-:root[data-admin-appearance='dark'] .editor-meta,
-:root[data-admin-appearance='dark'] .editor-tips,
-:root[data-admin-appearance='dark'] .page-dates,
 :root[data-admin-appearance='dark'] .library-footer,
 :root[data-admin-appearance='dark'] .empty-state .eyebrow,
 :root[data-admin-appearance='dark'] .settings-section .eyebrow,

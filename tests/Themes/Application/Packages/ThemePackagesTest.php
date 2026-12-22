@@ -9,6 +9,8 @@ use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Themes\Application\ManageThemes;
 use Cms89\Cms\Themes\Application\RegisteredSidebarBlockTypes;
 use Cms89\Cms\Themes\Application\ThemeAreaConfiguration;
+use Cms89\Cms\Themes\Application\ThemeSidebarAssignments;
+use Cms89\Cms\Themes\Application\ThemeSidebarConfiguration;
 use Cms89\Cms\Themes\Application\ThemeTemplateValidator;
 use Cms89\Cms\Themes\Contracts\Theme;
 use Cms89\Cms\Themes\Contracts\ThemeConflict;
@@ -43,6 +45,8 @@ final class ThemePackagesTest extends KernelTestCase
     private DirectoryThemeCatalog $catalog;
     private ZipThemePackages $packages;
     private ManageThemes $manager;
+    private ThemeAreaConfiguration $areas;
+    private ThemeSidebarConfiguration $sidebars;
     private LockFactory $locks;
     private ThemeTemplateValidator $validator;
 
@@ -72,6 +76,8 @@ final class ThemePackagesTest extends KernelTestCase
         };
         $this->packages = new ZipThemePackages($this->paths, new ThemeManifest(), $this->catalog, $this->validator, $this->files);
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->areas = new ThemeAreaConfiguration(new RegisteredSidebarBlockTypes([]));
+        $this->sidebars = new ThemeSidebarConfiguration($this->areas);
         $this->manager = $this->manager($this->em);
     }
 
@@ -374,14 +380,12 @@ final class ThemePackagesTest extends KernelTestCase
         $savedDesign = $saved->getSettingsById();
         $savedVersion = $saved->getVersion();
         $connection = $this->em->getConnection();
-        $connection->insert('theme_area_media_references', ['theme_id' => $theme->id, 'asset_id' => str_repeat('a', 64).'.png', 'draft' => 1, 'published' => 0]);
+        $assetId = str_repeat('a', 64).'.png';
+        $connection->insert('theme_area_media_references', ['theme_id' => $theme->id, 'asset_id' => $assetId, 'draft' => 1, 'published' => 0]);
         // Fail after the settings flush so stale ORM state would also be exposed.
         $connection->executeStatement("CREATE TRIGGER fail_theme_removal BEFORE DELETE ON theme_area_media_references BEGIN SELECT RAISE(ABORT, 'Settings storage unavailable'); END");
-        $areas = new ThemeAreaConfiguration(new RegisteredSidebarBlockTypes([]));
-        $manager = new ManageThemes(new DoctrineThemeSettingsRepository($this->em, $areas), $this->catalog, $this->packages, $this->validator, $this->locks, $areas);
-
         try {
-            $manager->remove($theme->id, $savedVersion);
+            $this->manager->remove($theme->id, $savedVersion);
             self::fail('The settings commit must fail.');
         } catch (DriverException $error) {
             self::assertStringContainsString('Settings storage unavailable', $error->getMessage());
@@ -390,7 +394,8 @@ final class ThemePackagesTest extends KernelTestCase
         self::assertSame($theme->id, $this->catalog->get($theme->id)->id);
         self::assertFileExists($theme->directory.'/theme.json');
         self::assertSame([], glob($this->paths->installed.'/.removing-*'));
-        $state = $manager->state();
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM theme_area_media_references WHERE theme_id = ? AND asset_id = ? AND draft = 1', [$theme->id, $assetId]));
+        $state = $this->manager->state();
         self::assertSame($savedDesign, $state->settingsById);
         self::assertSame($savedAreas, $state->areasById);
         self::assertSame($savedVersion, $state->version);
@@ -695,7 +700,7 @@ final class ThemePackagesTest extends KernelTestCase
         $legacy = new ThemeSettings();
         $legacy->saveDesign($theme->id, ['font' => 'serif', 'accent' => '#ffffff', 'postTopicsPosition' => 'left']);
         $legacy->activate($theme->id, $legacy->getSettingsById()[$theme->id]);
-        (new DoctrineThemeSettingsRepository($this->em))->save($legacy);
+        (new DoctrineThemeSettingsRepository($this->em, $this->areas, $this->sidebars))->save($legacy);
         $before = $this->manager->state();
         $resolved = ThemeDesign::resolve($theme, $before->activeSettings);
         self::assertSame('sans', $resolved['font']);
@@ -738,7 +743,7 @@ final class ThemePackagesTest extends KernelTestCase
 
     private function saveCustomThemePreferences(Theme $theme): ThemeSettings
     {
-        $repository = new DoctrineThemeSettingsRepository($this->em);
+        $repository = new DoctrineThemeSettingsRepository($this->em, $this->areas, $this->sidebars);
         $saved = new ThemeSettings();
         $saved->saveDesign($theme->id, ['radius' => 'round']);
         $saved->saveAreas($theme->id, ['mainSidebar' => [['type' => 'test.widget']]]);
@@ -759,7 +764,7 @@ final class ThemePackagesTest extends KernelTestCase
 
     private function manager(EntityManager $em): ManageThemes
     {
-        return new ManageThemes(new DoctrineThemeSettingsRepository($em), $this->catalog, $this->packages, $this->validator, $this->locks, removed: new DoctrineRemovedThemes($em));
+        return new ManageThemes(new DoctrineThemeSettingsRepository($em, $this->areas, $this->sidebars), $this->catalog, $this->packages, $this->validator, $this->locks, $this->areas, $this->sidebars, new ThemeSidebarAssignments(), new DoctrineRemovedThemes($em));
     }
 
     private function package(string $id): array

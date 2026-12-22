@@ -59,7 +59,7 @@ function setup(t) {
         '<nav id="extension-navigation" aria-label="Extensions"><a class="sidebar-link" href="/admin/plugins">Plugins</a></nav>',
         '<details id="workspace-account" data-workspace-account><summary>Administrator</summary><a class="sidebar-link" href="/account">My account</a></details></aside>',
         '<details data-review-menu><summary>Needs review</summary><div class="attention-menu-panel"><a href="/admin/comments">Comments</a></div></details>',
-        '</header><main><a href="/admin/pages/new">Create page</a></main>',
+        '</header><main><a href="/admin/editor/new">Create page</a></main>',
     ].join('');
     new Function('window', 'document', source)(window, document);
     // Initialize Happy DOM's media-query change tracking for the starting viewport.

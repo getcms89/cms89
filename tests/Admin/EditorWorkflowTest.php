@@ -75,18 +75,18 @@ final class EditorWorkflowTest extends WebTestCase
         self::assertResponseStatusCodeSame(400);
     }
 
-    public function testPlainTextPublishingReturnsToTheOverviewDrafts(): void
+    public function testOldPageBookmarksOpenTheBlockEditorAndKeepTheReturnDestination(): void
     {
-        $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Plain-text draft', 'plain-text-draft', [
-            'type' => 'doc', 'version' => 1, 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'A note from the workshop.']]]],
+        $this->browser->request('GET', '/admin/pages/new');
+        self::assertResponseRedirects('/admin/editor/new');
+        $page = self::getContainer()->get(PageEditor::class)->save(bin2hex(random_bytes(16)), 0, 'Draft', 'draft', [
+            'type' => 'doc', 'version' => 1, 'content' => [['type' => 'paragraph']],
         ]);
         $this->browser->request('GET', '/admin/pages/'.$page->id.'/edit', ['back' => ['from' => 'drafts']]);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.back-link[href="/admin?view=drafts#desk-activity-title"]');
-        $this->browser->submitForm('Publish saved page');
-        self::assertResponseRedirects('/admin?view=drafts#desk-activity-title', 303);
-        $this->browser->request('GET', '/plain-text-draft');
-        self::assertResponseIsSuccessful();
+        self::assertResponseRedirects();
+        $config = $this->config($this->browser->followRedirect());
+        self::assertSame($page->id, $config['page']['id']);
+        self::assertSame('/admin?view=drafts#desk-activity-title', $config['listUrl']);
     }
 
     public function testMediaUsageEditorReturnsToTheSelectedFileAndItsFilteredResults(): void

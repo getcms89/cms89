@@ -6,60 +6,34 @@ namespace App\Tests\Blog\Infrastructure;
 
 use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
-use Cms89\Cms\Blog\Application\EditPosts;
+use Cms89\Cms\Blog\Application\BlogDiscovery;
 use Cms89\Cms\Blog\Application\ManageTaxonomy;
 use Cms89\Cms\Blog\Contracts\EditorPost;
-use Cms89\Cms\Blog\Infrastructure\Media\PostMediaReferences;
-use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineBlogDiscovery;
-use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrinePostRepository;
-use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineTaxonomyRepository;
-use Cms89\Cms\Blog\Infrastructure\Persistence\PostTaxonomyReferences;
-use Cms89\Cms\Blog\Infrastructure\Persistence\TaxonomyDirectory;
-use Cms89\Cms\Content\Contracts\DocumentFormat;
-use Cms89\Cms\Shared\Persistence\RetiredVersions;
-use Doctrine\ORM\EntityManager;
+use Cms89\Cms\Blog\Contracts\PostEditor;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\Lock\LockFactory;
 
+#[Group('database')]
 final class BlogDiscoveryTest extends KernelTestCase
 {
     use CreatesDocuments;
 
-    private EntityManager $em;
-    private DoctrineBlogDiscovery $discovery;
-    private EditPosts $editor;
+    private EntityManagerInterface $em;
+    private BlogDiscovery $discovery;
+    private PostEditor $editor;
     private ManageTaxonomy $taxonomy;
     private int $sequence = 0;
 
     protected function setUp(): void
     {
         self::bootKernel();
-        $this->em = new EntityManager(
-            TestDatabase::isolatedSqlite(':memory:'),
-            self::getContainer()->get(EntityManagerInterface::class)->getConfiguration(),
-        );
-        (new SchemaTool($this->em))->createSchema($this->em->getMetadataFactory()->getAllMetadata());
-        $documents = self::getContainer()->get(DocumentFormat::class);
-        $terms = new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection()));
-        $this->taxonomy = new ManageTaxonomy($terms, self::getContainer()->get(LockFactory::class));
-        $repository = new DoctrinePostRepository(
-            $this->em,
-            new PostMediaReferences($this->em->getConnection(), $documents),
-            new PostTaxonomyReferences($this->em->getConnection()),
-        );
-        $this->editor = new EditPosts($repository, $documents, new TaxonomyDirectory($terms));
-        $this->discovery = new DoctrineBlogDiscovery($this->em->getConnection());
-    }
-
-    protected function tearDown(): void
-    {
-        if (isset($this->em)) {
-            $this->em->close();
-            $this->em->getConnection()->close();
-        }
-        parent::tearDown();
+        $container = self::getContainer();
+        $this->em = $container->get(EntityManagerInterface::class);
+        TestDatabase::reset($this->em);
+        $this->taxonomy = $container->get(ManageTaxonomy::class);
+        $this->editor = $container->get(PostEditor::class);
+        $this->discovery = $container->get(BlogDiscovery::class);
     }
 
     private function post(string $title, string $text = 'A published story.', string $excerpt = '', array $terms = [], bool $publish = true, bool $showDate = true): EditorPost

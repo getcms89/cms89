@@ -65,7 +65,7 @@ final readonly class ArchiveReader
                 $size = $stat['size'];
                 $isTable = str_starts_with($name, 'tables/');
                 $total += $size;
-                if ($isTable || 'content.json' === $name) {
+                if ($isTable) {
                     $tableBytes += $size;
                 }
                 if (!$uploaded && $total > $this->maxLocalBytes) {
@@ -74,7 +74,7 @@ final readonly class ArchiveReader
                 if ($uploaded && ($total > self::MAX_EXPANDED_BYTES || $tableBytes > self::MAX_JSON_BYTES || $size > 65536 && $size > max(1, $stat['comp_size']) * 250)) {
                     throw new UserFacingError('The archive exceeds its expanded size or compression limits.');
                 }
-                $limit = in_array($name, ['content.json', 'manifest.json'], true) ? self::MAX_JSON_BYTES : 10000000;
+                $limit = 'manifest.json' === $name ? self::MAX_JSON_BYTES : 10000000;
                 if (!$isTable && $size > $limit) {
                     throw new UserFacingError('An archive file exceeds its size limit.');
                 }
@@ -108,7 +108,7 @@ final readonly class ArchiveReader
             } catch (\JsonException $error) {
                 throw new UserFacingError('The archive contains invalid JSON.', previous: $error);
             }
-            if (!is_array($manifest) || ($manifest['format'] ?? null) !== 'cms89-content' || !in_array($manifest['version'] ?? null, [1, 2], true) || !is_array($manifest['files'] ?? null)) {
+            if (!is_array($manifest) || ($manifest['format'] ?? null) !== 'cms89-content' || 2 !== ($manifest['version'] ?? null) || !is_array($manifest['files'] ?? null)) {
                 throw new UserFacingError('This archive format is not supported.');
             }
             if (!is_string($manifest['createdAt'] ?? null) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/D', $manifest['createdAt'])) {
@@ -127,26 +127,11 @@ final readonly class ArchiveReader
                     throw new UserFacingError('An archive checksum does not match. The file may be damaged.');
                 }
             }
-            if (1 === $manifest['version']) {
-                if (!isset($paths['content.json'])) {
-                    throw new UserFacingError('The archive content is missing.');
-                }
-                try {
-                    $data = json_decode(file_get_contents($paths['content.json']), true, 128, JSON_THROW_ON_ERROR);
-                } catch (\JsonException $error) {
-                    throw new UserFacingError('The archive contains invalid JSON.', previous: $error);
-                }
-                if (!is_array($data)) {
-                    throw new UserFacingError('Invalid archive content.');
-                }
-                unset($paths['content.json']);
-            } else {
-                $data = [];
-                foreach ($paths as $name => $file) {
-                    if (preg_match('~^tables/([a-z][a-z0-9_]*)\.ndjson$~D', $name, $matches)) {
-                        $data[$matches[1]] = new ArchiveTable($file);
-                        unset($paths[$name]);
-                    }
+            $data = [];
+            foreach ($paths as $name => $file) {
+                if (preg_match('~^tables/([a-z][a-z0-9_]*)\.ndjson$~D', $name, $matches)) {
+                    $data[$matches[1]] = new ArchiveTable($file);
+                    unset($paths[$name]);
                 }
             }
 

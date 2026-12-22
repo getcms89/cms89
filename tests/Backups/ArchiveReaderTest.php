@@ -14,30 +14,53 @@ use Symfony\Component\Filesystem\Filesystem;
 
 final class ArchiveReaderTest extends KernelTestCase
 {
-    private const ARCHIVE = __DIR__.'/fixtures/content-v1.zip';
+    private string $archive;
+
+    protected function setUp(): void
+    {
+        $this->archive = tempnam(sys_get_temp_dir(), 'cms89-archive-');
+    }
+
+    protected function tearDown(): void
+    {
+        unlink($this->archive);
+        parent::tearDown();
+    }
+
+    public function testUnsupportedVersionIsRejectedBeforeRestore(): void
+    {
+        TestArchive::write($this->archive, 1);
+
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('archive format is not supported');
+        (new ArchiveReader(new Filesystem()))->read($this->archive, static fn () => self::fail('Unsupported archive reached restore.'));
+    }
 
     public function testLocalRestoreChecksItsOwnExpansionLimitBeforeCallingTheReader(): void
     {
+        TestArchive::write($this->archive);
         $reader = new ArchiveReader(new Filesystem(), maxLocalBytes: 1);
 
         $this->expectException(UserFacingError::class);
         $this->expectExceptionMessage('local archive exceeds its expanded size limit');
-        $reader->read(self::ARCHIVE, static fn () => self::fail('Oversized archive reached restore.'), uploaded: false);
+        $reader->read($this->archive, static fn () => self::fail('Oversized archive reached restore.'), uploaded: false);
     }
 
     public function testCleanupFailureDoesNotHideASuccessfulResult(): void
     {
+        TestArchive::write($this->archive);
         $reader = $this->readerWithFailedCleanup();
 
-        self::assertSame('recovery.zip', $reader->read(self::ARCHIVE, static fn (): string => 'recovery.zip'));
+        self::assertSame('recovery.zip', $reader->read($this->archive, static fn (): string => 'recovery.zip'));
     }
 
     public function testCleanupFailureDoesNotReplaceTheOriginalRestoreError(): void
     {
+        TestArchive::write($this->archive);
         $reader = $this->readerWithFailedCleanup();
 
         $this->expectException(BackupReviewChanged::class);
-        $reader->read(self::ARCHIVE, static fn () => throw new BackupReviewChanged());
+        $reader->read($this->archive, static fn () => throw new BackupReviewChanged());
     }
 
     private function readerWithFailedCleanup(): ArchiveReader

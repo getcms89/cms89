@@ -355,25 +355,6 @@ final class BackupWorkflowTest extends WebTestCase
         self::assertSame('Newer title', $pages->get($p->id)->title);
     }
 
-    public function testExistingVersionOneArchiveCanStillBeReviewedAndRestored(): void
-    {
-        self::bootKernel();
-        $em = self::getContainer()->get(EntityManagerInterface::class);
-        if (!$em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::markTestSkipped('The fixture was exported from SQLite; archives restore into the same kind of database.');
-        }
-        TestDatabase::reset($em);
-        // Exported by d98a7a8 from a site with one published page and no bundled files.
-        $archive = __DIR__.'/fixtures/content-v1.zip';
-        $backups = self::getContainer()->get(SiteBackups::class);
-        $review = $backups->review($archive);
-        self::assertSame(1, $review['counts']['content_pages']);
-        $this->cleanup[] = $backups->restore($archive, $review['fingerprint']);
-        $page = self::getContainer()->get(PublishedPages::class)->bySlug('earlier');
-        self::assertSame('Earlier edition', $page->title);
-        self::assertSame('Earlier text', $page->content);
-    }
-
     public function testAdminCanDownloadReviewAndRestoreWithPasswordAndCsrfProtection(): void
     {
         $browser = self::createClient();

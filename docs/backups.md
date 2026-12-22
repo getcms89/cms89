@@ -76,9 +76,8 @@ and restore commands for larger archives from a trusted site. Local exports and
 automatic recovery copies can grow beyond the upload limits. The default local expanded size ceiling is 64 GiB. Allow temporary
 disk space for their expanded files and the recovery archive.
 
-New exports use format 2 and stream database rows as newline-delimited JSON
-in a separate ZIP entry per table. Review and restore also accept existing
-format 1 archives containing `content.json`.
+Only format 2 is supported. Exports stream database rows as newline-delimited
+JSON in a separate ZIP entry per table.
 
 Architecture: Backups owns archive validation/orchestration. BackupData uses an
 explicit core-content table allowlist; adding a new persistent feature requires

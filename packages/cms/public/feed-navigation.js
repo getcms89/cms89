@@ -1,5 +1,6 @@
 const selector = '[data-feed-navigation]';
 let pending;
+let renderedUrl = location.href;
 
 function region() {
     return document.querySelector(selector);
@@ -20,6 +21,7 @@ async function navigate(url, { push, focus = null }) {
         if (push) history.pushState({ cmsFeed: true }, '', url);
         document.title = html.title;
         current.replaceWith(next);
+        renderedUrl = url;
         if (focus === 'tab') {
             next.querySelector('[data-feed-tabs] [aria-current]')?.focus({ preventScroll: true });
         } else if (focus === 'pagination') {
@@ -28,7 +30,10 @@ async function navigate(url, { push, focus = null }) {
     } catch {
         if (!signal.aborted) window.location.assign(url);
     } finally {
-        if (!signal.aborted) current.removeAttribute('aria-busy');
+        if (pending?.signal === signal) {
+            pending = null;
+            current.removeAttribute('aria-busy');
+        }
     }
 }
 
@@ -50,7 +55,12 @@ document.addEventListener('click', (event) => {
     const tabs = link.closest(selector).querySelectorAll('[data-feed-tabs] a');
     if (!pagination && !Array.from(tabs).some((tab) => tab.href === link.href)) return;
     event.preventDefault();
-    if (link.href !== location.href) navigate(link.href, { push: true, focus: pagination ? 'pagination' : 'tab' });
+    const push = link.href !== location.href;
+    if (!push && link.href === renderedUrl) {
+        pending?.abort();
+        return;
+    }
+    navigate(link.href, { push, focus: pagination ? 'pagination' : 'tab' });
 });
 
 window.addEventListener('popstate', () => {

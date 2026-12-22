@@ -27,7 +27,7 @@ interface BackupData
     public function restore(array $tables, string $expectedFingerprint): void;
 
     /**
-     * @param array<string, mixed> $tables untrusted archive data, including legacy JSON tables
+     * @param array<string, mixed> $tables untrusted archive data
      *
      * @return array<string, int> number of validated rows in each table
      */

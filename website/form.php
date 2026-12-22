@@ -6,7 +6,7 @@ $action = $installed ? 'Update' : 'Install';
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= $action ?> CMS89</title>
+<title><?php echo $action; ?> CMS89</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f5f4;color:#142d30;font:16px/1.5 system-ui,sans-serif}
 main{max-width:42rem;margin:4vh auto;padding:clamp(1.3rem,5vw,3rem);background:white;border:1px solid #d5e0dc;border-radius:20px}
@@ -22,28 +22,28 @@ aside{padding:1rem;background:#fff2df;border-radius:8px;color:#81360f;overflow-w
 div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:0 1rem}
 </style>
 <main>
-<header><strong>CMS89</strong><span>Version <?= $escape($release['version']) ?></span></header>
-<h1><?= $installed ? 'Finish your update' : 'Set up your site' ?></h1>
-<p><?= $escape($url) ?></p>
-<?php if ($issues): ?>
-<aside><?php foreach ($issues as $issue): ?><?= $escape($issue) ?><br><?php endforeach ?></aside>
-<?php else: ?>
-<?php if ($error): ?><aside role="alert"><?= $escape($error) ?></aside><?php endif ?>
+<header><strong>CMS89</strong><span><?php echo $zip ? 'Version '.$escape($release['version']) : 'Composer'; ?></span></header>
+<h1><?php echo $installed ? 'Finish your update' : 'Set up your site'; ?></h1>
+<p><?php echo $escape($url); ?></p>
+<?php if ($issues) { ?>
+<aside><?php foreach ($issues as $issue) { ?><?php echo $escape($issue); ?><br><?php } ?></aside>
+<?php } else { ?>
+<?php if ($error) { ?><aside role="alert"><?php echo $escape($error); ?></aside><?php } ?>
 <form method="post" action="/setup">
 <fieldset>
 <legend>Site ownership</legend>
 <label>Key from var/setup.key<input type="password" name="key" autocomplete="off" minlength="32" required></label>
 </fieldset>
-<?php if ($installed): ?>
+<?php if ($installed) { ?>
 <p>Keep a full backup of your site and database. Continuing applies pending migrations and brings the site back online.</p>
-<?php else: ?>
-<?php if (!is_file($state)): ?>
+<?php } else { ?>
+<?php if (!is_file($state)) { ?>
 <fieldset>
 <legend>Database</legend>
 <label>Storage<select name="driver">
-<?php foreach ($drivers as $id => $label): ?><option value="<?= $id ?>"><?= $label ?></option><?php endforeach ?>
+<?php foreach ($drivers as $id => $label) { ?><option value="<?php echo $id; ?>"><?php echo $label; ?></option><?php } ?>
 </select></label>
-<details <?= isset($drivers['sqlite']) ? '' : 'open' ?>>
+<details <?php echo isset($drivers['sqlite']) ? '' : 'open'; ?>>
 <summary>MySQL and PostgreSQL connection</summary>
 <p>Use an empty database. Leave these fields alone for SQLite.</p>
 <div>
@@ -55,14 +55,14 @@ div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1f
 <label>Database password<input type="password" name="dbpassword" autocomplete="off"></label>
 </details>
 </fieldset>
-<?php else: ?><p>Continuing with the database from your previous attempt.</p><?php endif ?>
+<?php } else { ?><p>Continuing with the database from your previous attempt.</p><?php } ?>
 <fieldset>
 <legend>Website</legend>
 <label>Site name<input name="name" maxlength="100" required></label>
 <div>
 <label>Language<select name="language"><option value="en">English</option><option value="fr">Français</option></select></label>
 <label>Time zone<select name="timezone">
-<?php foreach (DateTimeZone::listIdentifiers() as $zone): ?><option <?= 'UTC' === $zone ? 'selected' : '' ?>><?= $escape($zone) ?></option><?php endforeach ?>
+<?php foreach (DateTimeZone::listIdentifiers() as $zone) { ?><option <?php echo 'UTC' === $zone ? 'selected' : ''; ?>><?php echo $escape($zone); ?></option><?php } ?>
 </select></label>
 </div>
 </fieldset>
@@ -72,9 +72,9 @@ div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1f
 <label>Password (at least 12 characters)<input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
 <label>Confirm password<input type="password" name="confirm" autocomplete="new-password" required></label>
 </fieldset>
-<?php endif ?>
-<button><?= $action ?> CMS89</button>
+<?php } ?>
+<button><?php echo $action; ?> CMS89</button>
 </form>
-<?php endif ?>
+<?php } ?>
 </main>
 </html>

@@ -42,12 +42,8 @@ with tempfile.TemporaryDirectory() as work:
     shutil.rmtree(app / "packages")
     if (app / "var").exists():
         shutil.rmtree(app / "var")
-    for name in ("bootstrap.php", "setup.php", "form.php", "src/InstallSite.php", "public/.htaccess"):
-        shutil.copyfile(root / "standalone" / Path(name).name, app / name)
-    for name in ("public/index.php", "bin/console"):
-        path = app / name
-        code = path.read_text()
-        path.write_text(code.replace("use App\\Kernel;", "use App\\Kernel;\n\nrequire_once dirname(__DIR__).'/bootstrap.php';"))
+    for name in ("bootstrap.php", "setup.php", "form.php", "cli.php", "src/InstallSite.php", "public/.htaccess", "public/index.php", "bin/console"):
+        shutil.copyfile(root / "website" / name, app / name)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         timestamp = time.localtime()[:6]
 

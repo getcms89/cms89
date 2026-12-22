@@ -195,5 +195,8 @@ From a clean checkout with Python 3, Composer and the project PHP extensions, ru
 `python3 standalone/build.py v0.0.1-dev` and `python3 standalone/test.py var/cms89.zip`.
 The test extracts the actual archive into a temporary directory, starts a loopback PHP server
 and exercises setup, maintenance, interrupted uploads, an update and administrator login.
-CI builds the ZIP on every PR. Version tags attach the tested ZIP to GitHub Releases
+Run `python3 standalone/test.py --composer` to install the [website starter](../website/README.md)
+using a local Composer path repository and exercise both setup methods. The starter lives
+outside `packages/` so it does not participate in automatic bundle publishing.
+CI builds the ZIP and tests both distribution paths on every PR. Version tags attach the tested ZIP to GitHub Releases
 after package publication succeeds. See the [hosting guide](standalone.md).

@@ -153,6 +153,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi
           python3 standalone/build.py "$version"
           python3 standalone/test.py var/cms89.zip
+      - name: Exercise Composer create-project with web and CLI setup
+        run: python3 standalone/test.py --composer
       - uses: actions/upload-artifact@v4
         with:
           name: standalone

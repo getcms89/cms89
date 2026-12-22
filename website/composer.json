@@ -1,0 +1,27 @@
+{
+    "name": "cms89/website",
+    "type": "project",
+    "description": "A complete CMS89 website with browser and command-line setup.",
+    "license": "GPL-3.0-or-later",
+    "repositories": [
+        {"type": "vcs", "url": "https://github.com/getcms89/cms"}
+    ],
+    "require": {
+        "php": ">=8.4.1",
+        "cms89/cms": "^0.4 || dev-main",
+        "symfony/dotenv": "^8.2",
+        "symfony/runtime": "^8.2",
+        "symfony/yaml": "^8.2"
+    },
+    "prefer-stable": true,
+    "autoload": {"psr-4": {"App\\": "src/"}},
+    "config": {
+        "allow-plugins": {"php-http/discovery": true, "symfony/runtime": true},
+        "sort-packages": true
+    },
+    "scripts": {
+        "post-install-cmd": ["@php bin/console assets:install public"],
+        "post-update-cmd": ["@php bin/console assets:install public"],
+        "post-create-project-cmd": ["@php bin/console cms89:setup --prepare"]
+    }
+}

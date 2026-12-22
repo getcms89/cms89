@@ -16,21 +16,21 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 
-header('Cache-Control: no-store');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-header('Referrer-Policy: no-referrer');
-header('Content-Type: text/html; charset=UTF-8');
-if ('/setup' !== parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)) {
-    if (null === $site && 'GET' === $_SERVER['REQUEST_METHOD']) {
-        header('Location: /setup', true, 303);
-    } else {
-        http_response_code(503);
-        echo 'CMS89 is being updated. Please try again shortly.';
+if (!$cli) {
+    header('Cache-Control: no-store');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    header('Referrer-Policy: no-referrer');
+    header('Content-Type: text/html; charset=UTF-8');
+    if ('/setup' !== parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)) {
+        if (null === $site && 'GET' === $_SERVER['REQUEST_METHOD']) {
+            header('Location: /setup', true, 303);
+        } else {
+            http_response_code(503);
+            echo 'CMS89 is being updated. Please try again shortly.';
+        }
+        exit;
     }
-    exit;
 }
-
-$installed = isset($site['version']);
 $issues = [];
 $drivers = [];
 foreach (['ctype', 'dom', 'exif', 'fileinfo', 'gd', 'iconv', 'mbstring', 'zip', 'pdo'] as $extension) {
@@ -49,17 +49,17 @@ if (!$drivers) {
 if (!is_dir($storage) || !is_writable($storage)) {
     $issues[] = 'Create a writable var folder beside public.';
 }
-if (!is_readable($keyFile)) {
+if (!$cli && !is_readable($keyFile)) {
     $issues[] = 'Upload a fresh random key of at least 32 characters to var/setup.key.';
 }
 if (!is_file(__DIR__.'/vendor/autoload.php')) {
     $issues[] = 'Finish uploading the CMS89 files.';
 }
 $https = !empty($_SERVER['HTTPS']) && 'off' !== $_SERVER['HTTPS'];
-if (!$https && !('cli-server' === PHP_SAPI && '127.0.0.1' === $_SERVER['REMOTE_ADDR'])) {
+if (!$cli && !$https && !('cli-server' === PHP_SAPI && '127.0.0.1' === $_SERVER['REMOTE_ADDR'])) {
     $issues[] = 'Open setup over HTTPS.';
 }
-$url = ($https ? 'https://' : 'http://').$_SERVER['HTTP_HOST'];
+$url = $cli ? '' : ($https ? 'https://' : 'http://').$_SERVER['HTTP_HOST'];
 $error = null;
 
 // Check the transfer before loading a potentially incomplete Composer installation.
@@ -119,19 +119,36 @@ function databaseUrl(array $fields): string
         $fields['dbname'], $mysql ? 'utf8mb4' : 'utf8');
 }
 
-if (!$issues && 'POST' === $_SERVER['REQUEST_METHOD']) {
+if ($cli && $issues) {
+    fwrite(STDERR, implode("\n", $issues)."\n");
+    exit(1);
+}
+
+if (!$issues && ($cli || 'POST' === $_SERVER['REQUEST_METHOD'])) {
     try {
-        checkKey($keyFile);
-        checkUpload($release['digest']);
+        if (!$cli) {
+            checkKey($keyFile);
+        }
+        if ($zip) {
+            checkUpload($release['digest']);
+        }
         require __DIR__.'/vendor/autoload.php';
-        $request = Request::createFromGlobals();
-        $url = $request->getSchemeAndHttpHost();
+        if ($cli) {
+            $fields = require __DIR__.'/cli.php';
+            $url = $fields['url'];
+        } else {
+            $request = Request::createFromGlobals();
+            $url = $request->getSchemeAndHttpHost();
+            $fields = $request->request->all();
+        }
         $lock = (new LockFactory(new FlockStore($storage)))->createLock('cms89-setup');
         if (!$lock->acquire()) {
             throw new UserFacingError('Setup is already running.');
         }
         clearstatcache();
-        checkKey($keyFile);
+        if (!$cli) {
+            checkKey($keyFile);
+        }
         $current = is_file($state) ? json_decode(file_get_contents($state), true, flags: JSON_THROW_ON_ERROR) : null;
         if ($current !== $site || ($site && $site['url'] !== $url)) {
             throw new UserFacingError('Open setup again at your original site address.');
@@ -139,16 +156,15 @@ if (!$issues && 'POST' === $_SERVER['REQUEST_METHOD']) {
         if ($installed && version_compare($release['version'], $site['version'], '<')) {
             throw new UserFacingError('Downgrades require a full backup restore.');
         }
-        $fields = $request->request->all();
         if (!$installed) {
             $identity = SiteIdentity::normalize(array_intersect_key($fields, array_flip(['name', 'language', 'timezone'])));
-            $email = trim($request->request->getString('email'));
-            $password = $request->request->getString('password');
+            $email = trim($fields['email'] ?? '');
+            $password = $fields['password'] ?? '';
             if ('' === trim($fields['name'] ?? '') || strlen($email) > 180 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 throw new UserFacingError('Enter your site name and a valid email address.');
             }
             PasswordRules::validate($password);
-            if ($password !== $request->request->getString('confirm')) {
+            if ($password !== ($fields['confirm'] ?? '')) {
                 throw new UserFacingError('The passwords do not match.');
             }
         }
@@ -191,6 +207,10 @@ if (!$issues && 'POST' === $_SERVER['REQUEST_METHOD']) {
         $site['digest'] = $release['digest'];
         $files->dumpFile($state, json_encode($site, JSON_THROW_ON_ERROR));
         $files->remove($keyFile);
+        if ($cli) {
+            fwrite(STDOUT, 'CMS89 is ready. Sign in at '.$site['url']."/login\n");
+            exit;
+        }
         header('Location: /login', true, 303);
         exit;
     } catch (SetupError|UserFacingError $exception) {
@@ -198,6 +218,10 @@ if (!$issues && 'POST' === $_SERVER['REQUEST_METHOD']) {
     } catch (Throwable $exception) {
         error_log('CMS89 setup failed: '.get_class($exception).' at '.basename($exception->getFile()).':'.$exception->getLine());
         $error = 'Setup failed. Check the database connection, file permissions and server logs.';
+    }
+    if ($cli) {
+        fwrite(STDERR, $error."\n");
+        exit(1);
     }
     http_response_code(422);
 }

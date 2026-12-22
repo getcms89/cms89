@@ -19,7 +19,7 @@ Keep `var/site.json` private and backed up. It contains the database connection,
 
 ## Update an existing standalone site
 
-Use this procedure only for sites installed from the standalone ZIP. Composer installations follow their existing [update instructions](../packages/cms/README.md#production).
+Use this procedure only for sites installed from the standalone ZIP. A [Composer website](../website/README.md) ignores setup keys after installation and handles `/setup` like any other page. Composer installations follow their existing [update instructions](../packages/cms/README.md#production).
 
 1. Pause scheduled jobs and workers. Upload a **new** random `var/setup.key` to put the site in maintenance mode. Check that the homepage reports maintenance. Wait for in-flight requests to finish.
 2. Back up the entire installation and database together. Include the private files and any external database. A [content archive](backups.md) alone excludes accounts and secrets. Keep a restorable copy of the previous release.

@@ -23,7 +23,7 @@ This repository is a monorepo. Each folder under `packages/` is a Composer packa
 | `cms89/editorial-review` | [packages/editorial-review](packages/editorial-review) | Editorial feedback on saved pages and posts |
 | `cms89/events` | [packages/events](packages/events) | An event calendar with moderated submissions |
 
-For shared hosting, see [Install and update the standalone ZIP](docs/standalone.md).
+For a complete site, choose the [Composer website starter](website/README.md) with browser or CLI setup, or [install the standalone ZIP](docs/standalone.md) on shared hosting.
 
 To use CMS89 in your own Symfony app, follow the [installation guide](packages/cms/README.md). All packages share one version number; a tag on this repository releases every package.
 

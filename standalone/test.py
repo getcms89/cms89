@@ -1,6 +1,7 @@
-"""Black-box checks against the actual distribution, without Composer or a shell on the target."""
+"""Exercise the standalone ZIP or the Composer project over HTTP."""
 from http.client import HTTPConnection
 from pathlib import Path
+from contextlib import contextmanager
 import hashlib
 import json
 import secrets
@@ -15,7 +16,7 @@ import time
 import urllib.parse
 import zipfile
 
-archive = Path(sys.argv[1])
+
 key = secrets.token_hex()
 fields = dict(key=key, driver="sqlite", name="Test journal", language="fr", timezone="Europe/Paris",
               email="owner@example.com", password=secrets.token_hex(16))
@@ -48,7 +49,79 @@ def request(path, status, data=None):
     return body
 
 
-with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(archive) as release:
+@contextmanager
+def serve(app):
+    global port
+    cookies.clear()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
+    try:
+        for attempt in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port)).close()
+                break
+            except ConnectionRefusedError:
+                time.sleep(.05)
+        yield
+    finally:
+        server.terminate()
+        server.wait()
+
+
+def sign_in():
+    login = request("/login", 200)
+    csrf = re.search('name="_csrf_token" value="([^"]+)"', login)[1]
+    request("/login", 302, {"_username": fields["email"], "_password": fields["password"], "_csrf_token": csrf})
+    request("/admin", 200)
+
+
+def check_project(work):
+    repository = {"type": "path", "url": "./website",
+                  "options": {"symlink": False, "versions": {"cms89/website": "dev-main"}}}
+    app = work / "website"
+    subprocess.run(["composer", "create-project", "--no-interaction", "--no-progress",
+                    "--repository=" + json.dumps(repository), "cms89/website", str(app), "dev-main"], check=True)
+    assert (app / "public/bundles/cms89cms/site.css").is_file()
+    for method in ["web", "cli"]:
+        if method == "cli":
+            # Use a fresh private data directory with the same installed dependencies.
+            (app / "var").rename(work / "web-site-data")
+            (app / "var").mkdir()
+        token = app / "var/setup.key"
+        state = app / "var/site.json"
+        setup = ["php", "bin/console", "cms89:setup"]
+        with serve(app):
+            if method == "web":
+                assert "Install CMS89" in request("/setup", 200)
+                request("/setup", 422, dict(fields, key="wrong"))
+                request("/setup", 303, dict(fields, key=token.read_text()))
+            else:
+                answers = [f"http://127.0.0.1:{port}", "sqlite", fields["name"], "fr", "Europe/Paris",
+                           fields["email"], fields["password"], fields["password"]]
+                run = subprocess.run(setup, cwd=app, input="\n".join(answers)+"\n", text=True, capture_output=True)
+                assert fields["password"] not in run.stdout + run.stderr
+                assert run.returncode == 0, run.stderr
+            assert not token.exists()
+            saved = state.read_bytes()
+            request("/setup", 404)
+            token.write_text(key)
+            request("/setup?retry=1", 404)
+            request("/setup", 405, dict(fields, email="other@example.com"))
+            assert subprocess.run(setup, cwd=app, stdin=subprocess.DEVNULL).returncode != 0
+            assert state.read_bytes() == saved
+            assert "Test journal" in request("/login", 200)
+            sign_in()
+        print("Composer", method, "setup, lockout and administrator login passed")
+
+
+if sys.argv[1] == "--composer":
+    with tempfile.TemporaryDirectory() as work:
+        check_project(Path(work))
+    sys.exit(0)
+
+with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as release:
     app = Path(work)
     assert not any(name.startswith(("var/", "plugins/", "node_modules/", "vendor/phpunit/")) for name in release.namelist())
     assert [name for name in release.namelist() if name.startswith("public/") and name.endswith(".php")] == ["public/index.php"]
@@ -62,17 +135,7 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(archive) as release:
     token = storage / "setup.key"
     state = storage / "site.json"
     db = storage / "site.db"
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
-    try:
-        for attempt in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", port)).close()
-                break
-            except ConnectionRefusedError:
-                time.sleep(.05)
+    with serve(app):
         assert "setup.key" in request("/setup", 200)
         token.write_text(key)
         assert "Install CMS89" in request("/setup", 200)
@@ -119,6 +182,10 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(archive) as release:
         sentinel.write_text("Preserved upload")
         token.write_text(key)
         request("/", 503)
+        (app / "release.json").unlink()
+        request("/", 503)
+        request("/setup", 503, {"key": key})
+        assert subprocess.run(["php", "bin/console", "about"], cwd=app).returncode != 0
         release.extractall(app)
         stale = app / "config/packages/removed.yaml"
         stale.write_text("# Old configuration")
@@ -140,11 +207,5 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(archive) as release:
             for name, rows in before.items():
                 assert connection.execute(f'SELECT * FROM "{name}"').fetchall() == rows, name
             connection.close()
-        login = request("/login", 200)
-        csrf = re.search('name="_csrf_token" value="([^"]+)"', login)[1]
-        request("/login", 302, {"_username": fields["email"], "_password": fields["password"], "_csrf_token": csrf})
-        request("/admin", 200)
+        sign_in()
         print(driver, "standalone installation, FTP update and administrator login passed")
-    finally:
-        server.terminate()
-        server.wait()

@@ -6,7 +6,7 @@ CMS89 is free software under the [GNU General Public License v3.0 or later](LICE
 
 ## Looking to install CMS89?
 
-Start at **[getcms89/cms](https://github.com/getcms89/cms)** for both the standalone installer and the Symfony bundle. For shared hosting, download **cms89.zip** and **cms89.zip.sha256** from [core releases](https://github.com/getcms89/cms/releases).
+Start at **[getcms89/cms](https://github.com/getcms89/cms)** for both the standalone installer and the Symfony bundle. For shared hosting, download **cms89.zip** and **cms89.zip.sha256** from [core releases](https://github.com/getcms89/cms/releases). Find individual ZIPs in the [plugin list](https://github.com/getcms89/cms#plugins).
 
 This repository, **getcms89/cms89**, is for development, tests and contributions. The root app runs all packages together for development. The [Composer website starter](website/README.md) is under development and has no separate release yet.
 

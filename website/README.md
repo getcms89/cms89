@@ -6,6 +6,8 @@ This starter installs the CMS core without optional plugins. Use PHP 8.4.1 or la
 and a PDO driver for SQLite, MySQL or PostgreSQL. Composer resolves the core from GitHub,
 preferring stable 0.4 releases and falling back to dev-main while in beta.
 
+For optional plugins, use Composer or follow the [ZIP installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation). The starter includes `symfony/intl` for Consent Manager.
+
 ## Test the starter locally
 
 Contributors can test the unpublished starter from a clean development checkout.

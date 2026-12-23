@@ -1,5 +1,7 @@
 # CMS89 Classifieds
 
+[Download cms89-classifieds.zip and its SHA-256 checksum](https://github.com/getcms89/classifieds/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Enable **Classifieds** in the CMS plugins screen after installing the bundle and running the Doctrine migrations. Add the **Classified listings** block to an editable page or link to `/features/classifieds` from the navigation. The `/classifieds` slug is available for an editable CMS page. The plugin settings control the standalone board title and introduction, the language, currency for new listings, and the lifetime starting from first approval.
 
 The published page owns the board URL. Listings, contact forms and submission steps opened from the block use /{page-slug}/listings/… and render inside the page. The plugin workspace lists these pages and links to their editor.

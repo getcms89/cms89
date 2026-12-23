@@ -53,7 +53,20 @@ deploying. Use a corrected ZIP update to break an existing ZIP cycle.
 
 ## ZIP installation
 
-The development app supports ZIP uploads in **Extensions → Plugins**. Production
+The standalone installer already includes all official plugins. Update those plugins
+with the CMS. Keep Composer-managed plugins under Composer control.
+
+On a site without the plugin, open its release from the [plugin list](https://github.com/getcms89/cms#plugins).
+Choose the version matching your CMS and download both release assets. Automatic
+source archives lack `plugin.json`. For example, run
+`sha256sum -c cms89-contact-form.zip.sha256` beside the ZIP and stop if verification fails.
+Enable the PHP Sodium extension for AI Moderation, Captcha and Editorial Review.
+For Consent Manager, run `composer require "symfony/intl:^8.2"` first if the host lacks it.
+
+In **Extensions → Plugins → Install from ZIP**, select the verified ZIP,
+confirm you trust the publisher, install it and enable the plugin.
+
+The website starter supports ZIP uploads. Production
 defaults to Composer only. To opt in, set `CMS89_PLUGIN_UPLOADS=1` in the server
 environment or `.env.local` and sign in as an administrator. A remember-me
 cookie alone is insufficient. Set the flag to 0 to prevent ZIP installs, updates and removals without
@@ -61,7 +74,7 @@ disabling installed bundles. Only enable this for administrators trusted to
 deploy PHP. A disabled plugin still loads PHP on every boot.
 
 For a separate Symfony 8.2 host using the CMS package, follow
-[the development kernel](../../../../src/Kernel.php). Implement
+[the development kernel](https://github.com/getcms89/cms89/blob/main/src/Kernel.php). Implement
 `Cms89\Cms\Plugins\Infrastructure\Zip\ZipPluginHost` and replace MicroKernelTrait
 with ZipPluginKernelTrait from the same namespace. Preserve its cache suffix
 if customizing the cache path. Composer-only hosts need no kernel change.

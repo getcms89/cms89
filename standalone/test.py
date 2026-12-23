@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import secrets
+import shutil
 import re
 import os
 import socket
@@ -29,7 +30,7 @@ if driver != "sqlite":
 cookies = {}
 
 
-def request(path, status, data=None, upload=None):
+def request(path, status, data=None, upload=None, field="release", redirect=None):
     client = HTTPConnection("127.0.0.1", port, timeout=120)
     headers = {"Content-Type": "application/x-www-form-urlencoded", "Origin": f"http://{host}", "Host": host,
                "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())}
@@ -39,7 +40,7 @@ def request(path, status, data=None, upload=None):
         headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
         body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                         for k, v in data.items())
-        body += f'--{boundary}\r\nContent-Disposition: form-data; name="release"; filename="cms89.zip"\r\n\r\n'.encode()
+        body += f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="cms89.zip"\r\n\r\n'.encode()
         body += upload + f"\r\n--{boundary}--\r\n".encode()
     client.request("GET" if data is None else "POST", path, body, headers)
     response = client.getresponse()
@@ -52,7 +53,7 @@ def request(path, status, data=None, upload=None):
     assert response.status == status, (path, response.status, body[-550:])
     assert key not in body and fields["password"] not in body
     if status == 303:
-        assert response.getheader("Location") == ("/setup" if upload is not None else "/login")
+        assert response.getheader("Location") == (redirect or ("/setup" if upload is not None else "/login"))
     return body
 
 
@@ -86,9 +87,38 @@ def sign_in():
     request("/admin", 200)
 
 
-def check_project(work):
+def check_plugins(app, version):
+    for manifest in sorted(Path("packages").glob("*/composer.json")):
+        name = manifest.parent.name
+        if name == "cms":
+            continue
+        archive = Path(f"var/plugin-zips/cms89-{name}.zip")
+        page = request("/admin/plugins", 200)
+        csrf = re.search(r'name="plugin_upload\[_token\]"[^>]*value="([^"]+)"', page)[1]
+        request("/admin/plugins/upload", 303, {"plugin_upload[_token]": csrf, "plugin_upload[trusted]": "1"},
+                archive.read_bytes(), "plugin_upload[archive]", f"/admin/plugins#plugin-{name}")
+        entry = json.loads((app / "plugins/installed.json").read_text())[name]
+        assert entry["package"] == f"cms89/{name}" and entry["version"] == version
+        if name == "directory":
+            license_file = app / "plugins" / entry["directory"] / "licenses/leaflet/LICENSE"
+            assert license_file.read_bytes() == (manifest.parent / "public/vendor/leaflet/LICENSE").read_bytes()
+        print("Installed", name, version, flush=True)
+    subprocess.run(["php", "bin/console", "cms89:plugins:check"], cwd=app, check=True)
+
+
+def check_project(work, plugin_version):
     repository = {"type": "path", "url": "./website",
                   "options": {"symlink": False, "versions": {"cms89/website": "dev-main"}}}
+    if plugin_version:
+        os.environ["TMPDIR"] = str(work)  # Keep Symfony file locks private to this test.
+        # Test against the matching core before the split tag exists.
+        starter = shutil.copytree("website", work / "starter")
+        repository["url"] = str(starter)
+        manifest = starter / "composer.json"
+        project = json.loads(manifest.read_text())
+        project["repositories"] = [{"type": "path", "url": str(Path("packages/cms").resolve()),
+                                    "options": {"symlink": False, "versions": {"cms89/cms": "dev-main"}}}]
+        manifest.write_text(json.dumps(project))
     app = work / "website"
     subprocess.run(["composer", "create-project", "--no-interaction", "--no-progress",
                     "--repository=" + json.dumps(repository), "cms89/website", str(app), "dev-main"], check=True)
@@ -132,12 +162,17 @@ def check_project(work):
             assert state.read_bytes() == saved
             assert "Test journal" in request("/login", 200)
             sign_in()
+            if method == "cli" and plugin_version:
+                check_plugins(app, plugin_version)
         print("Composer", method, "setup, lockout and administrator login passed")
 
 
 if sys.argv[1] == "--composer":
+    plugin_version = sys.argv[2].removeprefix("v") if len(sys.argv) > 2 else None
+    if plugin_version:
+        os.environ["CMS89_PLUGIN_UPLOADS"] = "1"
     with tempfile.TemporaryDirectory() as work:
-        check_project(Path(work))
+        check_project(Path(work), plugin_version)
     sys.exit(0)
 
 with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as release:

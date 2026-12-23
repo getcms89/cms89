@@ -1,5 +1,7 @@
 # CMS89 Analytics
 
+[Download cms89-analytics.zip and its SHA-256 checksum](https://github.com/getcms89/analytics/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Use CMS89 plugin API 1. If using Consent Manager,
 update it alongside Analytics. Install the bundle with Flex, run Doctrine migrations
 and install Symfony bundle assets. Review the [privacy checklist](PRIVACY.md)

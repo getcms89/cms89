@@ -120,7 +120,9 @@ Sign in at `/login`. **Workspace → Overview** walks you through choosing a hom
 
 ## Plugins
 
-The standalone ZIP already includes the bundled plugins. In a Composer site, plugins are separate packages. Require one, run its migrations, then enable it under **Extensions → Plugins**:
+The standalone ZIP already includes the bundled plugins. For sites with uploads enabled, the package links below open plugin releases. Follow the [ZIP installation guide](src/Plugins/README.md#zip-installation).
+
+To install through Composer, choose a package below. Require one, run its migrations, then enable it under **Extensions → Plugins**:
 
 ```sh
 composer config repositories.contact-form vcs https://github.com/getcms89/contact-form
@@ -130,19 +132,19 @@ php bin/console doctrine:migrations:migrate --no-interaction
 
 | Package | What it adds |
 | --- | --- |
-| `cms89/ai-moderation` | Background AI comment moderation |
-| `cms89/analytics` | Private content reports, consent-based visitors and sessions, engagement and on-demand AI insights |
-| `cms89/consent` | Consent Manager for optional scripts, visitor preferences and regional policies |
-| `cms89/captcha` | Cloudflare Turnstile for public forms |
-| `cms89/classifieds` | A moderated, expiring community classifieds board |
-| `cms89/contact-form` | A contact form with a private administrator inbox |
-| `cms89/custom-scripts` | Access-controlled JavaScript for public pages with consent and revision history |
-| `cms89/integrations` | Google Analytics, Matomo and Plausible with shared consent controls |
-| `cms89/directory` | A searchable, mapped and owner-managed directory |
-| `cms89/editorial-review` | Editorial feedback on saved pages and posts |
-| `cms89/events` | An event calendar with moderated submissions |
+| [`cms89/ai-moderation`](https://github.com/getcms89/ai-moderation/releases) | Background AI comment moderation |
+| [`cms89/analytics`](https://github.com/getcms89/analytics/releases) | Private content reports, consent-based visitors and sessions, engagement and on-demand AI insights |
+| [`cms89/consent`](https://github.com/getcms89/consent/releases) | Consent Manager for optional scripts, visitor preferences and regional policies |
+| [`cms89/captcha`](https://github.com/getcms89/captcha/releases) | Cloudflare Turnstile for public forms |
+| [`cms89/classifieds`](https://github.com/getcms89/classifieds/releases) | A moderated, expiring community classifieds board |
+| [`cms89/contact-form`](https://github.com/getcms89/contact-form/releases) | A contact form with a private administrator inbox |
+| [`cms89/custom-scripts`](https://github.com/getcms89/custom-scripts/releases) | Access-controlled JavaScript for public pages with consent and revision history |
+| [`cms89/integrations`](https://github.com/getcms89/integrations/releases) | Google Analytics, Matomo and Plausible with shared consent controls |
+| [`cms89/directory`](https://github.com/getcms89/directory/releases) | A searchable, mapped and owner-managed directory |
+| [`cms89/editorial-review`](https://github.com/getcms89/editorial-review/releases) | Editorial feedback on saved pages and posts |
+| [`cms89/events`](https://github.com/getcms89/events/releases) | An event calendar with moderated submissions |
 
-Install and enable [Consent Manager](https://github.com/getcms89/cms89/tree/main/packages/consent)
+Install and enable [Consent Manager](https://github.com/getcms89/consent)
 to run optional scripts. Essential scripts and independent Basic page counts
 work without it.
 

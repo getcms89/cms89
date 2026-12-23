@@ -1,5 +1,7 @@
 # Editorial review
 
+[Download cms89-editorial-review.zip and its SHA-256 checksum](https://github.com/getcms89/editorial-review/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Enable **Editorial review** under **Extensions → Plugins**. It uses the provider,
 model and API key saved in **Extensions → AI settings** and has no settings of its
 own. The plugin starts disabled.

@@ -1,5 +1,7 @@
 # CMS89 Consent Manager
 
+[Download cms89-consent.zip and its SHA-256 checksum](https://github.com/getcms89/consent/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation). The ZIP requires `symfony/intl:^8.2` on the host.
+
 Consent Manager is a Symfony bundle for CMS89 plugin API 1. It works with
 Analytics, Integrations, Custom Scripts and other PublicScriptProvider plugins.
 No analytics service or geolocation service is required.

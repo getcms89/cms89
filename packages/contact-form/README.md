@@ -1,5 +1,7 @@
 # CMS89 Contact form 1.0.0
 
+[Download cms89-contact-form.zip and its SHA-256 checksum](https://github.com/getcms89/contact-form/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 A standalone Composer/Symfony bundle and a CMS89 plugin API 1 example.
 
 Enable it in Plugins, then create a page, such as Contact, and type /contact in the

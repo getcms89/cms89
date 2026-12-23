@@ -10,6 +10,7 @@
         "php": ">=8.4.1",
         "cms89/cms": "^0.4 || dev-main",
         "symfony/dotenv": "^8.2",
+        "symfony/intl": "^8.2",
         "symfony/runtime": "^8.2",
         "symfony/yaml": "^8.2"
     },

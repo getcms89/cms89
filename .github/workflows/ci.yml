@@ -147,18 +147,20 @@ jobs:
           extensions: ctype, dom, exif, fileinfo, gd, iconv, mbstring, pdo_sqlite, zip
           tools: composer:v2
           coverage: none
-      - name: Build and exercise browser ZIP updates
+      - name: Test standalone updates, Composer setup and plugin uploads
         run: |
           version=0.0.1-dev
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi
           python3 standalone/build.py "$version"
           python3 standalone/test.py var/cms89.zip
-      - name: Exercise Composer create-project with web and CLI setup
-        run: python3 standalone/test.py --composer
+          python3 standalone/plugins.py "${version%%-*}"
+          python3 standalone/test.py --composer "${version%%-*}"
       - uses: actions/upload-artifact@v4
         with:
           name: standalone
-          path: var/cms89.zip
+          path: |
+            var/cms89.zip
+            var/plugin-zips/*.zip
           compression-level: 0
 
   publish:
@@ -170,18 +172,38 @@ jobs:
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
     needs: publish
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.publish.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: standalone
-      - name: Publish the tested ZIP on getcms89/cms
+      - name: Publish the tested ZIP on getcms89/${{ matrix.package }}
+        if: matrix.package == 'cms' || !contains(github.ref_name, '-')
         env:
           GH_TOKEN: ${{ secrets.CMS_RELEASE_TOKEN }}
-          GH_REPO: getcms89/cms
+          GH_REPO: getcms89/${{ matrix.package }}
         run: |
-          : "${GH_TOKEN:?Set CMS_RELEASE_TOKEN to publish releases on getcms89/cms}"
-          sha256sum cms89.zip > cms89.zip.sha256
-          gh release create "$GITHUB_REF_NAME" cms89.zip cms89.zip.sha256 --verify-tag \
-            --title "CMS89 $GITHUB_REF_NAME" \
-            --notes "Download **cms89.zip** and **cms89.zip.sha256** for installation or updates. The source archives contain only the Symfony bundle. [Installation and update guide](https://github.com/getcms89/cms/blob/$GITHUB_REF_NAME/docs/standalone.md)"
+          : "${GH_TOKEN:?Set CMS_RELEASE_TOKEN for the package repositories}"
+          package=${GH_REPO#getcms89/}
+          if [[ "$package" == cms ]]; then
+            zip=cms89.zip
+            title=CMS89
+            notes="Use the standalone ZIP for installation or updates. [Hosting guide](https://github.com/getcms89/cms/blob/$GITHUB_REF_NAME/docs/standalone.md)"
+          else
+            cd plugin-zips
+            zip="cms89-$package.zip"
+            title="CMS89 $package"
+            notes="For sites with plugin uploads enabled, use **Extensions → Plugins → Install from ZIP**. Standalone sites already include this plugin. [Requirements](https://github.com/getcms89/cms/blob/$GITHUB_REF_NAME/src/Plugins/README.md#zip-installation)"
+            if [[ "$package" == consent ]]; then
+              notes+=" Install symfony/intl (^8.2) with Composer first if missing."
+            elif [[ "$package" == ai-moderation || "$package" == captcha || "$package" == editorial-review ]]; then
+              notes+=" Enable the PHP Sodium extension first."
+            fi
+          fi
+          sha256sum "$zip" > "$zip.sha256"
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --verify-tag \
+            --title "$title $GITHUB_REF_NAME" \
+            --notes "Download **$zip** and **$zip.sha256**. $notes GitHub source archives are not installable ZIPs."

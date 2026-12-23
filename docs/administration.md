@@ -72,6 +72,7 @@ When you open built-in settings from Plugins, the Plugins breadcrumb returns you
 to the same search and status filter. You can save settings, visit the Contact
 form inbox, and return to the plugin you were setting up.
 
+The standalone installation already includes all [official plugins](https://github.com/getcms89/cms#plugins).
 To add a new plugin, sign in as an administrator and choose **Install from ZIP**.
 Select a [CMS89 plugin archive](../packages/cms/src/Plugins/README.md#zip-installation),
 confirm that you trust its source and click **Install plugin**. PHP runs during

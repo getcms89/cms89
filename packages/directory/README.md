@@ -1,5 +1,7 @@
 # Directory for CMS89
 
+[Download cms89-directory.zip and its SHA-256 checksum](https://github.com/getcms89/directory/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Enable **Directory** in the workspace under **Plugins**. Create categories, then add and publish entries from the directory workspace. Renaming a category updates every associated entry. Deleting a category with entries requires a replacement and moves all its entries, including drafts. Add the **Directory** block to any content page or link to the standalone catalogue at /features/directory. Keep /directory available as an ordinary CMS page; the individual entry pages are at /directory/{slug}. The block can omit the map or show a single category. A page scoped to a deleted category shows an empty directory.
 
 The published page owns the catalogue URL. Entry links from the block use /{page-slug}/entries/{entry-slug} and render inside the page. The plugin workspace lists these pages and links to their editor.

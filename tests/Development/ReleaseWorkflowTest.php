@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Development;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
@@ -26,37 +27,46 @@ final class ReleaseWorkflowTest extends TestCase
         self::assertContains('standalone', $publish['needs']);
         $release = $ci['jobs']['release'];
         self::assertSame('publish', $release['needs']);
+        self::assertSame('${{ jobs.packages.outputs.matrix }}', $split['on']['workflow_call']['outputs']['matrix']['value']);
+        self::assertSame('${{ fromJSON(needs.publish.outputs.matrix) }}', $release['strategy']['matrix']);
         self::assertSame("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted", $release['if']);
         self::assertContains('preflight', $split['jobs']['split']['needs']);
     }
 
-    public function testReleasePublishesTheTestedZipAndChecksumOnTheCoreTag(): void
+    #[TestWith(['cms', 'cms89.zip', 'docs/standalone.md', 'v1.2.3', false])]
+    #[TestWith(['cms', 'cms89.zip', 'docs/standalone.md', 'v1.2.3-rc.1', true])]
+    #[TestWith(['contact-form', 'cms89-contact-form.zip', 'src/Plugins/README.md#zip-installation', 'v1.2.3', false])]
+    public function testReleasePublishesTheTestedZipAndChecksumOnThePackageTag(string $package, string $zip, string $guide, string $tag, bool $prerelease): void
     {
         $ci = Yaml::parseFile(dirname(__DIR__, 2).'/.github/workflows/ci.yml');
         $steps = $ci['jobs']['release']['steps'];
         self::assertSame('standalone', $steps[0]['with']['name']);
         $publish = $steps[1];
-        self::assertSame('getcms89/cms', $publish['env']['GH_REPO']);
+        self::assertSame('getcms89/${{ matrix.package }}', $publish['env']['GH_REPO']);
         self::assertSame('${{ secrets.CMS_RELEASE_TOKEN }}', $publish['env']['GH_TOKEN']);
 
         $script = <<<'BASH'
             work=$(mktemp -d)
-            trap 'rm -f "$work/cms89.zip" "$work/cms89.zip.sha256"; rmdir "$work"' EXIT
+            trap 'rm -rf -- "$work"' EXIT
             cd "$work"
+            mkdir plugin-zips
             printf 'tested archive' > cms89.zip
+            printf 'tested plugin' > plugin-zips/cms89-contact-form.zip
             gh() {
                 echo "$@"
-                sha256sum -c cms89.zip.sha256
+                sha256sum -c "$5"
             }
             BASH;
         $process = new Process(['bash', '-ec', $script."\n".$publish['run']], null, [
             'GH_TOKEN' => 'fixture',
-            'GITHUB_REF_NAME' => 'v1.2.3',
+            'GH_REPO' => 'getcms89/'.$package,
+            'GITHUB_REF_NAME' => $tag,
         ]);
         $output = $process->mustRun()->getOutput();
-        self::assertStringStartsWith('release create v1.2.3 cms89.zip cms89.zip.sha256 --verify-tag', $output);
-        self::assertStringContainsString('cms89.zip: OK', $output);
-        self::assertStringContainsString('https://github.com/getcms89/cms/blob/v1.2.3/docs/standalone.md', $output);
-        self::assertFileExists(dirname(__DIR__, 2).'/packages/cms/docs/standalone.md');
+        self::assertStringStartsWith("release create $tag $zip $zip.sha256 --verify-tag", $output);
+        self::assertSame($prerelease, str_contains($output, ' --prerelease '));
+        self::assertStringContainsString($zip.': OK', $output);
+        self::assertStringContainsString('https://github.com/getcms89/cms/blob/'.$tag.'/'.$guide, $output);
+        self::assertFileExists(dirname(__DIR__, 2).'/packages/cms/'.explode('#', $guide)[0]);
     }
 }

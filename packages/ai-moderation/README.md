@@ -1,5 +1,7 @@
 # AI comment moderation
 
+[Download cms89-ai-moderation.zip and its SHA-256 checksum](https://github.com/getcms89/ai-moderation/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 A CMS89 plugin API 1 Symfony bundle for comment classification using
 OpenAI, Anthropic or Mistral through Symfony AI.
 

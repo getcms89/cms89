@@ -1,5 +1,7 @@
 # Events for CMS89
 
+[Download cms89-events.zip and its SHA-256 checksum](https://github.com/getcms89/events/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Enable Events under **Plugins**. Open its settings to set the calendar language, time zone and default organizer. Add the **Event calendar** block to a page, or link to `/features/events`. The month grid is optional in the block settings.
 
 The published page owns the calendar URL. Event details and proposals opened from the block use /{page-slug}/events/… and render inside the page. The plugin workspace lists these pages and links to their editor.

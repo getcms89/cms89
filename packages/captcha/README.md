@@ -1,5 +1,7 @@
 # CAPTCHA
 
+[Download cms89-captcha.zip and its SHA-256 checksum](https://github.com/getcms89/captcha/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Optional Cloudflare Turnstile verification for every public form: comments,
 account sign-up, password reset and verification email requests, and the forms
 of plugins such as Contact form and Classifieds. Sign-in is never checked, so a

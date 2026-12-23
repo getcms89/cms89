@@ -1,5 +1,7 @@
 # CMS89 Integrations
 
+[Download cms89-integrations.zip and its SHA-256 checksum](https://github.com/getcms89/integrations/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Install with Flex alongside CMS89 plugin API 1.
 Install Symfony bundle assets. Configure **Extensions → Integrations**, enable
 each desired service, and enable the plugin in **Plugins**. Purge cached HTML

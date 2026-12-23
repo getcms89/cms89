@@ -3,6 +3,10 @@ name: Split packages
 # Only CI calls this workflow, after all checks pass for the same commit.
 on:
   workflow_call:
+    outputs:
+      matrix:
+        description: Packages published by this split
+        value: ${{ jobs.packages.outputs.matrix }}
 
 permissions:
   contents: read

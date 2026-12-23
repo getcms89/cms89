@@ -1,5 +1,7 @@
 # CMS89 Custom Scripts
 
+[Download cms89-custom-scripts.zip and its SHA-256 checksum](https://github.com/getcms89/custom-scripts/releases) · [Installation guide](https://github.com/getcms89/cms/blob/main/src/Plugins/README.md#zip-installation).
+
 Install with Flex alongside CMS89 plugin API 1.
 Run Doctrine migrations and install Symfony bundle assets. Open **Extensions → Custom Scripts** as an
 administrator to find your account ID. The site operator authorizes administrators

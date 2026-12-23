@@ -21,7 +21,7 @@ jobs:
   php:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Verify package release preflight and retries locally
         run: python3 .github/test_split.py
       - uses: shivammathur/setup-php@v2
@@ -57,7 +57,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://cms89:cms89@127.0.0.1:5432/cms89?serverVersion=17&charset=utf8
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -96,7 +96,7 @@ jobs:
     env:
       DATABASE_URL: mysql://root:cms89@127.0.0.1:3306/cms89?serverVersion=8.4.0&charset=utf8mb4
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -113,7 +113,7 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -140,7 +140,7 @@ jobs:
   standalone:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'

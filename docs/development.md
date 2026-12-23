@@ -206,7 +206,7 @@ to build every plugin ZIP and install them through the administrator form on a f
 
 1. Set `CMS_RELEASE_TOKEN` in the [monorepo Actions secrets](https://github.com/getcms89/cms89/settings/secrets/actions). Grant **Contents** read and write only on `getcms89/cms` and the [plugin repositories](../packages/cms/README.md#plugins). Add new plugins to the token before tagging. Split deploy keys only cover Git pushes.
 2. Push a reviewed tag such as `v0.4.0` in `getcms89/cms89`. CI tests the standalone archive and plugin uploads before publishing the package tags.
-3. After the splits succeed, CI publishes the tested `cms89.zip` on [core releases](https://github.com/getcms89/cms/releases) and `cms89-<plugin>.zip` on each plugin release, each with a matching `.sha256` file. Plugin versions require three numeric components, so prerelease tags publish only the core ZIP.
+3. After the splits succeed, CI publishes the tested `cms89.zip` on [core releases](https://github.com/getcms89/cms/releases) and `cms89-<plugin>.zip` on each plugin release, each with a matching `.sha256` file. Plugin versions require three numeric components, so a tag such as `v0.5.0-rc.1` publishes only the core ZIP and checksum as a GitHub prerelease.
 4. Download the assets and verify them with `sha256sum -c cms89.zip.sha256` or the corresponding plugin checksum. Follow the [hosting guide](../packages/cms/docs/standalone.md) and [plugin guide](../packages/cms/src/Plugins/README.md#zip-installation).
 
 Check the affected repository for an incomplete draft before retrying only failed jobs. Preserve published assets. Ship corrections under a new version.

@@ -33,9 +33,10 @@ final class ReleaseWorkflowTest extends TestCase
         self::assertContains('preflight', $split['jobs']['split']['needs']);
     }
 
-    #[TestWith(['cms', 'cms89.zip', 'docs/standalone.md'])]
-    #[TestWith(['contact-form', 'cms89-contact-form.zip', 'src/Plugins/README.md#zip-installation'])]
-    public function testReleasePublishesTheTestedZipAndChecksumOnThePackageTag(string $package, string $zip, string $guide): void
+    #[TestWith(['cms', 'cms89.zip', 'docs/standalone.md', 'v1.2.3', false])]
+    #[TestWith(['cms', 'cms89.zip', 'docs/standalone.md', 'v1.2.3-rc.1', true])]
+    #[TestWith(['contact-form', 'cms89-contact-form.zip', 'src/Plugins/README.md#zip-installation', 'v1.2.3', false])]
+    public function testReleasePublishesTheTestedZipAndChecksumOnThePackageTag(string $package, string $zip, string $guide, string $tag, bool $prerelease): void
     {
         $ci = Yaml::parseFile(dirname(__DIR__, 2).'/.github/workflows/ci.yml');
         $steps = $ci['jobs']['release']['steps'];
@@ -59,12 +60,13 @@ final class ReleaseWorkflowTest extends TestCase
         $process = new Process(['bash', '-ec', $script."\n".$publish['run']], null, [
             'GH_TOKEN' => 'fixture',
             'GH_REPO' => 'getcms89/'.$package,
-            'GITHUB_REF_NAME' => 'v1.2.3',
+            'GITHUB_REF_NAME' => $tag,
         ]);
         $output = $process->mustRun()->getOutput();
-        self::assertStringStartsWith("release create v1.2.3 $zip $zip.sha256 --verify-tag", $output);
+        self::assertStringStartsWith("release create $tag $zip $zip.sha256 --verify-tag", $output);
+        self::assertSame($prerelease, str_contains($output, ' --prerelease '));
         self::assertStringContainsString($zip.': OK', $output);
-        self::assertStringContainsString('https://github.com/getcms89/cms/blob/v1.2.3/'.$guide, $output);
+        self::assertStringContainsString('https://github.com/getcms89/cms/blob/'.$tag.'/'.$guide, $output);
         self::assertFileExists(dirname(__DIR__, 2).'/packages/cms/'.explode('#', $guide)[0]);
     }
 }

@@ -204,6 +204,8 @@ jobs:
             fi
           fi
           sha256sum "$zip" > "$zip.sha256"
-          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --verify-tag \
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --verify-tag "${flags[@]}" \
             --title "$title $GITHUB_REF_NAME" \
             --notes "Download **$zip** and **$zip.sha256**. $notes GitHub source archives are not installable ZIPs."

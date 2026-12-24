@@ -18,6 +18,24 @@ Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms
 
 Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use a private `.env.local` for overrides such as mail delivery. See [production configuration](../README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
 
+### OVHcloud MX Plan on shared hosting
+
+Create a mailbox in OVHcloud Web Cloud or use an existing mailbox. For
+[MX Plan](https://docs.ovhcloud.com/fr/guides/web-cloud/email-and-collaborative-solutions/mx-plan/landing-page-mx-plan),
+use the full mailbox address and its password over TLS on port 465.
+Place these values in `.env.local` alongside the standalone site's `.env`,
+outside `public/`. Replace the example address and URL-encode the password.
+
+```dotenv
+MAILER_DSN="smtps://contact%40example.org:ENCODED_PASSWORD@smtp.mail.ovh.net:465"
+MAILER_FROM="Example <contact@example.org>"
+```
+
+The standalone installer already sets the site URL. Test a password reset for
+your own account and check the link points to the right domain. Keep the file
+private and configure each site separately. Mail credentials never travel in a
+content archive.
+
 ## Plugins
 
 All 11 official plugins ship in the CMS ZIP. Enable the ones you want under

@@ -68,6 +68,21 @@ final class DirectoryMediaRestoreTest extends KernelTestCase
             self::assertGreaterThan($photo->version, $restored->version);
             self::assertSame($binary->path, $media->binary($photo->id)?->path);
             self::assertSame($photo->id, $em->find(Entry::class, 'local-shop')?->photos()[0]->assetId());
+
+            $cleanup[] = $withPhoto = $backups->export();
+            $local = $em->find(Entry::class, 'local-shop');
+            self::assertNotNull($local);
+            $local->removePhoto($local->photos()[0]->id());
+            $em->flush();
+            $cleanup[] = $backups->restore($withPhoto, $backups->review($withPhoto)['fingerprint']);
+            $local = $em->find(Entry::class, 'local-shop');
+            self::assertNotNull($local);
+            self::assertSame([], $local->photos(), 'A matching slug must not attach photos to an existing entry.');
+
+            $em->remove($local);
+            $em->flush();
+            $cleanup[] = $backups->restore($withPhoto, $backups->review($withPhoto)['fingerprint']);
+            self::assertSame($photo->id, $em->find(Entry::class, 'local-shop')?->photos()[0]->assetId());
         } finally {
             self::ensureKernelShutdown();
             unset($_SERVER['DATABASE_URL'], $_ENV['DATABASE_URL']);

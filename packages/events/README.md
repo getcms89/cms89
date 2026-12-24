@@ -10,7 +10,7 @@ Administrators can create and publish events from **Plugins → Events**. Each e
 
 If Directory is installed and enabled, assign an active, verified account to a published directory entry. Its owner can propose an event under **My events**, edit an existing proposal or cancel it. A new or edited proposal stays private until an administrator publishes it. The organizer is derived from the assigned entry. Standalone Events works for administrators without Directory.
 
-Use your deployment’s database backup for event records. CMS89’s content archive does not include extension tables.
+Content archives include published events and their covers. Keep the database and original media for a full backup including unpublished events and organizer accounts.
 
 Visitors can browse the next 90 days, today, the weekend or a selected month and search by title, venue or organizer. The monthly grid remains optional in the block settings.
 

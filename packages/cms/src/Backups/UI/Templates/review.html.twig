@@ -12,7 +12,10 @@
 <section class="settings-panel"><h2>Archive contents</h2><div class="table-wrap"><table><thead><tr><th scope="col">Content</th><th scope="col">Records</th></tr></thead><tbody>
 {% set groups = {'Pages':'content_pages','Posts':'blog_posts','Comments':'blog_comments','Series':'blog_series','Categories & tags':'blog_taxonomy_terms','Media':'media_assets','Galleries':'media_galleries','Patterns':'content_patterns','Revisions':'history_revisions','Schedules (paused)':'publishing_schedules'} %}
 {% for label,table in groups %}<tr><td>{{ label }}</td><td>{{ review.counts[table] }}</td></tr>{% endfor %}
-</tbody></table></div><p class="microcopy">Menus, site identity and theme design are included. Restoring replaces site content and preserves existing accounts, secrets, plugin settings and inboxes. Restore skips revisions whose page or post is missing from the archive.</p></section>
+{% for table,count in review.counts %}
+    {% if table starts with 'plugin_' %}<tr><td>{{ table|slice(7)|replace({'_':' '})|capitalize }}</td><td>{{ count }}</td></tr>{% endif %}
+{% endfor %}
+</tbody></table></div><p class="microcopy">Menus, site identity and theme design are included. Restoring replaces core content and preserves existing accounts, secrets, plugin settings and inboxes. Plugin imports add missing records and keep existing ones. Imported records have no account links. Restore skips revisions whose page or post is missing from the archive.</p></section>
 {% if needs_recheck %}
     <section class="settings-panel" aria-labelledby="backup-recheck-title">
         <h2 id="backup-recheck-title">Recheck required</h2>

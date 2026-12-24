@@ -12,7 +12,7 @@ Choose **Listing topics** in the Classifieds workspace to create subjects such a
 
 Replies use Symfony Mailer and the listing author's current active account address. The recipient address remains private. Listings stay visible when the author’s account is unavailable. Their contact form is hidden. Configure `MAILER_DSN` and `MAILER_FROM` to deliver replies. A site with a null mail transport can still accept and manage listings. Enable CMS89 registration if visitors should be able to create and verify their own accounts.
 
-Uploaded photos are reduced to WebP and stored in `var/classifieds_photos_<environment>`. They follow the privacy of the listing. Administrators can still review existing photos while the plugin is disabled. Save that directory alongside the application database, including `plugin_classifieds_listings`. CMS89 content archives preserve the listing block. Restore plugin records and private photo files from the application backup.
+Content archives include published, unexpired listings, topics and their WebP photos. Keep the database and `var/classifieds_photos_<environment>` together for a complete backup including unpublished listings and ownership.
 
 ## About this repository
 

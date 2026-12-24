@@ -420,6 +420,8 @@ real credentials in the committed .env. Account email links use DEFAULT_URI,
 never an untrusted request Host header. Configure your deployment's environment
 values for production. The account settings screen indicates disabled delivery.
 
+See the [OVHcloud MX Plan example for shared hosting](../packages/cms/docs/standalone.md#ovhcloud-mx-plan-on-shared-hosting).
+
 ## Themes and Appearance
 
 **Appearance** shows the live theme first. Select **Preview** on another theme

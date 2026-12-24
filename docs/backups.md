@@ -1,7 +1,7 @@
 # Content archives
 
 Backups in the administration exports a private ZIP and offers upload, review
-and restore. Restore replaces content rather than merging it. It requires an
+and restore. Restore replaces core content and adds missing public plugin records. It requires an
 administrator, a CSRF-protected confirmation and the administrator's password.
 If site content changes before you confirm, choose **Recheck archive** to
 review the same upload again and enter your password for the new confirmation.
@@ -57,12 +57,30 @@ there for administrators to retain or delete through their hosting/file tools.
 Keep them outside the web root. The web page links the latest recovery archive
 for the current session.
 
-Directory records and classifieds, including moderation state, belong to their
-plugins' database tables. Preserve those with your application database backup.
-Include `var/classifieds_photos_ENV` for classifieds photos and `var/images_ENV`
-for media-library images attached to directory entries. Restoring a content
-archive retains existing media attached to directory records. Media whose
-folder is absent from the archive remains available in the media library.
+## Public plugin content
+
+Install the same plugins and run their migrations before restoring. Enable and
+configure them on the destination to display their content. The archive includes
+published directory entries with categories and photos, published events with
+covers, and published, unexpired classifieds with topics and WebP photos.
+Inactive topics travel only when a public listing still uses them.
+
+Restore adds missing records. Local records with the same identifier keep their
+content, photos, ownership and moderation state. Imported records have no local
+owner. A transferred listing cannot relay messages to its original seller.
+Public names and text remain visible. Review them before sharing an archive.
+Account links, invitations, pending submissions, messages, analytics, review
+history, scripts, plugin configuration and credentials stay on the original site.
+Review blocks an import if a directory category name belongs to another ID
+or a directory slug and navigation ID no longer match. Resolve the conflict
+before restoring to keep menu links intact.
+Older archives without plugin tables still restore core content.
+
+Keep a full database and file backup, including `var/classifieds_photos_ENV` and
+`var/images_ENV`, to recover private data and account links or roll back an import.
+A content archive cannot undo additions to plugin tables.
+
+## Uploads and limits
 
 Web restore uploads use a private `review-uploads` subdirectory. Reviews expire
 after 30 minutes. **Cancel review** removes the staged upload, and opening

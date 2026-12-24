@@ -9,8 +9,8 @@
         <a class="button button-secondary" href="{{ path('admin_backup_recovery', {id: recovery}) }}">Download recovery archive →</a>
     </section>
 {% endif %}
-<section class="settings-panel" aria-labelledby="download-backup"><h2 id="download-backup" tabindex="-1">Download your site content</h2><p>Pages and posts (including drafts), comments, categories, tags, series, galleries, original media, menus, site settings, revisions, patterns, theme files and design settings.</p>
-<p class="microcopy">Accounts, passwords, API keys, email configuration, plugin settings and private plugin inboxes stay separate. Keep archives private: they include unpublished content and comments.</p>
+<section class="settings-panel" aria-labelledby="download-backup"><h2 id="download-backup" tabindex="-1">Download your site content</h2><p>Pages and posts (including drafts), comments, categories, tags, series, galleries, original media, menus, site settings, revisions, patterns, theme files and design settings. Supported plugins include public content and photos.</p>
+<p class="microcopy">Accounts, passwords, API keys, email configuration, plugin settings, ownership links and private plugin inboxes stay separate. Keep archives private: they include unpublished content and comments.</p>
 <form action="{{ path('admin_backup_export') }}" method="post"><input type="hidden" name="_token" value="{{ csrf_token('backup_export') }}"><button class="button" type="submit">Download content archive</button></form></section>
 <section class="settings-panel" aria-labelledby="restore-backup"><h2 id="restore-backup" tabindex="-1">Restore from an archive</h2><p>Upload a CMS89 content archive from the same CMS version. Review the archive before confirming the restore.</p>
 {% if pending_id %}

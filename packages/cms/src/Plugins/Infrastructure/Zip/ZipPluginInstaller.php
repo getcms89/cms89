@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Plugins\Infrastructure\Zip;
 
+use Cms89\Cms\Plugins\Contracts\BrowserPluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\Contracts\PluginView;
@@ -11,16 +12,18 @@ use Cms89\Cms\Plugins\Domain\PluginStateRepository;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Composer\InstalledVersions;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
 
 #[AsAlias(PluginInstaller::class)]
-final readonly class ZipPluginInstaller implements PluginInstaller
+final readonly class ZipPluginInstaller implements BrowserPluginInstaller
 {
     public function __construct(
         private KernelInterface $kernel,
@@ -30,6 +33,8 @@ final readonly class ZipPluginInstaller implements PluginInstaller
         private PluginArchive $archive,
         private Filesystem $fs,
         private LoggerInterface $logger,
+        private PreparePluginCommand $prepare,
+        private RequestStack $requests,
         #[Autowire('%env(bool:default::CMS89_PLUGIN_UPLOADS)%')]
         private ?bool $enabled,
     ) {
@@ -65,38 +70,70 @@ final readonly class ZipPluginInstaller implements PluginInstaller
         $this->change($id, null);
     }
 
-    private function change(?string $requested, ?string $archive): string
+    public function stage(?string $id, ?string $archive, string $csrf): string
+    {
+        return $this->change($id, $archive, $csrf);
+    }
+
+    public function finish(string $ticket): string
+    {
+        return $this->change(null, null, ticket: $ticket);
+    }
+
+    private function change(?string $requested, ?string $archive, ?string $csrf = null, ?string $ticket = null): string
     {
         if (!$this->available() || !$this->kernel instanceof ZipPluginHost) {
             throw new UserFacingError('Plugin uploads are disabled.');
         }
-        $registry = $this->kernel->zipPlugins();
         $lock = $this->locks->createLock(PluginManager::CHANGE_LOCK, 180);
         if (!$lock->acquire()) {
             throw new UserFacingError('Another plugin change is in progress. Try again.');
         }
-        $directory = bin2hex(random_bytes(16));
-        $target = $registry->root.'/'.$directory;
-        $published = false;
-        $assets = $destination = $receipt = $backup = $old = null;
-        $removing = null === $archive;
-        $caches = [];
+        $snapshot = $this->kernel->zipPlugins();
+        $directory = ZipRegistry::directory($ticket ??= bin2hex(random_bytes(32)));
+        $target = $snapshot->root.'/'.$directory;
+        $pending = $target.'/.change.json';
+        $candidate = $target.'/candidate.json';
+        $cleanup = false;
         try {
+            if (null !== $snapshot->staged) {
+                if ($snapshot->staged !== $directory || !is_file($pending) || filemtime($pending) < time() - ZipRegistry::CONFIRM_SECONDS) {
+                    throw new UserFacingError('Plugin confirmation expired.');
+                }
+                $registry = new ZipRegistry($snapshot->root, autoload: false);
+                $plan = json_decode(file_get_contents($pending), true, flags: JSON_THROW_ON_ERROR);
+                if ($plan['base'] !== $registry->suffix || !unlink($pending)) {
+                    throw new UserFacingError('Installed plugins changed. Try again.');
+                }
+                $cleanup = true;
+                $id = $plan['id'];
+                if (null === $plan['digest'] && $this->states->find($id)?->isEnabled()) {
+                    throw new UserFacingError('Disable the plugin before uninstalling it.');
+                }
+                $entry = $snapshot->entries[$id] ?? $registry->entries[$id];
+
+                return $this->publish($registry, $directory, $id, $entry, $plan['expected'], $plan['digest'], $snapshot->suffix, true);
+            }
+            if (null === $archive && null === $requested) {
+                throw new UserFacingError('Plugin confirmation expired.');
+            }
+            $registry = $snapshot;
             $entries = $registry->entries;
             if (!$registry->isCurrent()) {
                 throw new UserFacingError('Installed plugins changed. Reload the page and try again.');
             }
+            $this->discardExpired($registry);
+            $cleanup = true;
             if (null !== $requested) {
                 $revision = $this->revision($requested);
                 if (null === $revision || !preg_match('/^[a-f0-9]{32}$/D', $revision)) {
                     throw new UserFacingError('Only plugins installed from ZIP can be managed here.');
                 }
-                $old = $registry->root.'/'.$revision;
             }
             $installed = array_column($this->plugins->all(), null, 'id');
             $this->fs->mkdir($target, 0755);
             if (null === $archive) {
-                $id = $requested ?? throw new \LogicException();
+                $id = $requested;
                 $entry = $entries[$id];
                 $this->checkRemoval($registry, $id, $installed);
                 unset($installed[$id]);
@@ -113,14 +150,56 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             }
             // Even removing the last plugin must never revive an older production container.
             $manifest = ['_generation' => $directory] + $entries;
-            $suffix = ZipRegistry::suffix($manifest);
+            $this->fs->dumpFile($candidate, json_encode($manifest, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+            $expected = array_keys($installed);
+            if (null !== $archive && !isset($installed[$id])) {
+                $expected[] = $id;
+            }
+            $digest = null === $archive ? null : hash_file('sha256', $archive);
+            if (null !== $csrf) {
+                $session = $this->requests->getSession();
+                $this->fs->dumpFile($pending, json_encode([
+                    'cookie' => $session->getName(), 'proof' => ZipRegistry::proof($session->getId(), $csrf),
+                    'base' => $registry->suffix, 'id' => $id, 'digest' => $digest, 'expected' => $expected,
+                ], JSON_THROW_ON_ERROR));
+                $cleanup = false;
+
+                return $ticket;
+            }
+
+            return $this->publish($registry, $directory, $id, $entry, $expected, $digest, ZipRegistry::suffix($manifest), false);
+        } catch (UserFacingError $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            $this->logger->error('ZIP installation failed.', ['exception' => $error]);
+            throw new UserFacingError('Installation failed. Check file permissions and the server logs.', 0, $error);
+        } finally {
+            if ($cleanup && !in_array($directory, array_column($snapshot->liveEntries(), 'directory'), true)) {
+                $this->cleanup($target);
+            }
+            $lock->release();
+        }
+    }
+
+    /**
+     * @param array{bundle:string,namespace:string,package:string,version:string} $entry
+     * @param list<string>                                                        $expected
+     */
+    private function publish(ZipRegistry $registry, string $directory, string $id, array $entry, array $expected, ?string $digest, string $suffix, bool $web): string
+    {
+        $target = $registry->root.'/'.$directory;
+        $candidate = $target.'/candidate.json';
+        $old = isset($registry->entries[$id]) ? $registry->root.'/'.$registry->entries[$id]['directory'] : null;
+        $published = false;
+        $assets = $destination = $receipt = $backup = null;
+        $removing = null === $digest;
+        $caches = [];
+        try {
             foreach (array_unique([$this->kernel->getCacheDir(), $this->kernel->getBuildDir()]) as $path) {
-                if (str_ends_with($path, $registry->suffix)) {
-                    $caches[] = substr($path, 0, strlen($path) - strlen($registry->suffix)).$suffix;
+                if (str_ends_with($path, $web ? $suffix : $registry->suffix)) {
+                    $caches[] = $web ? $path : substr($path, 0, strlen($path) - strlen($registry->suffix)).$suffix;
                 }
             }
-            $candidate = $target.'/candidate.json';
-            $this->fs->dumpFile($candidate, json_encode($manifest, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
             $hadAssets = null !== $old && is_dir($old.'/public');
             $name = strtolower(substr($entry['bundle'], strlen($entry['namespace']), -6));
             $destination = $this->kernel->getProjectDir().'/public/bundles/'.$name;
@@ -148,18 +227,21 @@ final readonly class ZipPluginInstaller implements PluginInstaller
                         $this->fs->remove([$destination.'/.cms89-install', $record]);
                     }
                 }
-                if (null !== $archive && is_dir($source)) {
+                if (!$removing && is_dir($source)) {
                     $receipt = $record;
                     if (!$reuse) {
-                        $assets = $this->stageAssets($source, $destination, $receipt, hash_file('sha256', $archive), $hadAssets);
+                        $assets = $this->stageAssets($source, $destination, $receipt, $digest, $hadAssets);
                     }
                 }
             }
-            $expected = array_keys($installed);
-            if (!$removing && !isset($installed[$id])) {
-                $expected[] = $id;
+            if ($web) {
+                $output = new BufferedOutput();
+                if (0 !== $this->prepare->prepare($output, $directory, $id, $removing, $expected)) {
+                    $this->failed($output->fetch());
+                }
+            } else {
+                $this->verify($directory, $id, $removing, $expected);
             }
-            $this->verify($directory, $id, $removing, $expected);
             if ($removing) {
                 $this->fs->dumpFile($registry->removedFile($id), json_encode($registry->history($id), JSON_THROW_ON_ERROR));
             }
@@ -190,26 +272,17 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             }
 
             return $id;
-        } catch (UserFacingError $error) {
-            throw $error;
-        } catch (\Throwable $error) {
-            $this->logger->error('ZIP installation failed.', ['exception' => $error]);
-            throw new UserFacingError('Installation failed. Check file permissions, PHP CLI and the server logs.', 0, $error);
         } finally {
-            try {
-                if ($published) {
-                    $this->cleanup($backup, $removing ? $target : null);
-                } else {
-                    $this->cleanup($assets, $target, ...$caches);
-                    if (null !== $backup) {
-                        $this->swap($backup, $destination);
-                    }
-                    if (null !== $receipt && (null !== $assets || !file_exists($destination))) {
-                        @unlink($receipt);
-                    }
+            if ($published) {
+                $this->cleanup($backup, $removing ? $target : null);
+            } else {
+                $this->cleanup($assets, ...$caches);
+                if (null !== $backup) {
+                    $this->swap($backup, $destination);
                 }
-            } finally {
-                $lock->release();
+                if (null !== $receipt && (null !== $assets || !file_exists($destination))) {
+                    @unlink($receipt);
+                }
             }
         }
     }
@@ -262,6 +335,24 @@ final readonly class ZipPluginInstaller implements PluginInstaller
             }
         }
         $this->archive->checkDependents($registry, $registry->entries[$id]['package'], null);
+    }
+
+    private function discardExpired(ZipRegistry $registry): void
+    {
+        foreach (glob($registry->root.'/*/.change.json') ?: [] as $file) {
+            $path = dirname($file);
+            $directory = basename($path);
+            if (!preg_match('/^[a-f0-9]{32}$/D', $directory) || is_link($path) || is_link($file)
+                || filemtime($file) >= time() - ZipRegistry::CONFIRM_SECONDS
+                || in_array($directory, array_column($registry->entries, 'directory'), true)) {
+                continue;
+            }
+            $manifest = $path.'/candidate.json';
+            if (is_file($manifest) && !is_link($manifest)
+                && $directory === (json_decode(file_get_contents($manifest), true)['_generation'] ?? null)) {
+                $this->cleanup($path);
+            }
+        }
     }
 
     private function cleanup(?string ...$paths): void
@@ -353,16 +444,21 @@ final readonly class ZipPluginInstaller implements PluginInstaller
         $process->setTimeout(90);
         $process->run();
         if (!$process->isSuccessful() || !str_contains($process->getOutput(), 'prepared:'.$directory)) {
-            $this->logger->error('Plugin preparation failed. {detail}', ['detail' => substr($process->getErrorOutput().$process->getOutput(), 0, 2048)]);
-            foreach ([PreparePluginCommand::MIGRATION_LAYOUT_ERROR, PreparePluginCommand::SETTINGS_ROUTE_ERROR] as $message) {
-                if (str_contains($process->getOutput(), $message)) {
-                    throw new UserFacingError($message);
-                }
-            }
-            if (preg_match('/^Circular plugin dependency: [a-z0-9-]+(?: -> [a-z0-9-]+)+\.$/m', $process->getOutput(), $match)) {
-                throw new UserFacingError($match[0]);
-            }
-            throw new UserFacingError('The plugin failed its Symfony startup, provider or migration checks. Check the server logs.');
+            $this->failed($process->getOutput(), $process->getErrorOutput());
         }
+    }
+
+    private function failed(string $output, string $error = ''): never
+    {
+        $this->logger->error('Plugin preparation failed. {detail}', ['detail' => substr($error.$output, 0, 2048)]);
+        foreach ([PreparePluginCommand::MIGRATION_LAYOUT_ERROR, PreparePluginCommand::SETTINGS_ROUTE_ERROR] as $message) {
+            if (str_contains($output, $message)) {
+                throw new UserFacingError($message);
+            }
+        }
+        if (preg_match('/^Circular plugin dependency: [a-z0-9-]+(?: -> [a-z0-9-]+)+\.$/m', $output, $match)) {
+            throw new UserFacingError($match[0]);
+        }
+        throw new UserFacingError('The plugin failed its Symfony startup, provider or migration checks. Check the server logs.');
     }
 }

@@ -65,7 +65,8 @@ def serve(app, hostname=None):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     host = hostname or f"127.0.0.1:{port}"
-    server = subprocess.Popen(["php", "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
+    server = subprocess.Popen(["php", "-d", "disable_functions=proc_open,popen,exec,shell_exec,passthru,system,pcntl_exec",
+                               "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
                                "-d", "upload_max_filesize=32M", "-d", "post_max_size=36M", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
     try:
         for attempt in range(100):
@@ -87,16 +88,32 @@ def sign_in():
     request("/admin", 200)
 
 
+def upload_plugin(page, path, archive):
+    csrf = re.search(r'name="plugin_upload\[_token\]"[^>]*value="([^"]+)"', page)[1]
+    form = request(path, 200, {"plugin_upload[_token]": csrf, "plugin_upload[trusted]": "1"},
+                   archive, "plugin_upload[archive]")
+    return confirmation(form)
+
+
+def confirmation(form):
+    return {name: re.search(f'name="{name}" value="([^"]+)"', form)[1] for name in ("ticket", "_token")}
+
+
 def check_plugins(app, version):
+    finish = "/admin/plugins/finish"
+    upload = "/admin/plugins/upload"
+    registry = app / "plugins/installed.json"
     for manifest in sorted(Path("packages").glob("*/composer.json")):
         name = manifest.parent.name
         if name == "cms":
             continue
         archive = Path(f"var/plugin-zips/cms89-{name}.zip")
-        page = request("/admin/plugins", 200)
-        csrf = re.search(r'name="plugin_upload\[_token\]"[^>]*value="([^"]+)"', page)[1]
-        request("/admin/plugins/upload", 303, {"plugin_upload[_token]": csrf, "plugin_upload[trusted]": "1"},
-                archive.read_bytes(), "plugin_upload[archive]", f"/admin/plugins#plugin-{name}")
+        confirm = upload_plugin(request("/admin/plugins", 200), upload, archive.read_bytes())
+        if name == "ai-moderation":
+            request(finish, 403, dict(confirm, _token="invalid"))
+            assert not registry.exists()
+        request(finish, 303, confirm, redirect=f"/admin/plugins#plugin-{name}")
+        request(finish, 410, confirm)
         entry = json.loads((app / "plugins/installed.json").read_text())[name]
         assert entry["package"] == f"cms89/{name}" and entry["version"] == version
         if name == "directory":
@@ -175,6 +192,36 @@ if sys.argv[1] == "--composer":
         check_project(Path(work), plugin_version)
     sys.exit(0)
 
+def sample_zip(version, plugin_id="sample"):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("plugin.json", json.dumps({
+            "id": "sample", "bundle": "Example\\SampleBundle", "version": version}))
+        archive.writestr("composer.json", json.dumps({
+            "name": "example/sample", "type": "symfony-bundle", "require": {"cms89/plugin-api": "^1.0"},
+            "autoload": {"psr-4": {"Example\\": "src/"}}}))
+        archive.writestr("public/site.css", f"/* {version} */")
+        archive.writestr("src/SampleBundle.php", r"""<?php
+namespace Example;
+use Cms89\Cms\Plugins\Contracts\{PluginBundle, PluginProvider, PluginDefinition};
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+final class SampleBundle extends AbstractBundle implements PluginBundle, PluginProvider {
+    public function pluginId(): string { return 'PLUGIN_ID'; }
+    public function loadExtension(array $config, ContainerConfigurator $builder, ContainerBuilder $container): void {
+        $builder->services()->set(self::class)->tag('cms89.plugin');
+    }
+    public function definition(): PluginDefinition {
+        return new PluginDefinition('sample', 'Sample VERSION', 'example/sample', '');
+    }
+    public function normalizeSettings(array $settings): array { return $settings; }
+}
+""".replace("VERSION", version).replace("PLUGIN_ID", plugin_id))
+    return stream.getvalue()
+
+
+os.environ["CMS89_PLUGIN_UPLOADS"] = "1"
 with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as release:
     app = Path(work)
     assert not any(name.startswith(("var/", "plugins/", "node_modules/", "vendor/phpunit/")) for name in release.namelist())
@@ -231,6 +278,13 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         request("/setup", 405, fields)
         original = json.loads(state.read_text())
         assert original["secret"] and original["url"] == f"http://127.0.0.1:{port}"
+        sign_in()
+        finish = "/admin/plugins/finish"
+        registry = app / "plugins/installed.json"
+        form = upload_plugin(request("/admin/plugins", 200), "/admin/plugins/upload", sample_zip("1.0.0"))
+        request(finish, 303, form, redirect="/admin/plugins#plugin-sample")
+        plugin = app / "plugins" / json.loads(registry.read_text())["sample"]["directory"]
+        cookies.clear()
         if driver == "sqlite":
             connection = sqlite3.connect(db)
             assert connection.execute("SELECT email FROM identity_users").fetchall() == [(fields["email"],)]
@@ -239,23 +293,8 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
                       for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
                       if name not in ("doctrine_migration_versions", "sqlite_sequence")}
             connection.close()
-        # An uploaded plugin survives the transfer outside the release directories.
-        plugin = app / "plugins" / ("a" * 32)
-        (plugin / "src").mkdir(parents=True)
-        (plugin / "public").mkdir()
-        (plugin / "src/SampleBundle.php").write_text(
-            r"<?php namespace Example; final class SampleBundle extends \Symfony\Component\HttpKernel\Bundle\Bundle {}")
-        (plugin / "plugin.json").write_text(json.dumps({
-            "id": "sample", "bundle": "Example\\SampleBundle", "version": "1.0.0"}))
-        (plugin / "composer.json").write_text(json.dumps({
-            "name": "example/sample", "type": "symfony-bundle", "require": {"cms89/plugin-api": "^1.0"}, "autoload": {"psr-4": {"Example\\": "src/"}}}))
-        (plugin / "public/site.css").write_text("body { color: blue }")
         old_assets = app / "public/bundles/sample"
-        old_assets.mkdir()
         (old_assets / "site.css").write_text("old copy")
-        (app / "plugins/installed.json").write_text(json.dumps({"sample": {
-            "bundle": "Example\\SampleBundle", "namespace": "Example\\", "package": "example/sample",
-            "directory": plugin.name, "version": "1.0.0"}}))
         sentinel = storage / "images_prod" / "example.txt"
         sentinel.parent.mkdir(exist_ok=True)
         sentinel.write_text("Preserved upload")
@@ -356,4 +395,39 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert "newer" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
         token.unlink()
         sign_in()
+        update = "/admin/plugins/sample/zip/update"
+        original_registry = registry.read_bytes()
+        bad = upload_plugin(request(update, 200), update, sample_zip("1.1.0", "wrong"))
+        request(finish, 303, bad, redirect="/admin/plugins")
+        assert registry.read_bytes() == original_registry
+        assert (old_assets / "site.css").read_text() == "/* 1.0.0 */"
+        # A bundle which cannot boot must not affect other requests or active code.
+        broken = upload_plugin(request(update, 200), update, sample_zip("1.1.0", "bad'php"))
+        saved_cookies = cookies.copy()
+        cookies.clear()
+        request(finish, 403, broken)
+        cookies.update(saved_cookies)
+        request(finish, 403, dict(broken, _token="invalid"))
+        assert "Plugin startup failed" in request(finish, 422, broken)
+        assert registry.read_bytes() == original_registry
+        assert "Sample 1.0.0" in request("/admin/plugins", 200)
+        expired = registry.parent / hashlib.sha256(broken["ticket"].encode()).hexdigest()[:32]
+        unrelated = registry.parent / "backup/.change.json"
+        unrelated.parent.mkdir()
+        unrelated.write_text("keep")
+        for path in (unrelated, expired / ".change.json"):
+            os.utime(path, (1, 1))
+        request(finish, 410, broken)
+        stale = upload_plugin(request(update, 200), update, sample_zip("1.1.0"))
+        assert not expired.exists() and unrelated.read_text() == "keep"
+        good = upload_plugin(request(update, 200), update, sample_zip("1.1.0"))
+        request(finish, 303, good, redirect="/admin/plugins#plugin-sample")
+        request(finish, 409, stale)
+        assert "Sample 1.1.0" in request("/admin/plugins", 200)
+        assert (old_assets / "site.css").read_text() == "/* 1.1.0 */"
+        remove = "/admin/plugins/sample/zip/uninstall"
+        csrf = re.search(r'name="form\[_token\]"[^>]*value="([^"]+)"', request(remove, 200))[1]
+        form = request(remove, 200, {"form[_token]": csrf, "form[confirm]": "1"})
+        request(finish, 303, confirmation(form), redirect="/admin/plugins#plugin-sample")
+        assert "sample" not in json.loads(registry.read_text()) and not old_assets.exists()
         print(driver, "standalone installation, browser ZIP update and administrator login passed")

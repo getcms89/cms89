@@ -4,7 +4,7 @@ Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms
 
 ## Before you start
 
-- Choose a single-server PHP host with HTTPS, PHP 8.4.1 or later and the extensions listed in the [requirements](../README.md#requirements). Enable PDO with SQLite, MySQL or PostgreSQL. For a database server, create a dedicated empty database and a user allowed to run migrations.
+- Choose a single-server PHP host with HTTPS, PHP 8.4.1 or later and the extensions listed in the [requirements](../README.md#requirements). Enable XML and Sodium for the bundled packages. Enable PDO with SQLite, MySQL or PostgreSQL. For a database server, create a dedicated empty database and a user allowed to run migrations.
 - The domain must serve **only the public/ directory**, at the root of the domain. Keep everything else outside the web root, including the ZIP. Stop if your hosting plan cannot do this. Apache needs permission to use the included `.htaccess` with `FallbackResource`. On other servers route missing files to `public/index.php`. PHP must see the real HTTPS scheme and hostname.
 - Verify the ZIP with a SHA-256 tool before uploading. For example, run `sha256sum -c cms89.zip.sha256` in the download folder. Stop if the checksum differs.
 - Allow enough space for about 11,000 files, the site data, cache and backups.
@@ -17,6 +17,19 @@ Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms
 4. Choose the site name, language and time zone. Enter the first administrator's email and password. Select **Install CMS89**. Successful setup removes the key, closes the installer and sends you to sign in. Choose a homepage in **Workspace → Overview**.
 
 Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use a private `.env.local` for overrides such as mail delivery. See [production configuration](../README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
+
+## Plugins
+
+All 11 official plugins ship in the CMS ZIP. Enable the ones you want under
+**Extensions → Plugins**. The browser update below updates their code and
+runs their migrations together. Leave plugin uploads disabled for this.
+
+For a separate trusted plugin, back up the site and follow the
+[ZIP installation guide](../src/Plugins/README.md#zip-installation). Use the
+hosting file manager to set `CMS89_PLUGIN_UPLOADS=1` in the private
+`.env.local` file. Keep `plugins/` private and writable. Select **Update from ZIP**
+on the installed plugin to upload its next version. Confirm in the same browser
+within ten minutes. Afterward you can turn uploads off again.
 
 ## Update a standalone site in the browser
 

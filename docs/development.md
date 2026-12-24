@@ -194,7 +194,9 @@ Pushes to main and version tags run the full CI suite. Only a successful push bu
 From a clean checkout with Python 3, Composer and the project PHP extensions, run
 `python3 standalone/build.py v0.0.1-dev` and `python3 standalone/test.py var/cms89.zip`.
 The test extracts the actual archive into a temporary directory, starts a loopback PHP server
-and exercises setup, maintenance, checksum rejection, a browser ZIP update and administrator login.
+and exercises setup, maintenance, checksum rejection, a browser CMS update and
+administrator login. The web server disables process execution while the test
+installs, updates and removes a separate ZIP plugin.
 Run `python3 standalone/test.py --composer` to install the [website starter](../website/README.md)
 using a local Composer path repository and exercise both setup methods. The starter lives
 outside `packages/` so it does not participate in automatic bundle publishing.

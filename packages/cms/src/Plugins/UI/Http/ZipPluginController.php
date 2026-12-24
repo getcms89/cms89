@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Plugins\UI\Http;
 
+use Cms89\Cms\Plugins\Contracts\BrowserPluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
 use Cms89\Cms\Plugins\UI\Form\PluginUploadType;
@@ -15,6 +16,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Validator\Constraints\IsTrue;
 
@@ -26,8 +28,28 @@ final class ZipPluginController extends AbstractController
     {
     }
 
+    #[Route('/admin/plugins/finish', name: 'admin_plugin_finish', methods: ['POST'])]
+    public function finish(Request $request): Response
+    {
+        $ticket = $request->request->getString('ticket');
+        if (!$this->installer instanceof BrowserPluginInstaller || !$this->installer->available()
+            || !$this->isCsrfTokenValid('plugin_finish', $request->request->getString('_token'))) {
+            throw $this->createAccessDeniedException();
+        }
+        try {
+            $id = $this->installer->finish($ticket);
+            $this->addFlash('success', 'Plugin change completed.');
+
+            return $this->redirectToRoute('admin_plugins', ['_fragment' => 'plugin-'.$id], 303);
+        } catch (UserFacingError $error) {
+            $this->addFlash('error', $error->getMessage());
+
+            return $this->redirectToRoute('admin_plugins', status: 303);
+        }
+    }
+
     #[Route('/admin/plugins/{id}/zip/{operation}', name: 'admin_plugin_zip', requirements: ['id' => '[a-z][a-z0-9]*(?:-[a-z0-9]+)*', 'operation' => 'update|uninstall'], methods: ['GET', 'POST'])]
-    public function manage(string $id, string $operation, Request $request): Response
+    public function manage(string $id, string $operation, Request $request, CsrfTokenManagerInterface $tokens): Response
     {
         if (!$this->installer->available()) {
             throw $this->createAccessDeniedException();
@@ -51,6 +73,19 @@ final class ZipPluginController extends AbstractController
                 $form->addError(new FormError('The plugin action was missing. Try again.'));
             } elseif ($form->isValid()) {
                 try {
+                    if ('cli' !== PHP_SAPI && $this->installer instanceof BrowserPluginInstaller) {
+                        $upload = $remove ? null : $form->get('archive')->getData();
+                        if (!$remove && !$upload instanceof UploadedFile) {
+                            throw new UserFacingError('Choose a plugin ZIP file.');
+                        }
+
+                        $csrf = $tokens->getToken('plugin_finish')->getValue();
+
+                        return $this->render('@plugins/finish.html.twig', [
+                            'csrf' => $csrf,
+                            'ticket' => $this->installer->stage($id, $upload?->getPathname(), $csrf), 'action' => $operation,
+                        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
+                    }
                     if ($remove) {
                         $this->installer->uninstall($id);
                         $this->addFlash('success', $plugin->name.' uninstalled. Settings and saved data were kept.');

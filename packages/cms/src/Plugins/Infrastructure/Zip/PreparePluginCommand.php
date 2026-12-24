@@ -47,6 +47,17 @@ final readonly class PreparePluginCommand
         if (!$directory || !$this->kernel instanceof ZipPluginHost) {
             return 1;
         }
+
+        return $this->prepare($output, $directory, (string) getenv('CMS89_PLUGIN_ID'), (bool) getenv('CMS89_PLUGIN_REMOVE'),
+            json_decode((string) getenv('CMS89_PLUGIN_EXPECTED'), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    /** @param list<string> $expected */
+    public function prepare(OutputInterface $output, string $directory, string $id, bool $removing, array $expected): int
+    {
+        if (!$this->kernel instanceof ZipPluginHost) {
+            return 1;
+        }
         $registry = $this->kernel->zipPlugins();
         if (!preg_match('/^[a-f0-9]{32}$/D', $directory) || !is_file($registry->root.'/'.$directory.'/candidate.json')) {
             return 1;
@@ -54,7 +65,6 @@ final readonly class PreparePluginCommand
         if (0 !== ($this->check)($output)) {
             return 1;
         }
-        $expected = json_decode((string) getenv('CMS89_PLUGIN_EXPECTED'), true, flags: JSON_THROW_ON_ERROR);
         $actual = [];
         foreach ($this->providers as $provider) {
             $actual[] = $provider->definition()->id;
@@ -64,12 +74,11 @@ final readonly class PreparePluginCommand
         if ($actual !== $expected) {
             throw new \RuntimeException('A ZIP must register exactly the plugin declared in its manifest.');
         }
-        $removed = getenv('CMS89_PLUGIN_REMOVE');
-        if ($removed) {
-            $pending = $registry->pendingFile($removed);
+        if ($removing) {
+            $pending = $registry->pendingFile($id);
             if (is_file($pending)) {
                 $record = json_decode(file_get_contents($pending), true, 16, JSON_THROW_ON_ERROR);
-                $known = $registry->history($removed)['migrations'] ?? [];
+                $known = $registry->history($id)['migrations'] ?? [];
                 $executed = $this->migrations->getMetadataStorage()->getExecutedMigrations();
                 foreach (array_diff_key($record['versions'], $known) as $version) {
                     if ($executed->hasMigration(new Version($version))) {
@@ -79,7 +88,7 @@ final readonly class PreparePluginCommand
             }
             $this->router->getRouteCollection();
             foreach ($this->plugins->all() as $plugin) {
-                if ($plugin->id === $removed || in_array($removed, $plugin->requires, true)) {
+                if ($plugin->id === $id || in_array($id, $plugin->requires, true)) {
                     throw new \RuntimeException('A remaining plugin still needs this bundle.');
                 }
             }
@@ -87,7 +96,6 @@ final readonly class PreparePluginCommand
 
             return 0;
         }
-        $id = getenv('CMS89_PLUGIN_ID');
         if (!$id || ($registry->entries[$id]['directory'] ?? null) !== $directory) {
             return 1;
         }

@@ -33,7 +33,11 @@ if (!$cli) {
 }
 $issues = [];
 $drivers = [];
-foreach (['ctype', 'dom', 'exif', 'fileinfo', 'gd', 'iconv', 'mbstring', 'zip', 'pdo'] as $extension) {
+$extensions = ['ctype', 'dom', 'exif', 'fileinfo', 'gd', 'iconv', 'mbstring', 'xml', 'zip', 'pdo'];
+if ($zip) {
+    $extensions[] = 'sodium';
+}
+foreach ($extensions as $extension) {
     if (!extension_loaded($extension)) {
         $issues[] = 'Enable the PHP '.$extension.' extension.';
     }

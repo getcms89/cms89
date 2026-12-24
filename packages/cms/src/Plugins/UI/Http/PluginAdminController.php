@@ -6,6 +6,7 @@ namespace Cms89\Cms\Plugins\UI\Http;
 
 use Cms89\Cms\Ai\Contracts\AiSettings;
 use Cms89\Cms\Ai\Contracts\AiUsageProvider;
+use Cms89\Cms\Plugins\Contracts\BrowserPluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginConflict;
 use Cms89\Cms\Plugins\Contracts\PluginInstaller;
 use Cms89\Cms\Plugins\Contracts\PluginManager;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_ADMIN')]
@@ -51,7 +53,7 @@ final class PluginAdminController extends AbstractController
 
     #[Route('/upload', name: 'admin_plugin_upload', methods: ['POST'])]
     #[IsGranted('IS_AUTHENTICATED_FULLY')]
-    public function upload(Request $request): Response
+    public function upload(Request $request, CsrfTokenManagerInterface $tokens): Response
     {
         if (!$this->installer->available()) {
             throw $this->createAccessDeniedException();
@@ -64,6 +66,14 @@ final class PluginAdminController extends AbstractController
             $file = $form->get('archive')->getData();
             if ($file instanceof UploadedFile) {
                 try {
+                    if ('cli' !== PHP_SAPI && $this->installer instanceof BrowserPluginInstaller) {
+                        $csrf = $tokens->getToken('plugin_finish')->getValue();
+
+                        return $this->render('@plugins/finish.html.twig', [
+                            'csrf' => $csrf,
+                            'ticket' => $this->installer->stage(null, $file->getPathname(), $csrf), 'action' => 'installation',
+                        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
+                    }
                     $id = $this->installer->install($file->getPathname());
                     $this->addFlash('success', 'Plugin installed. Enable it when you are ready.');
 

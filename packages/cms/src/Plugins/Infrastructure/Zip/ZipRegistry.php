@@ -16,22 +16,43 @@ final readonly class ZipRegistry
     public string $suffix;
     public string $file;
 
-    public function __construct(public string $root)
+    public function __construct(public string $root, public ?string $staged = null, bool $autoload = true)
     {
         $this->file = $root.'/installed.json';
-        $candidate = 'cli' === PHP_SAPI ? getenv('CMS89_PLUGIN_CANDIDATE') : false;
+        $candidate = $staged ?? ('cli' === PHP_SAPI ? getenv('CMS89_PLUGIN_CANDIDATE') : false);
         $path = $candidate && preg_match('/^[a-f0-9]{32}$/D', $candidate) ? $root.'/'.$candidate.'/candidate.json' : $this->file;
         $manifest = is_file($path) ? json_decode(file_get_contents($path), true, 16, JSON_THROW_ON_ERROR) : [];
         $this->suffix = self::suffix($manifest);
         unset($manifest['_generation']);
         $this->entries = $manifest;
-        if ($this->entries) {
+        if ($autoload && $this->entries) {
             $loader = new ClassLoader();
             foreach ($this->entries as $entry) {
                 $loader->addPsr4($entry['namespace'], $root.'/'.$entry['directory'].'/src');
             }
             $loader->register();
         }
+    }
+
+    public const CONFIRM_SECONDS = 600;
+
+    public static function proof(string $session, string $csrf): string
+    {
+        return hash('sha256', $session."\0".$csrf);
+    }
+
+    public static function directory(string $ticket): string
+    {
+        return substr(hash('sha256', $ticket), 0, 32);
+    }
+
+    /** @return array<string,array{directory:string}> */
+    public function liveEntries(): array
+    {
+        $live = $this->liveManifest();
+        unset($live['_generation']);
+
+        return $live;
     }
 
     public function isCurrent(): bool
@@ -53,7 +74,7 @@ final readonly class ZipRegistry
     /** @return array{bundle:string, package:string, version:string, migrations:array<string,string>}|null */
     public function history(string $id): ?array
     {
-        // During the CLI check the kernel already sees the candidate, so read the live registry.
+        // During preparation the kernel already sees the candidate, so read the live registry.
         $live = $this->liveManifest();
         unset($live['_generation']);
         if (isset($live[$id])) {

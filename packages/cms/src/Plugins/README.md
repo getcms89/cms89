@@ -64,10 +64,12 @@ Enable the PHP Sodium extension for AI Moderation, Captcha and Editorial Review.
 For Consent Manager, run `composer require "symfony/intl:^8.2"` first if the host lacks it.
 
 In **Extensions → Plugins → Install from ZIP**, select the verified ZIP,
-confirm you trust the publisher, install it and enable the plugin.
+confirm you trust the publisher and choose **Install plugin**. Confirm the
+change in the same browser within ten minutes. Check the installed version
+and enable the plugin. Updates and removals use the same confirmation step.
 
-The website starter supports ZIP uploads. Production
-defaults to Composer only. To opt in, set `CMS89_PLUGIN_UPLOADS=1` in the server
+The standalone installer and website starter support ZIP uploads.
+Production disables uploads by default. To opt in, set `CMS89_PLUGIN_UPLOADS=1` in the server
 environment or `.env.local` and sign in as an administrator. A remember-me
 cookie alone is insufficient. Set the flag to 0 to prevent ZIP installs, updates and removals without
 disabling installed bundles. Only enable this for administrators trusted to
@@ -81,9 +83,10 @@ if customizing the cache path. Composer-only hosts need no kernel change.
 
 Keep the project-level `plugins/` directory private, writable and persistent across
 releases. The web user needs write access to the Symfony cache and to
-`public/bundles/` for assets, and permission to run the matching PHP CLI via
-Symfony Process. Use the same environment, database and installed packages
-for web and CLI. Restart long-running workers after installation.
+`public/bundles/` for assets. Browser installs, updates and removals use a fresh
+PHP request to check the proposed bundle and run migrations. They require
+neither PHP CLI nor `proc_open`. On CMS89 v0.4.0, separate plugin uploads
+still require both. Restart long-running workers after installation.
 
 ### Building an archive
 

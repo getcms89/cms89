@@ -177,7 +177,7 @@ Flex removes the bundle from `config/bundles.php`, and Composer clears the cache
 - A new site sends no email: `MAILER_DSN` starts as `null://null`, and the sender defaults to the placeholder `CMS89 <no-reply@example.test>`. Before opening registration, set `MAILER_DSN` and `MAILER_FROM` in `.env.local` (see [Members and account emails](https://github.com/getcms89/cms89/blob/main/docs/administration.md#members-and-account-emails)).
 - Scheduled posts and pages go live during normal site visits. For exact timing on a quiet site, also run `php bin/console cms89:publish-due --env=prod` every minute from cron (see [Publishing](https://github.com/getcms89/cms89/blob/main/docs/publishing.md)).
 - If you use the AI moderation plugin, keep a worker running: `php bin/console messenger:consume ai_moderation --time-limit=3600`.
-- Before updating, back up the full database, files, configuration, secrets and current release. Test the restore. A CMS content archive excludes accounts, credentials and plugin data.
+- Before updating, back up the full database, files, configuration, secrets and current release. Test the restore. A CMS content archive includes supported public plugin content and excludes accounts, credentials and private plugin data.
 - **Composer sites only** — Update the CMS and plugins together, run migrations once and clear the cache. Keep the tables and migration records of removed plugins.
 
   ```sh

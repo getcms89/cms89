@@ -18,7 +18,7 @@ bin/console cms89:directory:import path/to/entries.json
 
 The JSON array uses id, name, category, address and description. Categories are matched by name and created on first use. Optional fields include phone, hours, website, source, instagram, facebook, and the latitude and longitude pair. Existing identifiers and user edits are preserved on repeat imports. A record may have up to four photos defined with an existing CMS media asset ID in asset, an alt description, and optional credit and creditUrl. Entries imported through the console are published.
 
-Use the deployment's database backup for the directory entries and CMS media storage for originals. CMS89’s content archive does not include extension tables.
+Content archives include published entries, categories and photos. Keep the database and original media for a full backup including unpublished entries, owners and invitations.
 
 Published entries have an editorial or compact presentation, selected on the page’s Directory block. Theme packages can override the optional `record` template for `record.kind == 'directory-entry'`. The public context is `record.layout`, `record.hasPhotos` and `record.language`. Use the rendered `slots.backLink`, `slots.heading`, `slots.gallery`, `slots.description` and `slots.practical` to arrange the entry, or `slots.content` for the default design. The same template works inside an editable page and at the standalone entry URL.
 

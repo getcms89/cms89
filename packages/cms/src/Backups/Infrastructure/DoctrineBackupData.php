@@ -6,6 +6,7 @@ namespace Cms89\Cms\Backups\Infrastructure;
 
 use Cms89\Cms\Backups\Application\BackupData;
 use Cms89\Cms\Backups\Contracts\BackupReviewChanged;
+use Cms89\Cms\Backups\Contracts\PublicContentTable;
 use Cms89\Cms\Backups\Contracts\RetainedMediaAssets;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Persistence\RetiredVersions;
@@ -40,23 +41,48 @@ final readonly class DoctrineBackupData implements BackupData
         OR (type = 'post' AND NOT EXISTS (SELECT 1 FROM blog_posts WHERE blog_posts.id = history_revisions.content_id))
         SQL;
 
-    /** @param iterable<RetainedMediaAssets> $mediaReferences */
+    /** @var array<string, PublicContentTable> */
+    private array $plugins;
+
+    /**
+     * @param iterable<RetainedMediaAssets>                           $mediaReferences
+     * @param iterable<callable(): array<string, PublicContentTable>> $content
+     */
     public function __construct(
         private EntityManagerInterface $em,
         #[AutowireIterator('app.backup_retained_media')] private iterable $mediaReferences = [],
+        #[AutowireIterator('app.backup_content')] iterable $content = [],
     ) {
+        $plugins = [];
+        foreach ($content as $provider) {
+            foreach ($provider() as $name => $table) {
+                if (!preg_match('/^plugin_[a-z0-9_]+$/D', $name) || isset($plugins[$name])) {
+                    throw new \LogicException('Invalid or duplicate plugin content table: '.$name);
+                }
+                $plugins[$name] = $table;
+            }
+        }
+        $this->plugins = $plugins;
     }
 
-    /** @return array<string, array<string, array{type: class-string, nullable: bool, length: int|null}>> */
-    private function columns(): array
+    /**
+     * @param array<string, PublicContentTable> $extra
+     *
+     * @return array<string, array<string, array{type: class-string, nullable: bool, length: int|null}>>
+     */
+    private function columns(array $extra = []): array
     {
         $manager = $this->em->getConnection()->createSchemaManager();
         $schema = [];
-        foreach (self::TABLES as $table) {
+        foreach ([...self::TABLES, ...array_keys($extra)] as $table) {
             foreach ($manager->listTableColumns($table) as $column) {
                 $schema[$table][$column->getName()] = [
                     'type' => $column->getType()::class, 'nullable' => !$column->getNotnull(), 'length' => $column->getLength(),
                 ];
+            }
+            if (isset($extra[$table])) {
+                $fields = array_map('trim', explode(',', $extra[$table]->fields));
+                $schema[$table] = array_intersect_key($schema[$table], array_flip($fields));
             }
             ksort($schema[$table]);
         }
@@ -118,6 +144,13 @@ final readonly class DoctrineBackupData implements BackupData
                 $tables[$table] = $consumeTable($table, $rows);
             }
 
+            $now = new \DateTimeImmutable();
+            foreach ($this->plugins as $name => $table) {
+                $params = str_contains($table->where, ':now') ? ['now' => $now->format($platform->getDateTimeFormatString())] : [];
+                $rows = $db->iterateAssociative("SELECT $table->fields FROM $name WHERE $table->where ORDER BY $table->key", $params);
+                $tables[$name] = $consumeTable($name, $rows);
+            }
+
             return $tables;
         });
     }
@@ -140,13 +173,14 @@ final readonly class DoctrineBackupData implements BackupData
     {
         $names = array_keys($tables);
         sort($names);
-        $expected = self::TABLES;
+        $extra = array_intersect_key($this->plugins, $tables);
+        $expected = [...self::TABLES, ...array_keys($extra)];
         sort($expected);
         if ($names !== $expected) {
             throw new UserFacingError('This archive has missing or unsupported content tables.');
         }
         $counts = [];
-        foreach ($this->columns() as $table => $columns) {
+        foreach ($this->columns($extra) as $table => $columns) {
             $rows = $tables[$table];
             if (!is_iterable($rows) || is_array($rows) && !array_is_list($rows)) {
                 throw new UserFacingError('Invalid content table.');
@@ -187,6 +221,21 @@ final readonly class DoctrineBackupData implements BackupData
             }
         }
 
+        foreach ($extra as $table => $plugin) {
+            foreach ($plugin->references as $column => $parent) {
+                $key = $this->plugins[$parent]->key ?? 'id';
+                $ids = [];
+                foreach ($tables[$parent] ?? [] as $row) {
+                    $ids[$row[$key]] = true;
+                }
+                foreach ($tables[$table] as $row) {
+                    if (null !== $row[$column] && !isset($ids[$row[$column]])) {
+                        throw new UserFacingError('A plugin record references content missing from the archive.');
+                    }
+                }
+            }
+        }
+
         return $counts;
     }
 
@@ -203,7 +252,7 @@ final readonly class DoctrineBackupData implements BackupData
         $db->transactional(function () use ($db, $tables, $expectedFingerprint): void {
             // Acquire write exclusion before taking the first consistent read. A writer
             // that committed while we waited must be included in the fingerprint.
-            $locked = [...self::TABLES, 'publishing_previews', 'backup_retired_versions'];
+            $locked = [...self::TABLES, ...array_keys($this->plugins), 'publishing_previews', 'backup_retired_versions'];
             if ($db->getDatabasePlatform() instanceof PostgreSQLPlatform) {
                 $db->executeStatement('LOCK TABLE '.implode(', ', $locked).' IN SHARE ROW EXCLUSIVE MODE');
             } elseif ($db->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
@@ -218,7 +267,8 @@ final readonly class DoctrineBackupData implements BackupData
             $retainedMedia = $this->retainedMedia();
             $floors = [];
             $retired = new RetiredVersions($db);
-            $schema = $this->columns();
+            $extra = array_intersect_key($this->plugins, $tables);
+            $schema = $this->columns($extra);
             foreach (self::TABLES as $table) {
                 $columns = array_keys($schema[$table]);
                 foreach (['version', 'draft_version'] as $version) {
@@ -232,12 +282,30 @@ final readonly class DoctrineBackupData implements BackupData
                 $db->executeStatement('DELETE FROM '.$table);
             }
             $db->executeStatement('DELETE FROM publishing_previews');
-            foreach (self::TABLES as $table) {
+            // Old core-only archives leave plugin data alone. Existing plugin records
+            // keep their local ownership, moderation state and private relations.
+            $inserted = [];
+            foreach ([...self::TABLES, ...array_keys($extra)] as $table) {
                 // Booleans need their type: PostgreSQL rejects false bound as an empty string.
                 $types = array_map(static fn (): string => Types::BOOLEAN, array_filter(
                     $schema[$table], static fn (array $column): bool => is_a($column['type'], BooleanType::class, true),
                 ));
+                $plugin = $this->plugins[$table] ?? null;
+                if ($plugin) {
+                    $existing = array_fill_keys($db->fetchFirstColumn("SELECT $plugin->key FROM $table"), true);
+                }
                 foreach ($tables[$table] as $row) {
+                    if ($plugin) {
+                        if (isset($existing[$row[$plugin->key]])) {
+                            continue;
+                        }
+                        $owner = $plugin->ownedBy;
+                        if (null !== $owner && !isset($inserted[$plugin->references[$owner]][$row[$owner]])) {
+                            continue;
+                        }
+                        $inserted[$table][$row[$plugin->key]] = true;
+                        $row += $plugin->defaults;
+                    }
                     foreach ($floors[$table] ?? [] as $column => $floor) {
                         $row[$column] = max($floor, (int) $row[$column]) + 1;
                     }

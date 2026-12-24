@@ -222,6 +222,8 @@ final class SiteIdentitySettingsTest extends WebTestCase
         $this->login('editor@example.test');
         $this->browser->request('GET', '/admin/site/settings');
         self::assertResponseStatusCodeSame(403);
+        $this->browser->request('GET', '/admin/site/email');
+        self::assertResponseStatusCodeSame(403);
         $this->browser->request('POST', '/admin/site/settings', ['site_identity' => ['name' => 'Forbidden']]);
         self::assertResponseStatusCodeSame(403);
         self::assertSame('CMS89', self::getContainer()->get(SiteConfiguration::class)->get()->identity['name']);

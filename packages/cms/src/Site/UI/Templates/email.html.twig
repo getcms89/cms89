@@ -1,0 +1,28 @@
+{% extends '@cms/base.html.twig' %}
+{% block title %}Email delivery · CMS89{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ asset('bundles/cms89cms/site-settings.css') }}">{% endblock %}
+{% block body %}
+<div class="page-heading"><h1>Email delivery</h1><a class="button button-secondary" href="{{ path('admin_site_settings') }}">Site settings</a></div>
+{% if error %}<p class="form-alert" role="alert">{{ error }}</p>
+{% elseif configured %}<p>Saved SMTP settings are active.</p>
+{% else %}<p>The server configuration applies until you save SMTP settings here.</p>{% endif %}
+{{ form_start(form, {attr: {class: 'site-settings-form'}}) }}
+{{ form_errors(form) }}
+<section class="site-settings-card">
+    <h2>Outgoing mail</h2>
+    {{ form_row(form.host) }}{{ form_row(form.port) }}
+    {{ form_row(form.username) }}{{ form_row(form.password) }}
+    {{ form_row(form.email) }}{{ form_row(form.name) }}
+    <p class="microcopy">Test these settings with a message to {{ recipient }}. Testing leaves the active configuration unchanged.</p>
+    {% if tested %}<p role="status">Test email sent to {{ recipient }}. Check your inbox. Re-enter any new password before saving.</p>{% endif %}
+    <div>{{ form_widget(form.test, {attr: {class: 'button button-secondary'}}) }} {{ form_widget(form.save, {attr: {class: 'button'}}) }}</div>
+</section>
+{{ form_end(form) }}
+{% if configured or error %}
+<form method="post" action="{{ path('admin_site_email_remove') }}">
+    <input type="hidden" name="_token" value="{{ csrf_token('remove_smtp') }}">
+    <p class="microcopy">Removing these settings deletes the saved password and restores the server configuration. This may disable email delivery.</p>
+    <button class="button button-danger" type="submit">Remove SMTP settings</button>
+</form>
+{% endif %}
+{% endblock %}

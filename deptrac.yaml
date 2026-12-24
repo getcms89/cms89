@@ -371,9 +371,9 @@ deptrac:
         MediaApplication: [MediaContracts, MediaDomain, Symfony, SymfonyValidatorString, SharedErrors]
         MediaInfrastructure: [SharedPersistence, BackupsContracts, MediaContracts, MediaDomain, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         MediaUI: [MediaContracts, MediaApplication, Symfony, SymfonyValidatorString, SharedErrors]
-        SiteContracts: [SharedErrors]
+        SiteContracts: [Symfony, SharedErrors]
         SiteDomain: [SiteContracts, SharedErrors]
-        SiteApplication: [SiteContracts, SiteDomain, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
+        SiteApplication: [PluginsContracts, SiteContracts, SiteDomain, IdentityContracts, Symfony, SymfonyValidatorString, SharedErrors]
         SiteInfrastructure: [SiteContracts, SiteApplication, SiteDomain, MediaContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
         SiteUI: [SharedHttp, SiteContracts, SiteApplication, IdentityContracts, Symfony, SymfonyValidatorString, Twig, PsrLog, SharedErrors]
         # PostDiscussion and PostPages take HTTP requests; business contracts remain plain PHP.

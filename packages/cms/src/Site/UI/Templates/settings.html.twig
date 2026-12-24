@@ -18,8 +18,9 @@
 {% endfor %}
 </div><noscript><p class="microcopy">Enable JavaScript to choose images or edit social links. You can still update the text settings.</p></noscript></section>
 <section class="site-settings-card"><h2>Contact and social links</h2><p class="muted">Add LinkedIn, Instagram, X, or any other profile with a label and its full web address. The included themes show these links in their footer. Your list and its order stay the same when you switch themes.</p>{{ form_row(form.contactEmail) }}{{ form_widget(form.socialLinks) }}{{ form_errors(form.socialLinks) }}<div data-site-links-field="{{ form.socialLinks.vars.id }}"></div></section>
+<section class="site-settings-card"><h2>Email delivery</h2><p>Set up outgoing mail for accounts, invitations and classifieds.</p><a class="button button-secondary" href="{{ path('admin_site_email') }}">Configure email</a></section>
 <section class="site-settings-card"><h2>Visitor accounts</h2><p class="muted">Choose whether visitors can join your site. Staff accounts are added in <a href="{{ path('admin_users') }}">Users</a>.</p>
-{% if mail_delivery_disabled %}<p class="form-alert" role="status">Email delivery is disabled in this environment. Configure MAILER_DSN, MAILER_FROM, and DEFAULT_URI before opening registration to visitors.</p>{% endif %}
+{% if mail_delivery_disabled %}<p class="form-alert" role="status">Email delivery is disabled in this environment. Configure outgoing mail and check your site URL before opening registration to visitors.</p>{% endif %}
 {{ form_row(form.registrationOpen) }}</section>
 <section class="site-settings-card" id="writing-guide"><h2>AI writing preferences</h2>{{ form_row(form.writingGuide) }}</section>
 <div class="site-settings-save"><button class="button" type="submit">Save site settings</button><p class="microcopy">Changes take effect immediately.</p></div>

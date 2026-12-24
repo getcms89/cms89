@@ -75,7 +75,8 @@ form inbox, and return to the plugin you were setting up.
 The standalone installation already includes all [official plugins](https://github.com/getcms89/cms#plugins).
 To add a new plugin, sign in as an administrator and choose **Install from ZIP**.
 Select a [CMS89 plugin archive](../packages/cms/src/Plugins/README.md#zip-installation),
-confirm that you trust its source and click **Install plugin**. PHP runs during
+confirm that you trust its source and click **Install plugin**. Confirm installs,
+updates and removals in the same browser within ten minutes. PHP runs during
 installation and can access the application and database. Review the installed
 version and any requirements before selecting **Enable**.
 

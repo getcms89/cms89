@@ -1,0 +1,16 @@
+{% extends '@cms/base.html.twig' %}
+{% block title %}Confirm plugin {{ action }} · CMS89{% endblock %}
+{% block body %}
+    <section class="delete-card">
+        <h1>Confirm plugin {{ action }}</h1>
+        <p>Continue within 10 minutes to check the plugin, apply any migrations and finish the change.</p>
+        <form method="post" action="{{ path('admin_plugin_finish') }}">
+            <input type="hidden" name="ticket" value="{{ ticket }}">
+            <input type="hidden" name="_token" value="{{ csrf }}">
+            <div class="delete-actions">
+                <a class="button button-secondary" href="{{ path('admin_plugins') }}">Cancel</a>
+                <button class="button button-primary" type="submit">Confirm {{ action }}</button>
+            </div>
+        </form>
+    </section>
+{% endblock %}

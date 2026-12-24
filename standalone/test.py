@@ -81,11 +81,11 @@ def serve(app, hostname=None):
         server.wait()
 
 
-def sign_in():
-    login = request("/login", 200)
+def sign_in(prefix=""):
+    login = request(prefix + "/login", 200)
     csrf = re.search('name="_csrf_token" value="([^"]+)"', login)[1]
-    request("/login", 302, {"_username": fields["email"], "_password": fields["password"], "_csrf_token": csrf})
-    request("/admin", 200)
+    request(prefix + "/login", 302, {"_username": fields["email"], "_password": fields["password"], "_csrf_token": csrf})
+    request(prefix + "/admin", 200)
 
 
 def upload_plugin(page, path, archive):
@@ -99,20 +99,22 @@ def confirmation(form):
     return {name: re.search(f'name="{name}" value="([^"]+)"', form)[1] for name in ("ticket", "_token")}
 
 
-def check_plugins(app, version):
-    finish = "/admin/plugins/finish"
-    upload = "/admin/plugins/upload"
+def check_plugins(app, version, prefix):
+    finish = prefix + "/admin/plugins/finish"
+    upload = prefix + "/admin/plugins/upload"
     registry = app / "plugins/installed.json"
     for manifest in sorted(Path("packages").glob("*/composer.json")):
         name = manifest.parent.name
         if name == "cms":
             continue
         archive = Path(f"var/plugin-zips/cms89-{name}.zip")
-        confirm = upload_plugin(request("/admin/plugins", 200), upload, archive.read_bytes())
+        confirm = upload_plugin(request(prefix + "/admin/plugins", 200), upload, archive.read_bytes())
         if name == "ai-moderation":
+            request("/wrong/admin/plugins/finish", 404, {})
+            request("/wrong/admin/plugins/finish", 403, confirm)
             request(finish, 403, dict(confirm, _token="invalid"))
             assert not registry.exists()
-        request(finish, 303, confirm, redirect=f"/admin/plugins#plugin-{name}")
+        request(finish, 303, confirm, redirect=f"{prefix}/admin/plugins#plugin-{name}")
         request(finish, 410, confirm)
         entry = json.loads((app / "plugins/installed.json").read_text())[name]
         assert entry["package"] == f"cms89/{name}" and entry["version"] == version
@@ -141,6 +143,11 @@ def check_project(work, plugin_version):
                     "--repository=" + json.dumps(repository), "cms89/website", str(app), "dev-main"], check=True)
     assert (app / "public/bundles/cms89cms/site.css").is_file()
     for method in ["web", "cli"]:
+        prefix = "/cms" if method == "cli" and plugin_version else ""
+        if prefix:
+            # Exercise a Symfony host that imports CMS routes with a prefix.
+            with (app / "config/routes.yaml").open("a") as routes:
+                routes.write(f"\n    prefix: {prefix}\n")
         if method == "cli":
             # Use a fresh private data directory with the same installed dependencies.
             (app / "var").rename(work / "web-site-data")
@@ -174,13 +181,13 @@ def check_project(work, plugin_version):
             request("/setup", 404)
             token.write_text(key)
             request("/setup?retry=1", 404)
-            request("/setup", 405, dict(fields, email="other@example.com"))
+            request("/setup", 404 if prefix else 405, dict(fields, email="other@example.com"))
             assert subprocess.run(setup, cwd=app, stdin=subprocess.DEVNULL).returncode != 0
             assert state.read_bytes() == saved
-            assert "Test journal" in request("/login", 200)
-            sign_in()
+            assert "Test journal" in request(prefix + "/login", 200)
+            sign_in(prefix)
             if method == "cli" and plugin_version:
-                check_plugins(app, plugin_version)
+                check_plugins(app, plugin_version, prefix)
         print("Composer", method, "setup, lockout and administrator login passed")
 
 
@@ -208,6 +215,11 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 final class SampleBundle extends AbstractBundle implements PluginBundle, PluginProvider {
+    public function boot(): void {
+        if ('fail-boot' === $this->pluginId()) {
+            throw new \RuntimeException('Failed after container compilation');
+        }
+    }
     public function pluginId(): string { return 'PLUGIN_ID'; }
     public function loadExtension(array $config, ContainerConfigurator $builder, ContainerBuilder $container): void {
         $builder->services()->set(self::class)->tag('cms89.plugin');
@@ -402,13 +414,16 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         assert registry.read_bytes() == original_registry
         assert (old_assets / "site.css").read_text() == "/* 1.0.0 */"
         # A bundle which cannot boot must not affect other requests or active code.
-        broken = upload_plugin(request(update, 200), update, sample_zip("1.1.0", "bad'php"))
+        active_caches = set((storage / "cache").glob("**/*_zip_*/"))
+        broken = upload_plugin(request(update, 200), update, sample_zip("1.1.0", "fail-boot"))
         saved_cookies = cookies.copy()
         cookies.clear()
         request(finish, 403, broken)
         cookies.update(saved_cookies)
         request(finish, 403, dict(broken, _token="invalid"))
         assert "Plugin startup failed" in request(finish, 422, broken)
+        failed_caches = set((storage / "cache").glob("**/*_zip_*/")) - active_caches
+        assert failed_caches and active_caches
         assert registry.read_bytes() == original_registry
         assert "Sample 1.0.0" in request("/admin/plugins", 200)
         expired = registry.parent / hashlib.sha256(broken["ticket"].encode()).hexdigest()[:32]
@@ -419,6 +434,8 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
             os.utime(path, (1, 1))
         request(finish, 410, broken)
         stale = upload_plugin(request(update, 200), update, sample_zip("1.1.0"))
+        assert not any(path.exists() for path in failed_caches)
+        assert all(path.exists() for path in active_caches)
         assert not expired.exists() and unrelated.read_text() == "keep"
         good = upload_plugin(request(update, 200), update, sample_zip("1.1.0"))
         request(finish, 303, good, redirect="/admin/plugins#plugin-sample")

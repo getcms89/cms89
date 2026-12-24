@@ -21,6 +21,7 @@ use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 #[AsAlias(PluginInstaller::class)]
 final readonly class ZipPluginInstaller implements BrowserPluginInstaller
@@ -35,6 +36,7 @@ final readonly class ZipPluginInstaller implements BrowserPluginInstaller
         private LoggerInterface $logger,
         private PreparePluginCommand $prepare,
         private RequestStack $requests,
+        private UrlGeneratorInterface $urls,
         #[Autowire('%env(bool:default::CMS89_PLUGIN_UPLOADS)%')]
         private ?bool $enabled,
     ) {
@@ -159,6 +161,7 @@ final readonly class ZipPluginInstaller implements BrowserPluginInstaller
             if (null !== $csrf) {
                 $session = $this->requests->getSession();
                 $this->fs->dumpFile($pending, json_encode([
+                    'path' => $this->urls->generate('admin_plugin_finish'),
                     'cookie' => $session->getName(), 'proof' => ZipRegistry::proof($session->getId(), $csrf),
                     'base' => $registry->suffix, 'id' => $id, 'digest' => $digest, 'expected' => $expected,
                 ], JSON_THROW_ON_ERROR));
@@ -193,13 +196,8 @@ final readonly class ZipPluginInstaller implements BrowserPluginInstaller
         $published = false;
         $assets = $destination = $receipt = $backup = null;
         $removing = null === $digest;
-        $caches = [];
+        $caches = $this->candidateCaches($web ? $suffix : $registry->suffix, $suffix);
         try {
-            foreach (array_unique([$this->kernel->getCacheDir(), $this->kernel->getBuildDir()]) as $path) {
-                if (str_ends_with($path, $web ? $suffix : $registry->suffix)) {
-                    $caches[] = $web ? $path : substr($path, 0, strlen($path) - strlen($registry->suffix)).$suffix;
-                }
-            }
             $hadAssets = null !== $old && is_dir($old.'/public');
             $name = strtolower(substr($entry['bundle'], strlen($entry['namespace']), -6));
             $destination = $this->kernel->getProjectDir().'/public/bundles/'.$name;
@@ -337,6 +335,19 @@ final readonly class ZipPluginInstaller implements BrowserPluginInstaller
         $this->archive->checkDependents($registry, $registry->entries[$id]['package'], null);
     }
 
+    /** @return list<string> */
+    private function candidateCaches(string $current, string $candidate): array
+    {
+        $paths = [];
+        foreach (array_unique([$this->kernel->getCacheDir(), $this->kernel->getBuildDir()]) as $path) {
+            if (str_ends_with($path, $current)) {
+                $paths[] = substr($path, 0, strlen($path) - strlen($current)).$candidate;
+            }
+        }
+
+        return $paths;
+    }
+
     private function discardExpired(ZipRegistry $registry): void
     {
         foreach (glob($registry->root.'/*/.change.json') ?: [] as $file) {
@@ -348,9 +359,12 @@ final readonly class ZipPluginInstaller implements BrowserPluginInstaller
                 continue;
             }
             $manifest = $path.'/candidate.json';
-            if (is_file($manifest) && !is_link($manifest)
-                && $directory === (json_decode(file_get_contents($manifest), true)['_generation'] ?? null)) {
-                $this->cleanup($path);
+            $entries = is_file($manifest) && !is_link($manifest) ? json_decode(file_get_contents($manifest), true) : null;
+            if ($directory === ($entries['_generation'] ?? null)) {
+                $suffix = ZipRegistry::suffix($entries);
+                if ($suffix !== $registry->suffix) {
+                    $this->cleanup($path, ...$this->candidateCaches($registry->suffix, $suffix));
+                }
             }
         }
     }

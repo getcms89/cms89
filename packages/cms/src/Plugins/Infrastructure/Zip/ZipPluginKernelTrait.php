@@ -23,8 +23,8 @@ trait ZipPluginKernelTrait
     // An update must load the new bundle before any class from the old version.
     public function handle(Request $request, int $type = HttpKernelInterface::MAIN_REQUEST, bool $catch = true): Response
     {
-        if (HttpKernelInterface::MAIN_REQUEST === $type && '/admin/plugins/finish' === $request->getPathInfo()
-            && 'POST' === $request->getRealMethod() && $request->isMethod('POST')) {
+        if (HttpKernelInterface::MAIN_REQUEST === $type && str_ends_with($request->getPathInfo(), '/admin/plugins/finish')
+            && 'POST' === $request->getRealMethod() && $request->isMethod('POST') && $request->request->has('ticket')) {
             $ticket = $request->request->getString('ticket');
             $directory = ZipRegistry::directory($ticket);
             $root = $this->pluginRoot();
@@ -38,7 +38,8 @@ trait ZipPluginKernelTrait
             $plan = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
             $enabled = $_SERVER['CMS89_PLUGIN_UPLOADS'] ?? $_ENV['CMS89_PLUGIN_UPLOADS'] ?? getenv('CMS89_PLUGIN_UPLOADS');
             $session = $request->cookies->getString($plan['cookie']);
-            if (!filter_var($enabled, FILTER_VALIDATE_BOOL) || '' === $session
+            if (($plan['path'] ?? null) !== $request->getBaseUrl().$request->getPathInfo()
+                || !filter_var($enabled, FILTER_VALIDATE_BOOL) || '' === $session
                 || !hash_equals($plan['proof'], ZipRegistry::proof($session, $request->request->getString('_token')))) {
                 return new Response('Invalid plugin confirmation.', 403);
             }

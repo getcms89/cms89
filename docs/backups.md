@@ -71,6 +71,9 @@ owner. A transferred listing cannot relay messages to its original seller.
 Public names and text remain visible. Review them before sharing an archive.
 Account links, invitations, pending submissions, messages, analytics, review
 history, scripts, plugin configuration and credentials stay on the original site.
+Review blocks an import if a directory category name belongs to another ID
+or a directory slug and navigation ID no longer match. Resolve the conflict
+before restoring to keep menu links intact.
 Older archives without plugin tables still restore core content.
 
 Keep a full database and file backup, including `var/classifieds_photos_ENV` and

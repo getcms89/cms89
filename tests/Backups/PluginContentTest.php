@@ -102,6 +102,42 @@ final class PluginContentTest extends KernelTestCase
         self::assertFileExists($photo);
     }
 
+    public function testReviewRejectsAnUnrelatedCategoryWithTheSameName(): void
+    {
+        $this->em->persist(new DirectoryCategory('Food'));
+        $this->em->flush();
+        $backups = self::getContainer()->get(SiteBackups::class);
+        $this->cleanup[] = $archive = $backups->export();
+
+        TestDatabase::reset($this->em);
+        $this->em->persist(new DirectoryCategory('Food'));
+        $this->em->flush();
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('directory category');
+        $backups->review($archive);
+    }
+
+    public function testReviewRejectsAConflictingNavigationTargetEvenForAnUnpublishedEntry(): void
+    {
+        $category = new DirectoryCategory('Food');
+        $data = new EntryData('Market', 'Food', 'Here', 'Open daily.');
+        $entry = new Entry('market', $data, $category);
+        $entry->administer(null, true);
+        $this->em->persist($category);
+        $this->em->persist($entry);
+        $this->em->flush();
+        $backups = self::getContainer()->get(SiteBackups::class);
+        $this->cleanup[] = $archive = $backups->export();
+
+        $this->em->remove($entry);
+        $this->em->flush();
+        $this->em->persist(new Entry('market', $data, $category));
+        $this->em->flush();
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('navigation');
+        $backups->review($archive);
+    }
+
     public function testStaleReviewAndUntrustedOwnershipAreRejected(): void
     {
         $data = self::getContainer()->get(BackupData::class);

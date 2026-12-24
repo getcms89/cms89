@@ -222,6 +222,9 @@ final readonly class DoctrineBackupData implements BackupData
         }
 
         foreach ($extra as $table => $plugin) {
+            if (null !== $plugin->checkConflicts) {
+                ($plugin->checkConflicts)($tables[$table]);
+            }
             foreach ($plugin->references as $column => $parent) {
                 $key = $this->plugins[$parent]->key ?? 'id';
                 $ids = [];
@@ -241,7 +244,6 @@ final readonly class DoctrineBackupData implements BackupData
 
     public function restore(array $tables, string $expectedFingerprint): void
     {
-        $this->validate($tables);
         $db = $this->em->getConnection();
         if ($db->isTransactionActive()) {
             throw new \LogicException('A restore must own its transaction.');
@@ -266,6 +268,8 @@ final readonly class DoctrineBackupData implements BackupData
             }
             $retainedMedia = $this->retainedMedia();
             $floors = [];
+            // Unpublished plugin records can conflict without changing the public fingerprint.
+            $this->validate($tables);
             $retired = new RetiredVersions($db);
             $extra = array_intersect_key($this->plugins, $tables);
             $schema = $this->columns($extra);

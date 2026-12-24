@@ -21,6 +21,7 @@ final readonly class PublicContentTable
         public array $defaults = [],
         public array $references = [],
         public ?string $ownedBy = null,
+        public ?\Closure $checkConflicts = null,
     ) {
     }
 }

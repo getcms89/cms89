@@ -9,11 +9,11 @@ use Cms89\Cms\Identity\Application\LocalReturnPath;
 use Cms89\Cms\Identity\Contracts\MailDelivery;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Contracts\SiteIdentityProvider;
+use Cms89\Cms\Site\Contracts\SiteMailer;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -23,13 +23,11 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 final readonly class AccountMailer implements AccountMessages
 {
     public function __construct(
-        private MailerInterface $mailer,
+        private SiteMailer $mailer,
         private UrlGeneratorInterface $urls,
         private LoggerInterface $logger,
         private SiteIdentityProvider $site,
         private TranslatorInterface $translator,
-        #[Autowire('%env(MAILER_DSN)%')] private string $dsn,
-        #[Autowire('%env(MAILER_FROM)%')] private string $sender,
         #[Autowire('%env(DEFAULT_URI)%')] private string $baseUri,
     ) {
     }
@@ -75,12 +73,12 @@ final readonly class AccountMailer implements AccountMessages
 
     private function send(string $recipient, string $subject, ?string $name, string $instruction, string $value, string $notice): bool
     {
-        if (!MailDelivery::enabled($this->dsn)) {
+        if (!$this->mailer->enabled()) {
             return false;
         }
         $site = $this->site->get();
         $say = fn (string $text, array $parameters = []): string => $this->translator->trans($text, $parameters, 'site_member', $site['language']);
-        $message = (new Email())->from($this->sender)->to($recipient)
+        $message = (new Email())->to($recipient)
             ->subject($say($subject, ['%site%' => $site['name']]))
             ->text((null === $name ? '' : $say('Hello %name%,', ['%name%' => $name])."\n\n").$say($instruction)."\n\n".$value."\n\n".$say($notice)."\n");
         try {

@@ -6,6 +6,7 @@ namespace Cms89\Classifieds\Application;
 
 use Cms89\Classifieds\Domain\Listing;
 use Cms89\Cms\Identity\Contracts\ActiveAccounts;
+use Cms89\Cms\Site\Contracts\SiteMailer;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\MailerInterface;
@@ -20,6 +21,8 @@ final readonly class ContactRelay
         private TranslatorInterface $translator,
         #[Autowire('%env(MAILER_FROM)%')] private string $sender,
         #[Autowire('%env(MAILER_DSN)%')] private string $dsn,
+        // Earlier plugin API v1 hosts only provide the environment mailer.
+        private ?SiteMailer $siteMailer = null,
     ) {
     }
 
@@ -31,12 +34,18 @@ final readonly class ContactRelay
     public function send(Listing $listing, string $email, string $message, string $locale): void
     {
         $recipient = $this->accounts->emailById($listing->getOwnerId());
-        if (null === $recipient || str_starts_with($this->dsn, 'null://')) {
+        $enabled = $this->siteMailer?->enabled() ?? !str_starts_with($this->dsn, 'null://');
+        if (null === $recipient || !$enabled) {
             throw new TransportException('Classifieds contact delivery is unavailable.');
         }
 
-        $this->mailer->send((new Email())->from($this->sender)->to($recipient)->replyTo($email)
+        $mail = (new Email())->to($recipient)->replyTo($email)
             ->subject($this->translator->trans('mail.subject', domain: 'classifieds', locale: $locale))
-            ->text($this->translator->trans('mail.body', ['%title%' => $listing->getTitle(), '%message%' => $message], 'classifieds', $locale)));
+            ->text($this->translator->trans('mail.body', ['%title%' => $listing->getTitle(), '%message%' => $message], 'classifieds', $locale));
+        if (null !== $this->siteMailer) {
+            $this->siteMailer->send($mail);
+        } else {
+            $this->mailer->send($mail->from($this->sender));
+        }
     }
 }

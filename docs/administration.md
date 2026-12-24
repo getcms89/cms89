@@ -405,11 +405,27 @@ Password reset and resend requests use generic responses and rate limits.
 Password changes require the current password. Saving profile changes signs out existing sessions.
 Public names are separate from private email addresses.
 
-Symfony Mailer is installed through Flex. The committed development default is
-MAILER_DSN=null://null. Account emails are disabled and existing links stay valid.
-Until you set MAILER_FROM, CMS89 sends from the placeholder
-"CMS89 <no-reply@example.test>". Configure real delivery in the ignored .env.local
-before opening registration:
+Before opening registration, choose **Site settings → Configure email**.
+Enter the SMTP hostname, port (465 for TLS or 587 for required STARTTLS),
+username, password and sender address. Type the password as supplied by the
+provider. The sender name is optional.
+
+**Send test email** sends to your signed-in administrator address using the
+form values without saving. Check your inbox, re-enter any new password and
+choose **Save SMTP settings**. A blank password keeps the existing one only
+for the same server, port and username.
+
+The override applies to CMS89 account emails, directory invitations and
+classifieds replies. Update the Directory and Classifieds plugins alongside
+the CMS if installed separately. PHP Sodium encrypts SMTP settings under
+`var/plugin-secrets/<environment>/cms89-mail/`. Keep this directory and its
+private key outside the web root and include it in private server backups.
+Content archives exclude these settings.
+
+**Remove SMTP settings** deletes the override. Symfony Mailer then uses the
+server configuration. The default `MAILER_DSN=null://null` disables email.
+To configure the environment instead, set these values in the private
+`.env.local` file.
 
     MAILER_DSN=smtp://your-provider
     MAILER_FROM="Your site <accounts@your-domain.example>"

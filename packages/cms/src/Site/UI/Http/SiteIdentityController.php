@@ -10,9 +10,9 @@ use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Site\Application\SaveSiteSettings;
 use Cms89\Cms\Site\Contracts\SettingsConflict;
 use Cms89\Cms\Site\Contracts\SiteConfiguration;
+use Cms89\Cms\Site\Contracts\SiteMailer;
 use Cms89\Cms\Site\UI\Form\SiteIdentityType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,7 +22,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_ADMIN')]
 final class SiteIdentityController extends AbstractController
 {
-    public function __construct(#[Autowire('%env(MAILER_DSN)%')] private readonly string $mailerDsn)
+    public function __construct(private readonly SiteMailer $mailer)
     {
     }
 
@@ -58,6 +58,6 @@ final class SiteIdentityController extends AbstractController
             }
         }
 
-        return $this->render('@site/settings.html.twig', ['form' => $form, 'conflict' => 409 === $status, 'mail_delivery_disabled' => str_starts_with($this->mailerDsn, 'null://')], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
+        return $this->render('@site/settings.html.twig', ['form' => $form, 'conflict' => 409 === $status, 'mail_delivery_disabled' => !$this->mailer->enabled()], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
     }
 }

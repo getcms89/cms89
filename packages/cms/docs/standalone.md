@@ -16,7 +16,7 @@ Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms
 3. Open `https://your-domain.example/setup` at the final address. The installer uses this address as the site URL. Fix any reported requirements, enter your key and choose a database. SQLite stores its database in `var/site.db`. For MySQL or PostgreSQL enter the connection details from the host.
 4. Choose the site name, language and time zone. Enter the first administrator's email and password. Select **Install CMS89**. Successful setup removes the key, closes the installer and sends you to sign in. Choose a homepage in **Workspace → Overview**.
 
-Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use a private `.env.local` for overrides such as mail delivery. See [production configuration](../README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
+Keep `var/site.json` private and backed up. It contains the database connection, generated secret, site URL and installed release. Do not edit the shipped `.env`. Use **Site settings → Configure email** to test and save SMTP delivery with PHP Sodium. Enter the mailbox password directly. For OVHcloud MX Plan in Europe, use `smtp.mail.ovh.net`, TLS on port 465 and the full mailbox address as the username. A private `.env.local` supplies defaults when no SMTP override is saved. See [production configuration](../README.md#production) for mail, schedules and the optional AI moderation worker. Do not enable features that require a worker unless your host supplies one.
 
 ### OVHcloud MX Plan on shared hosting
 

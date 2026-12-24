@@ -75,7 +75,9 @@ final class SmtpSettingsTest extends WebTestCase
 
     public function testTrialUsesSubmittedSettingsWithoutSavingOrDisclosingSecrets(): void
     {
+        $this->browser->enableProfiler();
         $this->browser->submitForm('Send test email', ['smtp[port]' => '587'] + self::FORM);
+        self::assertNull($this->browser->getProfile());
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('body', 'admin@example.test');
         self::assertFalse($this->mail->enabled());
@@ -95,7 +97,9 @@ final class SmtpSettingsTest extends WebTestCase
 
     public function testEncryptedOverrideSurvivesEditsButCannotBeRedirectedAndCanBeRemoved(): void
     {
+        $this->browser->enableProfiler();
         $this->browser->submitForm('Save SMTP settings', self::FORM);
+        self::assertNull($this->browser->getProfile());
         self::assertResponseRedirects('/admin/site/email', 303);
         $this->browser->followRedirect();
         self::assertTrue($this->mail->enabled());
@@ -127,7 +131,9 @@ final class SmtpSettingsTest extends WebTestCase
 
     public function testInvalidServerAndMissingCsrfCannotSendOrSave(): void
     {
+        $this->browser->enableProfiler();
         $this->browser->submitForm('Save SMTP settings', ['smtp[host]' => 'smtp.example.org?verify_peer=0'] + self::FORM);
+        self::assertNull($this->browser->getProfile());
         self::assertResponseStatusCodeSame(422);
         $this->browser->submitForm('Send test email', ['smtp[_token]' => 'invalid'] + self::FORM);
         self::assertResponseStatusCodeSame(422);

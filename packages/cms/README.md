@@ -178,10 +178,15 @@ Flex removes the bundle from `config/bundles.php`, and Composer clears the cache
 - Scheduled posts and pages go live during normal site visits. For exact timing on a quiet site, also run `php bin/console cms89:publish-due --env=prod` every minute from cron (see [Publishing](https://github.com/getcms89/cms89/blob/main/docs/publishing.md)).
 - If you use the AI moderation plugin, keep a worker running: `php bin/console messenger:consume ai_moderation --time-limit=3600`.
 - Before updating, back up the full database, files, configuration, secrets and current release. Test the restore. A CMS content archive includes supported public plugin content and excludes accounts, credentials and private plugin data.
-- **Composer sites only** — Update the CMS and plugins together, run migrations once and clear the cache. Keep the tables and migration records of removed plugins.
+- **Composer sites only** — Use Composer 2.4 or later. Update the CMS and plugins together in staging. Audit the application’s own lockfile before every deployment, even with `--no-scripts`. Stop if the audit fails. Install the tested lockfile in production, run migrations once and clear the cache. Keep the tables and migration records of removed plugins.
 
   ```sh
-  composer update "cms89/*"
+  # Staging
+  composer update "cms89/*" --with-all-dependencies
+
+  # Production
+  composer audit --locked --no-dev
+  composer install --no-dev
   php bin/console doctrine:migrations:migrate --no-interaction
   php bin/console cache:clear --env=prod
   ```

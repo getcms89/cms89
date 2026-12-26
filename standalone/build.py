@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory() as work:
             package["version"] = version
     lockfile.write_text(json.dumps(lock))
 
+    subprocess.run(["composer", "audit", "--locked", "--no-dev"], cwd=app, check=True)
     subprocess.run(["composer", "install", "--no-dev", "--no-scripts", "--prefer-dist", "--no-interaction", "--no-progress"],
                    cwd=app, check=True, env={**os.environ, "COMPOSER_ROOT_VERSION": version})
     subprocess.run(["php", "bin/console", "assets:install", "public"], cwd=app, check=True,

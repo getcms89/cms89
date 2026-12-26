@@ -147,7 +147,7 @@ jobs:
           extensions: ctype, dom, exif, fileinfo, gd, iconv, mbstring, pdo_sqlite, zip
           tools: composer:v2
           coverage: none
-      - name: Test standalone updates, Composer setup and plugin uploads
+      - name: Test standalone updates, audit the Composer installation and check plugin uploads
         run: |
           version=0.0.1-dev
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi

@@ -143,6 +143,20 @@ def check_project(work, plugin_version):
     app = work / "website"
     subprocess.run(["composer", "create-project", "--no-interaction", "--no-progress",
                     "--repository=" + json.dumps(repository), "cms89/website", str(app), "dev-main"], check=True)
+    # Run only the hook against a known affected lock. Never install the old code.
+    lock = app / "composer.lock"
+    original = lock.read_bytes()
+    affected = json.loads(original)
+    next(p for p in affected["packages"] if p["name"] == "symfony/http-foundation")["version"] = "v8.2.0"
+    lock.write_text(json.dumps(affected))
+    rejected = subprocess.run(["composer", "run-script", "pre-install-cmd"], cwd=app,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert rejected.returncode and "symfony/http-foundation" in rejected.stdout, rejected.stdout
+    lock.write_bytes(original)
+
+    # Exercise a production install from the starter's own lock, independent of the monorepo.
+    subprocess.run(["composer", "install", "--no-dev", "--no-interaction", "--no-progress"], cwd=app, check=True)
+    subprocess.run(["composer", "audit", "--locked", "--no-dev"], cwd=app, check=True)
     assert (app / "public/bundles/cms89cms/site.css").is_file()
     for method in ["web", "cli"]:
         prefix = "/cms" if method == "cli" and plugin_version else ""

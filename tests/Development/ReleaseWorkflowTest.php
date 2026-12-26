@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Development;
 
+use Composer\Semver\Semver;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -11,6 +12,23 @@ use Symfony\Component\Yaml\Yaml;
 
 final class ReleaseWorkflowTest extends TestCase
 {
+    public function testCoreRejectsUnpatchedDirectAndTransitiveSymfonyComponents(): void
+    {
+        $core = json_decode(file_get_contents(dirname(__DIR__, 2).'/packages/cms/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+        foreach ([
+            'cache', 'error-handler', 'expression-language', 'form', 'http-client', 'http-foundation',
+            'http-kernel', 'mailer', 'mime', 'psr-http-message-bridge', 'routing', 'security-bundle',
+            'security-core', 'security-http', 'serializer', 'validator',
+        ] as $component) {
+            $name = 'symfony/'.$component;
+            $allowed = static fn (string $version): bool => Semver::satisfies($version, $core['require'][$name] ?? '*')
+                && (!isset($core['conflict'][$name]) || !Semver::satisfies($version, $core['conflict'][$name]));
+            self::assertFalse($allowed('8.2.0'), $name);
+            self::assertFalse($allowed('8.2.1'), $name);
+            self::assertTrue($allowed('8.2.2'), $name);
+        }
+    }
+
     public function testPublicationRequiresEveryCiJobAndCannotRunDirectly(): void
     {
         $workflows = dirname(__DIR__, 2).'/.github/workflows/';

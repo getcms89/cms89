@@ -58,7 +58,7 @@ def request(path, status, data=None, upload=None, field="release", redirect=None
 
 
 @contextmanager
-def serve(app, hostname=None):
+def serve(app, hostname=None, restricted=False):
     global port, host
     cookies.clear()
     with socket.socket() as sock:
@@ -66,7 +66,9 @@ def serve(app, hostname=None):
         port = sock.getsockname()[1]
     host = hostname or f"127.0.0.1:{port}"
     server = subprocess.Popen(["php", "-d", "disable_functions=proc_open,popen,exec,shell_exec,passthru,system,pcntl_exec",
-                               "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1", "-d", "opcache.revalidate_freq=600",
+                               "-d", f"error_log={app}/var/php-errors.log", "-d", "opcache.enable_cli=1",
+                               "-d", "opcache.revalidate_freq=" + ("1" if restricted else "600"),
+                               "-d", "opcache.restrict_api=" + ("/restricted/" if restricted else ""),
                                "-d", "upload_max_filesize=32M", "-d", "post_max_size=36M", "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"], cwd=app)
     try:
         for attempt in range(100):
@@ -255,7 +257,25 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
     token = storage / "setup.key"
     state = storage / "site.json"
     db = storage / "site.db"
-    with serve(app):
+    previous = json.loads((app / "release.json").read_text())
+    previous["version"] = "0.0.0"
+    if driver == "sqlite":
+        # Simulate two builds with identical ZIP timestamps.
+        form_file = app / "form.php"
+        form_file.write_bytes(form_file.read_bytes() + b"<!-- old form -->")
+        timestamp = time.mktime(release.getinfo("form.php").date_time + (0, 0, -1))
+        os.utime(form_file, (timestamp, timestamp))
+        manifest = json.loads((app / "manifest.json").read_text())
+        # The previous release lacks the Events migration. Updating must create its table.
+        migration = "vendor/cms89/events/migrations/Version20261221120640.php"
+        (app / migration).unlink()
+        del manifest[migration]
+        manifest["form.php"] = hashlib.sha256(form_file.read_bytes()).hexdigest()
+        payload = json.dumps(manifest).encode()
+        (app / "manifest.json").write_bytes(payload)
+        previous["digest"] = hashlib.sha256(payload).hexdigest()
+    (app / "release.json").write_text(json.dumps(previous))
+    with serve(app, restricted=os.getenv("TEST_RESTRICT_OPCACHE") == "1"):
         assert "setup.key" in request("/setup", 200)
         token.write_text(key)
         assert "Install CMS89" in request("/setup", 200)
@@ -269,19 +289,6 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
             assert not state.exists()
             connection.close()
             db.unlink()
-        # Simulate the release before the Events migration. Updating must create its
-        # table while preserving the original administrator and site settings.
-        previous = json.loads((app / "release.json").read_text())
-        previous["version"] = "0.0.0"
-        if driver == "sqlite":
-            manifest = json.loads((app / "manifest.json").read_text())
-            migration = "vendor/cms89/events/migrations/Version20261221120640.php"
-            (app / migration).unlink()
-            del manifest[migration]
-            payload = json.dumps(manifest).encode()
-            (app / "manifest.json").write_bytes(payload)
-            previous.update(version="0.0.0", digest=hashlib.sha256(payload).hexdigest())
-        (app / "release.json").write_text(json.dumps(previous))
         request("/setup", 303, fields)
         assert not token.exists()
         assert "Test journal" in request("/login", 200)
@@ -355,6 +362,8 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
             assert (old_assets / "site.css").read_text() == "old copy"
             assert json.loads(state.read_text()) == original
             (storage / "held-license").rename(app / "LICENSE")
+        if driver == "sqlite":
+            assert "old form" in request("/setup", 200)
         (app / ".env.local").write_text("# Private configuration")
         request("/setup", 303, {"key": key, "checksum": checksum}, archive)
         assert "already staged" in request("/setup", 422, {"key": key, "checksum": checksum}, archive)
@@ -377,7 +386,8 @@ with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(sys.argv[1]) as rele
         (app / "vendor/composer/autoload_real.php").unlink()
         assert "Incomplete upload" in request("/setup", 422, {"key": key})
         release.extract("vendor/composer/autoload_real.php", app)
-        assert "Finish your update" in request("/setup", 200)
+        page = request("/setup", 200)
+        assert "Finish your update" in page and "old form" not in page
         request("/setup", 422, {"key": "wrong"})
         assert token.exists() and json.loads(state.read_text()) == original
         # Plugin validation can stop Doctrine with a nonzero exit and no exception.

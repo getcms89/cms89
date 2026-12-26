@@ -54,7 +54,7 @@ final class ThemePackagesTest extends KernelTestCase
     {
         $this->directory = sys_get_temp_dir().'/cms89-theme-test-'.bin2hex(random_bytes(8));
         $this->files = new Filesystem();
-        $this->paths = new ThemeDirectories($this->directory.'/bundled', $this->directory.'/installed');
+        $this->paths = new ThemeDirectories($this->directory.'/bundled', $this->directory.'/installed', $this->directory.'/public/themes');
         $this->files->mkdir([$this->paths->bundled, $this->paths->installed]);
         foreach (['evergreen', 'mosaic'] as $id) {
             foreach ($this->package($id) as $name => $content) {
@@ -192,6 +192,41 @@ final class ThemePackagesTest extends KernelTestCase
         $files['theme.json'] = json_encode($manifest, JSON_THROW_ON_ERROR);
         $this->expectException(ThemeInvalid::class);
         $this->manager->install($this->zip($files));
+    }
+
+    public function testCatalogPublishesOnlyStaticAssetsUnderTheCurrentFingerprint(): void
+    {
+        $theme = $this->manager->install($this->zip($this->package('static-theme') + [
+            'assets/fonts/title.woff2' => 'wOF2test',
+            'assets/unsafe.php.css' => 'body{}',
+        ]));
+        $base = $this->directory.'/public/themes/static-theme/';
+        $root = $base.$theme->fingerprint;
+        self::assertSame('wOF2test', file_get_contents($root.'/assets/fonts/title.woff2'));
+        self::assertFileExists($root.'/assets/theme.css');
+        self::assertFileDoesNotExist($root.'/assets/unsafe.php.css');
+        self::assertFileDoesNotExist($root.'/theme.json');
+        self::assertDirectoryDoesNotExist($root.'/templates');
+
+        $unmanaged = $base.str_repeat('a', 24).'/assets/custom.css';
+        $this->files->dumpFile($unmanaged, 'keep');
+        $next = $this->manager->install($this->zip($this->version('static-theme', '1.1.0', 'body{color:red}')));
+        self::assertSame('body{color:red}', file_get_contents($base.$next->fingerprint.'/assets/theme.css'));
+        self::assertDirectoryDoesNotExist($root);
+        self::assertFileExists($unmanaged);
+        $this->manager->remove('static-theme', $this->manager->state()->version);
+        self::assertDirectoryDoesNotExist($base.$next->fingerprint);
+    }
+
+    public function testAnUnwritableCacheLeavesTheControllerAvailable(): void
+    {
+        $base = $this->directory.'/public/themes/static-theme';
+        $next = $this->manager->install($this->zip($this->package('static-theme')));
+        $this->files->remove($base);
+        $this->files->dumpFile($base, 'occupied');
+        $this->catalog->forget('static-theme');
+        self::assertSame($next->fingerprint, $this->catalog->get('static-theme')->fingerprint);
+        self::assertSame('occupied', file_get_contents($base));
     }
 
     public function testUploadingAnInstalledThemeAgainUpdatesItInPlaceAndKeepsItsDesign(): void

@@ -29,8 +29,10 @@ function uploadRelease(?UploadedFile $upload, string $checksum, array $release):
     }
 
     $cache = ini_get('opcache.enable') && ('cli-server' !== PHP_SAPI || ini_get('opcache.enable_cli'));
-    if ($cache && (!ini_get('opcache.validate_timestamps') || !function_exists('opcache_invalidate'))) {
-        throw new SetupError('Enable OPcache timestamp checks before updating.');
+    $restricted = $cache && (!function_exists('opcache_invalidate') || !@opcache_invalidate(__FILE__, true));
+    $interval = (int) ini_get('opcache.revalidate_freq');
+    if ($cache && (!ini_get('opcache.validate_timestamps') || ($restricted && ($interval < 0 || $interval > 5)))) {
+        throw new SetupError('Enable OPcache timestamp checks and use a revalidation interval of at most five seconds when invalidation is restricted.');
     }
 
     $zip = new ZipArchive();
@@ -71,6 +73,18 @@ function uploadRelease(?UploadedFile $upload, string $checksum, array $release):
             throw new SetupError('Unexpected files in the release ZIP.');
         }
         $zip->close();
+        if ($restricted) {
+            // ZIP timestamps have two-second precision. Changed PHP must not keep the old mtime.
+            foreach ($manifest as $path => $hash) {
+                if (str_ends_with($path, '.php') && ($installed[$path] ?? null) !== $hash && is_file(__DIR__.'/'.$path)) {
+                    $old = filemtime(__DIR__.'/'.$path);
+                    $new = filemtime($stage.'/'.$path);
+                    if (false === $old || false === $new || ($old === $new && !touch($stage.'/'.$path, $old - 1))) {
+                        throw new SetupError('Could not refresh PHP timestamps.');
+                    }
+                }
+            }
+        }
         // Restore plugin assets in staging, before any file or database changes.
         $plugins = new ZipRegistry(__DIR__.'/plugins');
         foreach ($plugins->entries as $entry) {
@@ -106,7 +120,10 @@ function uploadRelease(?UploadedFile $upload, string $checksum, array $release):
                     throw new SetupError('Could not install '.$path.'.');
                 }
             }
-            if ($cache) {
+            if ($restricted) {
+                // Keep the switching marker until PHP must revalidate cached scripts.
+                sleep($interval + 1);
+            } elseif ($cache) {
                 foreach (array_keys($manifest) as $path) {
                     if (str_ends_with($path, '.php') && !opcache_invalidate(__DIR__.'/'.$path, true)) {
                         throw new SetupError('Could not refresh OPcache.');
@@ -126,7 +143,12 @@ function uploadRelease(?UploadedFile $upload, string $checksum, array $release):
         }
     } finally {
         if (!is_file($marker) || 'switching' !== file_get_contents($marker)) {
-            $files->remove($work);
+            try {
+                $files->remove($work);
+            } catch (\Symfony\Component\Filesystem\Exception\IOExceptionInterface $error) {
+                // Cleanup must not report a failed switch after the new release was staged.
+                error_log('CMS89 update cleanup: '.$error->getMessage());
+            }
         }
     }
 }

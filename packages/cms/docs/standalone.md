@@ -9,6 +9,8 @@ Download **cms89.zip** and **cms89.zip.sha256** from the same release on [getcms
 - Verify the ZIP with a SHA-256 tool before uploading. For example, run `sha256sum -c cms89.zip.sha256` in the download folder. Stop if the checksum differs.
 - Allow enough space for about 11,000 files, the site data, cache and backups.
 
+On shared hosts such as OVHcloud, let PHP write to `public/themes/` so the web server can serve theme CSS, fonts and images directly. CMS89 creates the cache when a theme is loaded. Keep the original theme packages in their private storage.
+
 ## First installation
 
 1. Extract the archive with your hosting file manager or extract it locally and transfer the contents over SFTP or FTPS in binary mode. Use an empty private directory and include hidden files such as `.env` and `public/.htaccess`. Create a writable `var/` alongside `public/`. PHP needs write access to `var/` for setup. Browser updates also require write access to shipped files. Keep its contents private.
@@ -56,7 +58,9 @@ This is for installations from **cms89.zip**. Use Composer updates for the websi
 ### Before updating
 
 - Download **cms89.zip** and **cms89.zip.sha256** from the same newer [official release](https://github.com/getcms89/cms/releases). Copy the first 64 characters of the checksum file. Get the checksum directly from the official release. A checksum supplied with an untrusted archive cannot establish its origin.
-- Check the new release requirements. PHP must be able to replace the shipped application files, including those under `public/`. Keep the installation on one filesystem. Allow room for the uploaded archive and a second extracted copy. Allow at least 32 MB per upload, a larger POST limit and enough execution time to extract and verify the release. If OPcache is enabled, allow timestamp checks and per-file invalidation.
+- Check the new release requirements. PHP must be able to replace the shipped application files, including those under `public/`. Keep the installation on one filesystem. Allow room for the uploaded archive and a second extracted copy. Allow at least 32 MB per upload, a larger POST limit and enough execution time to extract and verify the release. If OPcache is enabled, keep timestamp validation on. When the host blocks per-file invalidation, set `opcache.revalidate_freq` to five seconds or less. CMS89 stays in maintenance for one extra second beyond that interval before allowing the update to finish.
+
+The **installed** version handles the upload. If an older updater reports “Could not refresh OPcache”, follow the recovery instructions below before retrying. On hosts that support per-directory PHP settings, temporarily disable OPcache for this site only (`opcache.enable=0` in `public/.user.ini`). Preserve existing settings and wait for the host to apply the change before retrying. Restore the original settings after the update.
 - Keep custom files out of `bin/`, `config/`, `src/`, `vendor/` and `public/bundles/`. Those directories belong to the distribution. Setup stops before replacement if it finds added or modified files under `config/`, including a local secrets vault, or a changed `public/.htaccess`. Back up local files and move application overrides to `.env.local` or the hosting environment. If your host added Apache directives, ask the host how to keep them in effect before restoring the original `public/.htaccess` and retrying. Setup keeps `plugins/` and rebuilds uploaded plugin assets from it.
 
 ### Install the release

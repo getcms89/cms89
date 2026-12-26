@@ -1,6 +1,7 @@
 /var/
 /vendor/
 /public/bundles/
+/public/themes/
 /plugins/
 .env.local
 .env.*.local

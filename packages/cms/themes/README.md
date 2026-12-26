@@ -332,9 +332,14 @@ Include only literal same-package paths. Assets use a validated helper:
 <img src="{{ theme_asset('assets/logo.png') }}" alt="{{ site.name }}">
 ~~~
 
-CSS relative URLs work beside stylesheets. Packages live outside the web root.
-Fingerprinted URLs serve approved assets with correct MIME/no-sniff and immutable
-caching; templates/manifests are not downloadable.
+CSS relative URLs work beside stylesheets. Packages stay outside the web root.
+CMS89 copies validated stylesheets, WOFF2 fonts and raster images into
+`public/themes/<id>/<fingerprint>/assets/` on first use. Use simple names like
+`fonts/title.woff2` and `layout.css` for direct static serving. Configure the web
+server to serve these files with the correct MIME types. With read-only storage
+or extra dots in a name, the same URL falls back to the PHP controller.
+Templates and manifests stay private. CMS89 marks generated directories with
+`.cms89` and leaves manually published directories alone.
 
 ## Translations
 

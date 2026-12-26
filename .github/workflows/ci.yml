@@ -153,6 +153,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="$GITHUB_REF_NAME"; fi
           python3 standalone/build.py "$version"
           python3 standalone/test.py var/cms89.zip
+          TEST_RESTRICT_OPCACHE=1 python3 standalone/test.py var/cms89.zip
           python3 standalone/plugins.py "${version%%-*}"
           python3 standalone/test.py --composer "${version%%-*}"
       - uses: actions/upload-artifact@v4

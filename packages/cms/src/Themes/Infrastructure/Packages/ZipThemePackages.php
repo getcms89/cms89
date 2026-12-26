@@ -166,7 +166,6 @@ final readonly class ZipThemePackages implements ThemePackages
         } finally {
             $this->files->remove($next);
         }
-        $this->catalog->forget($theme->id);
         try {
             $this->files->remove($previous);
         } catch (IOExceptionInterface $error) {

@@ -67,6 +67,8 @@ final class DirectoryThemeCatalog implements ThemeCatalog
             throw new ThemeInvalid('Theme ID and installation directory do not match.');
         }
 
+        $this->paths->publish($theme);
+
         return $this->cache[$id] = $theme;
     }
 
@@ -88,5 +90,6 @@ final class DirectoryThemeCatalog implements ThemeCatalog
     public function forget(string $id): void
     {
         unset($this->cache[$id]);
+        $this->paths->unpublish($id);
     }
 }

@@ -21,8 +21,10 @@
         "sort-packages": true
     },
     "scripts": {
+        "audit-production": "@composer audit --locked --no-dev",
+        "pre-install-cmd": ["@audit-production"],
         "post-install-cmd": ["@php bin/console assets:install public"],
-        "post-update-cmd": ["@php bin/console assets:install public"],
+        "post-update-cmd": ["@audit-production", "@php bin/console assets:install public"],
         "post-create-project-cmd": ["@php bin/console cms89:setup --prepare"]
     }
 }

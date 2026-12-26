@@ -2,7 +2,7 @@
 
 The `cms89/website` starter is under development. For current installation options, start at [getcms89/cms](https://github.com/getcms89/cms).
 
-This starter installs the CMS core without optional plugins. Use PHP 8.4.1 or later, Composer 2
+This starter installs the CMS core without optional plugins. Use PHP 8.4.1 or later, Composer 2.4 or later
 and a PDO driver for SQLite, MySQL or PostgreSQL. Composer resolves the core from GitHub,
 preferring stable 0.4 releases and falling back to dev-main while in beta.
 
@@ -43,12 +43,22 @@ alone in an existing Symfony project adds no installer.
 ## Update with Composer
 
 Back up the entire project and database together, including `var/site.json` (credentials
-and secret), uploads and the SQLite file if used. Keep the lockfile. During maintenance run
+and secret), uploads and the SQLite file if used. Update the CMS and plugins together in staging. Test the result before deploying.
 
 ```sh
 composer update 'cms89/*' --with-all-dependencies
-php bin/console cache:clear
-php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-Composer refreshes public assets automatically. Browser ZIP updates are for standalone installations only.
+New starter projects audit production dependencies after updates and before locked installs.
+Deploy the tested lockfile to production. Keep the explicit audit even with `--no-scripts`. Updating `cms89/cms` does not add the starter’s audit scripts to an existing project.
+
+```sh
+composer audit --locked --no-dev &&
+composer install --no-dev &&
+php bin/console doctrine:migrations:migrate --no-interaction &&
+php bin/console cache:clear --env=prod
+```
+
+Composer refreshes public assets automatically unless you disable scripts. With `--no-scripts`, run `php bin/console assets:install public` after installation.
+
+Browser ZIP updates are for standalone installations only.

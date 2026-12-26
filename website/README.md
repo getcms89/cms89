@@ -43,17 +43,22 @@ alone in an existing Symfony project adds no installer.
 ## Update with Composer
 
 Back up the entire project and database together, including `var/site.json` (credentials
-and secret), uploads and the SQLite file if used. Update in staging and deploy the tested lockfile. The starter audits production dependencies after updates and before locked installs. Run the audit explicitly in deployment pipelines that disable scripts. Stop if it fails.
+and secret), uploads and the SQLite file if used. Update the CMS and plugins together in staging. Test the result before deploying.
 
 ```sh
-# Staging
 composer update 'cms89/*' --with-all-dependencies
-
-# Production
-composer audit --locked --no-dev
-composer install --no-dev
-php bin/console cache:clear
-php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
-Composer refreshes public assets automatically. Browser ZIP updates are for standalone installations only.
+New starter projects audit production dependencies after updates and before locked installs.
+Deploy the tested lockfile to production. Keep the explicit audit even with `--no-scripts`. Updating `cms89/cms` does not add the starter’s audit scripts to an existing project.
+
+```sh
+composer audit --locked --no-dev &&
+composer install --no-dev &&
+php bin/console doctrine:migrations:migrate --no-interaction &&
+php bin/console cache:clear --env=prod
+```
+
+Composer refreshes public assets automatically unless you disable scripts. With `--no-scripts`, run `php bin/console assets:install public` after installation.
+
+Browser ZIP updates are for standalone installations only.

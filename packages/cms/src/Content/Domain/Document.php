@@ -382,6 +382,11 @@ final readonly class Document
         return ['colspan' => $colspan, 'rowspan' => $rowspan, 'colwidth' => $widths];
     }
 
+    /**
+     * @param array<string, mixed> $attrs
+     *
+     * @return array{language: ?string, filename?: string, lineNumbers?: true, highlight?: string}
+     */
     private static function codeAttributes(array $attrs): array
     {
         $language = $attrs['language'] ?? null;
@@ -529,6 +534,7 @@ final readonly class Document
         return self::blockCount($this->data, 'dynamicBlock') > 0;
     }
 
+    /** @param array<string, mixed> $node */
     private static function blockCount(array $node, string $type): int
     {
         $count = $type === $node['type'] ? 1 : 0;

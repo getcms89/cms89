@@ -1735,12 +1735,6 @@ parameters:
 			path: packages/cms/src/Content/Domain/Document.php
 
 		-
-			message: '#^Method Cms89\\Cms\\Content\\Domain\\Document\:\:dynamicBlockCount\(\) has parameter \$node with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/cms/src/Content/Domain/Document.php
-
-		-
 			message: '#^Method Cms89\\Cms\\Content\\Domain\\Document\:\:fromArray\(\) has parameter \$data with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

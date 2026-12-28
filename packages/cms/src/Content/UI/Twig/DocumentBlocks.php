@@ -28,6 +28,11 @@ final readonly class DocumentBlocks
         return null === $view ? '' : $twig->render($view->template, $view->parameters);
     }
 
+    /**
+     * @param array<string, mixed> $document
+     *
+     * @return array{array<string, mixed>, list<array{title: string, anchor: string, level: int}>}
+     */
     #[AsTwigFunction('document_outline')]
     public function outline(array $document, string $prefix = ''): array
     {
@@ -35,11 +40,12 @@ final readonly class DocumentBlocks
             return [$document, []];
         }
 
-        [$prepared, $outline] = (new DocumentOutline($this->slugger))->prepare($document, $prefix);
+        [$prepared, $outline] = (new DocumentOutline($this->slugger->slug(...)))->prepare($document, $prefix);
 
         return [$prepared, $outline];
     }
 
+    /** @param array<string, mixed> $node */
     private static function containsOutline(array $node): bool
     {
         return 'tableOfContents' === $node['type'] || array_any($node['content'] ?? [], self::containsOutline(...));

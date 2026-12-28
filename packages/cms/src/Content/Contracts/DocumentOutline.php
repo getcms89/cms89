@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\Content\Contracts;
 
-use Symfony\Component\String\Slugger\SluggerInterface;
-
 final readonly class DocumentOutline
 {
-    public function __construct(private SluggerInterface $slugger)
+    /** @param \Closure(string): \Stringable $slugger */
+    public function __construct(private \Closure $slugger)
     {
     }
 
-    /** @return array{array, list<array{title: string, anchor: string, level: int}>, bool} */
+    /**
+     * @param array<string, mixed> $document
+     *
+     * @return array{array<string, mixed>, list<array{title: string, anchor: string, level: int}>, bool}
+     */
     public function prepare(array $document, string $prefix = ''): array
     {
         $inline = false;
@@ -37,7 +40,7 @@ final readonly class DocumentOutline
             if (($node['type'] ?? '') === 'heading') {
                 $title = trim($text($node));
                 if ('' !== $title) {
-                    $base = $this->slugger->slug($title)->lower()->toString() ?: 'section';
+                    $base = mb_strtolower((string) ($this->slugger)($title)) ?: 'section';
                     $anchor = $prefix.'section-'.$base;
                     $count = 1;
                     while (isset($used[$anchor])) {

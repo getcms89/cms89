@@ -22,7 +22,7 @@ final class DocumentTest extends TestCase
             ['type' => 'section', 'content' => [$heading]],
             ['type' => 'heading', 'attrs' => ['level' => 3]],
         ]];
-        [$prepared, $outline, $inline] = (new DocumentOutline(new AsciiSlugger()))->prepare($document);
+        [$prepared, $outline, $inline] = (new DocumentOutline((new AsciiSlugger())->slug(...)))->prepare($document);
         self::assertTrue($inline);
         self::assertSame(['section-example', 'section-example-2'], array_column($outline, 'anchor'));
         self::assertSame('section-example-2', $prepared['content'][2]['content'][0]['attrs']['_anchor']);
@@ -36,7 +36,7 @@ final class DocumentTest extends TestCase
             $toc,
             ['type' => 'section', 'content' => [$toc]],
         ]];
-        [$prepared] = (new DocumentOutline(new AsciiSlugger()))->prepare($document);
+        [$prepared] = (new DocumentOutline((new AsciiSlugger())->slug(...)))->prepare($document);
         self::assertTrue($prepared['content'][0]['_showOutline']);
         self::assertFalse($prepared['content'][1]['content'][0]['_showOutline']);
 
@@ -51,7 +51,7 @@ final class DocumentTest extends TestCase
             ['type' => 'tableOfContents'],
             ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Example']]],
         ]];
-        $outline = new DocumentOutline(new AsciiSlugger());
+        $outline = new DocumentOutline((new AsciiSlugger())->slug(...));
         foreach (['', 'sidebar-left-0-', 'sidebar-left-1-'] as $prefix) {
             [$prepared, $links] = $outline->prepare($document, $prefix);
             self::assertSame($prefix.'section-example', $links[0]['anchor']);

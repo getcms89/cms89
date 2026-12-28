@@ -26,7 +26,7 @@ final readonly class PostReading
     public function present(array $document, array $options = [], ?string $postId = null, ?string $plainText = null): array
     {
         $minutes = PostViews::readingMinutes($plainText ?? $this->documents->plainText($document));
-        [$document, $outline, $inline] = (new DocumentOutline($this->slugger))->prepare($document);
+        [$document, $outline, $inline] = (new DocumentOutline($this->slugger->slug(...)))->prepare($document);
         $series = null;
         if (is_string($options['seriesId'] ?? null)) {
             $series = $this->series->navigation($options['seriesId'], $postId);

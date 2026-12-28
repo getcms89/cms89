@@ -156,7 +156,7 @@ jobs:
           TEST_RESTRICT_OPCACHE=1 python3 standalone/test.py var/cms89.zip
           python3 standalone/plugins.py "${version%%-*}"
           python3 standalone/test.py --composer "${version%%-*}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: standalone
           path: |

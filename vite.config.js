@@ -1,4 +1,4 @@
-import { defineConfig, transformWithEsbuild } from 'vite';
+import { build, defineConfig, transformWithEsbuild } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { copyFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -68,6 +68,27 @@ export default defineConfig({
         {
             name: 'publish-document-styles',
             async closeBundle() {
+                // A scripts-only sandbox has an opaque origin. Ship a classic script so
+                // the optional math renderer needs neither module CORS nor a CDN.
+                const math = 'node_modules/@mermaid-js/plugin-math';
+                const notices = ['LICENSE', 'THIRD_PARTY_NOTICES']
+                    .map((file) => readFileSync(math + '/' + file, 'utf8'))
+                    .join('\n');
+                await build({
+                    configFile: false,
+                    publicDir: false,
+                    build: {
+                        outDir: 'packages/cms/public/editor',
+                        emptyOutDir: false,
+                        lib: {
+                            name: 'MermaidMath',
+                            entry: 'frontend/editor/diagram-math.js',
+                            formats: ['iife'],
+                            fileName: () => 'diagram-math.js',
+                        },
+                        rollupOptions: { output: { banner: '/*!\n' + notices + '\n*/' } },
+                    },
+                });
                 for (const path of [
                     'node_modules/mermaid/dist/mermaid.min.js',
                     'frontend/editor/diagram.html',

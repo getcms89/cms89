@@ -11,6 +11,7 @@
     "test:browser": "node --test --test-concurrency=1 frontend/tests/*.browser.mjs"
   },
   "dependencies": {
+    "@mermaid-js/plugin-math": "^13.0.0",
     "@tiptap/core": "^3.0.0",
     "@tiptap/extension-code-block": "^3.32.2",
     "@tiptap/extension-list": "3.32.2",
@@ -19,7 +20,7 @@
     "@tiptap/pm": "^3.0.0",
     "@tiptap/starter-kit": "^3.0.0",
     "lowlight": "^3.3.0",
-    "mermaid": "^11.17.2",
+    "mermaid": "^13.0.0",
     "svelte": "^5.0.0"
   },
   "devDependencies": {

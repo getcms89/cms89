@@ -5,17 +5,33 @@ declare(strict_types=1);
 namespace App\Tests\Content\Application;
 
 use App\Tests\Support\PublicTemplates;
+use Cms89\Cms\Content\Application\DynamicBlocks;
 use Cms89\Cms\Content\Domain\Document;
+use Cms89\Cms\Content\UI\Twig\DocumentBlocks;
 use Cms89\Cms\Media\Contracts\ExternalEmbed;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Twig\TwigFunction;
 
 final class ComposerDocumentTest extends KernelTestCase
 {
+    public function testContentsLinksTargetTheCorrectDocument(): void
+    {
+        $heading = ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Overview']]];
+        $document = Document::fromArray($this->document([['type' => 'tableOfContents'], $heading, $heading]))->toArray();
+        foreach (['', 'sidebar-left-0-'] as $prefix) {
+            $html = $this->render($document, ['outlinePrefix' => $prefix]);
+            foreach (['section-overview', 'section-overview-2'] as $anchor) {
+                self::assertStringContainsString('href="#'.$prefix.$anchor.'"', $html);
+                self::assertStringContainsString('id="'.$prefix.$anchor.'"', $html);
+            }
+        }
+    }
+
     public function testSectionsAndColumnsRoundTripWithoutLosingTextOrMediaReferences(): void
     {
         $imageId = str_repeat('a', 64).'.png';
@@ -211,6 +227,8 @@ final class ComposerDocumentTest extends KernelTestCase
         $loader->addPath(dirname(__DIR__, 3).'/packages/cms/templates', 'cms');
         $twig = new Environment($loader, ['autoescape' => 'html', 'strict_variables' => true]);
         PublicTemplates::register($twig);
+        $blocks = new DocumentBlocks($this->createStub(DynamicBlocks::class), new AsciiSlugger());
+        $twig->addFunction(new TwigFunction('document_outline', $blocks->outline(...)));
         $twig->addFunction(new TwigFunction('document_context', static fn (array $document, array $context): array => $context));
         $twig->addFunction(new TwigFunction('document_gallery', static fn (array $attributes): array => $attributes));
         $twig->addFunction(new TwigFunction('composer_embed', static function (string $url): array {

@@ -16,7 +16,8 @@ export async function compileModule({ entry, source, plugins = [] }) {
             ...plugins,
             {
                 name: 'component-test-entry',
-                resolveId: (id) => (id === virtual || id.endsWith('/' + virtual) ? resolved : null),
+                resolveId: (id) =>
+                    id === virtual || id.replaceAll('\\', '/').endsWith('/' + virtual) ? resolved : null,
                 load: (id) => (id === resolved ? source : null),
             },
         ];

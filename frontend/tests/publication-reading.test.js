@@ -320,7 +320,12 @@ test('a server-provided schedule is visible with settings closed before any publ
     const target = mount(mountEditor, { config });
     await settle();
     assert.equal(target.querySelector('#publication'), null);
-    assert.match(target.querySelector('.editor-menu-link').textContent, /^Scheduled · Jun 1, 2030/);
+    const expectedTime = new Intl.DateTimeFormat(undefined, {
+        timeZone: config.publishingTimezone,
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    }).format(new Date(config.initialSchedule.at));
+    assert.equal(target.querySelector('.editor-menu-link').textContent.trim(), 'Scheduled · ' + expectedTime);
     assert.ok(button(target.querySelector('.publish-options'), 'Change schedule'));
     button(target, 'Publish now').click();
     await settle();

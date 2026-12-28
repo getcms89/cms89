@@ -154,7 +154,7 @@
         } else emoji = null;
         const before = anchor.parent.isTextblock ? anchor.parent.textBetween(0, anchor.parentOffset, '\n') : '';
         const match = /(?:^|\s)\/([^/\n]*)$/u.exec(before);
-        if (match && !slashSuppressed && empty && !editor.isActive('codeBlock')) {
+        if (match && !slashSuppressed && empty && !editor.isActive('codeBlock') && !editor.isActive('mermaid')) {
             const rect = editor.view.coordsAtPos(from);
             const trigger = { from: from - match[1].length - 1, to: from };
             slash = {

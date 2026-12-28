@@ -22,6 +22,7 @@ use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Twig\TwigFunction;
@@ -77,7 +78,7 @@ final class MediaDocumentTest extends KernelTestCase
             'mediaId' => ExternalVideo::fromUrl('https://vimeo.com/123456789/abcdef1234')->id(), 'src' => 'https://vimeo.com/123456789/abcdef1234',
             'title' => 'Private film', 'caption' => '',
         ]];
-        $blocks = new DocumentBlocks($this->createStub(DynamicBlocks::class));
+        $blocks = new DocumentBlocks($this->createStub(DynamicBlocks::class), new AsciiSlugger());
         $loader = new FilesystemLoader(dirname(__DIR__, 3).'/packages/cms/templates');
         $loader->addPath(dirname(__DIR__, 3).'/packages/cms/templates', 'cms');
         $loader->addPath(dirname(__DIR__, 3).'/packages/cms/src/Content/UI/Templates', 'content');
@@ -86,6 +87,7 @@ final class MediaDocumentTest extends KernelTestCase
         $twig->addFunction(new TwigFunction('document_block', static fn (): string => ''));
         $twig->addFunction(new TwigFunction('video_embed_url', $blocks->videoEmbedUrl(...)));
         $twig->addFunction(new TwigFunction('composer_embed', $blocks->embed(...)));
+        $twig->addFunction(new TwigFunction('document_outline', $blocks->outline(...)));
         $twig->addFunction(new TwigFunction('document_context', $blocks->context(...)));
         $twig->addFunction(new TwigFunction('document_gallery', static fn (array $attributes): array => $attributes));
         $twig->addFunction(new TwigFunction('path', static fn (string $route, array $parameters): string => '/media/files/'.$parameters['id']));

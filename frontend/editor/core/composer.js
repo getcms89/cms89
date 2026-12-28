@@ -9,7 +9,7 @@ import { ComposerView } from './composer-view.js';
 
 export const composerLayouts = ['two', 'three', 'left-wide', 'right-wide'];
 const content =
-    'paragraph | heading | bulletList | orderedList | taskList | blockquote | codeBlock | horizontalRule | callout | table | image | gallery | file | video | dynamicBlock | button | linkCard | embed';
+    'paragraph | heading | bulletList | orderedList | taskList | blockquote | codeBlock | mermaid | accordion | tableOfContents | horizontalRule | callout | table | image | gallery | file | video | dynamicBlock | button | linkCard | embed';
 const choice = (value, values, fallback) => (values.includes(value) ? value : fallback);
 // eslint-disable-next-line no-control-regex -- matches control characters on purpose
 const controlCharacters = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;

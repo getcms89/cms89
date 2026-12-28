@@ -68,6 +68,12 @@ export default defineConfig({
         {
             name: 'publish-document-styles',
             async closeBundle() {
+                for (const path of [
+                    'node_modules/mermaid/dist/mermaid.min.js',
+                    'frontend/editor/diagram.html',
+                    'frontend/editor/diagram.js',
+                ])
+                    await copyFile(path, 'packages/cms/public/editor/' + path.split('/').pop());
                 await copyFile('frontend/editor/styles/document.css', 'packages/cms/public/document.css');
             },
         },
@@ -76,9 +82,9 @@ export default defineConfig({
         outDir: 'packages/cms/public/editor',
         emptyOutDir: true,
         lib: {
-            entry: 'frontend/cms/main.js',
+            entry: { editor: 'frontend/cms/main.js', technical: 'frontend/editor/technical.js' },
             formats: ['es'],
-            fileName: () => 'editor.js',
+            fileName: (_, name) => name + '.js',
             cssFileName: 'editor',
         },
     },

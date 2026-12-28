@@ -83,8 +83,11 @@ alignment uses attrs.textAlign: left/center/right/justify. Headings use levels
 paragraph blocks. Ordered lists may set attrs.start. Checklists use taskList
 containing taskItem nodes with attrs.checked true/false and paragraphs.
 A blockquote contains paragraphs. A callout uses attrs.tone (info,tip,warning,
-success) and paragraphs. Code blocks use codeBlock, attrs.language:null and plain
-text content. Dividers use horizontalRule. Tables contain tableRow nodes with
+success) and paragraphs. Use codeBlock with plain text and attrs.language (null or a short identifier like php).
+Optional attrs are filename, lineNumbers (boolean), and highlight (e.g. "1,3-5").
+Use mermaid with plain source text only. Use accordion with an accordionSummary
+(plain text) followed by one or more body blocks such as paragraphs, lists or code.
+Insert at most one tableOfContents per document, without children, to link to nonempty level 2 and 3 headings. Dividers use horizontalRule. Tables contain tableRow nodes with
 tableHeader/tableCell nodes; each cell contains paragraphs. Keep rows rectangular.
 On the table itself, omit attrs.pinFirstColumn for automatic behavior. Set it
 to true to keep row labels visible when scrolling if space allows, or false to

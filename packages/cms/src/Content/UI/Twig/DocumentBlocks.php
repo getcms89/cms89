@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace Cms89\Cms\Content\UI\Twig;
 
 use Cms89\Cms\Content\Application\DynamicBlocks;
+use Cms89\Cms\Content\Contracts\DocumentOutline;
 use Cms89\Cms\Media\Contracts\ExternalEmbed;
 use Cms89\Cms\Media\Contracts\ExternalVideo;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\String\Slugger\SluggerInterface;
 use Twig\Attribute\AsTwigFunction;
 use Twig\Environment;
 
 final readonly class DocumentBlocks
 {
-    public function __construct(private DynamicBlocks $blocks)
+    public function __construct(private DynamicBlocks $blocks, private SluggerInterface $slugger)
     {
     }
 
@@ -24,6 +26,23 @@ final readonly class DocumentBlocks
         $view = $this->blocks->present($name, $settings, $context);
 
         return null === $view ? '' : $twig->render($view->template, $view->parameters);
+    }
+
+    #[AsTwigFunction('document_outline')]
+    public function outline(array $document, string $prefix = ''): array
+    {
+        if (!self::containsOutline($document)) {
+            return [$document, []];
+        }
+
+        [$prepared, $outline] = (new DocumentOutline($this->slugger))->prepare($document, $prefix);
+
+        return [$prepared, $outline];
+    }
+
+    private static function containsOutline(array $node): bool
+    {
+        return 'tableOfContents' === $node['type'] || array_any($node['content'] ?? [], self::containsOutline(...));
     }
 
     #[AsTwigFunction('document_context')]

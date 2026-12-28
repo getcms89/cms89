@@ -1,5 +1,5 @@
 {% import '@cms/document.html.twig' as rich %}
 <section class="sidebar-widget sidebar-custom">
     {% if settings.title %}<h3 class="sidebar-widget-title">{{ settings.title }}</h3>{% endif %}
-    <div class="rich-document rich-content">{{ rich.node(settings.document, context|default({})) }}</div>
+    <div class="rich-document rich-content">{{ rich.node(settings.document, context|default({})|merge({outlinePrefix: sidebarBlockId|default('sidebar') ~ '-'})) }}</div>
 </section>

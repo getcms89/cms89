@@ -1,3 +1,4 @@
+import { technicalExtensions } from './technical-nodes.js';
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
@@ -69,10 +70,12 @@ export function contentExtensions({
         Node.create({ name: 'doc', topNode: true, content: '(block | rootBlock | composerRoot)+' }),
         StarterKit.configure({
             document: false,
+            codeBlock: false,
             heading: { levels: [1, 2, 3, 4] },
             listItem: false,
             link: { openOnClick: false, autolink: false, defaultProtocol: 'https' },
         }),
+        ...technicalExtensions,
         TrailingNodeOnEdit,
         ListItem.extend({ content: itemContent }),
         TaskList,

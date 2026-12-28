@@ -434,6 +434,7 @@ export function canRunAction(editor, id, context = null) {
 }
 export function actionReason(editor, id, context = null) {
     if (canRunAction(editor, id, context)) return '';
+    if (id === 'tableOfContents' && editor?.isEditable) return 'Use only one table of contents per document';
     const action = getAction(id, editor);
     if (
         id.startsWith('dynamic:') &&

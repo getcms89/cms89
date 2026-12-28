@@ -103,7 +103,12 @@
     {%- elseif node.type == 'tableRow' -%}<tr>{% for child in node.content|default([]) %}{{ _self.node(child, context) }}{% endfor %}</tr>
     {%- elseif node.type in ['tableCell', 'tableHeader'] -%}{% set tag = node.type == 'tableHeader' ? 'th' : 'td' %}<{{ tag }} colspan="{{ node.attrs.colspan }}" rowspan="{{ node.attrs.rowspan }}">{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</{{ tag }}>
     {%- elseif node.type == 'blockquote' -%}<blockquote>{% for child in node.content %}{{ _self.node(child, context) }}{% endfor %}</blockquote>
-    {%- elseif node.type == 'codeBlock' -%}<pre><code>{% for child in node.content|default([]) %}{{ _self.node(child, context) }}{% endfor %}</code></pre>
-    {%- elseif node.type == 'doc' -%}{% set context = document_context(node, context) %}{{ _self.blocks(node.content|default([]), context) }}
+    {%- elseif node.type == 'codeBlock' -%}<div class="technical-block" data-source-block="code" data-language="{{ node.attrs.language|default('') }}" data-lines="{{ node.attrs.lineNumbers|default(false) ? 'yes' : 'no' }}" data-highlight="{{ node.attrs.highlight|default('') }}"><div class="source-bar"><strong>{{ node.attrs.filename|default('') }}</strong><span>{{ node.attrs.language|default('') }}</span></div><pre><code>{% for child in node.content|default([]) %}{{ child.text }}{% endfor %}</code></pre></div>
+    {%- elseif node.type == 'mermaid' -%}<div class="technical-block" data-source-block="mermaid"><pre><code>{% for child in node.content|default([]) %}{{ child.text }}{% endfor %}</code></pre></div>
+    {%- elseif node.type == 'accordion' -%}<details class="content-accordion"><summary>{{ node.content[0].content|default([])|map(part => part.text)|join|default('Details') }}</summary>{{ _self.blocks(node.content|slice(1), context) }}</details>
+    {%- elseif node.type == 'tableOfContents' and node._showOutline|default(false) and context.outline|default([]) -%}
+        <nav class="content-outline" aria-label="Table of contents"><strong>Table of contents</strong>
+        {% for item in context.outline %}<a href="#{{ item.anchor }}" data-level="{{ item.level }}">{{ item.title }}</a>{% endfor %}</nav>
+    {%- elseif node.type == 'doc' -%}{% set prepared = document_outline(node, context.outlinePrefix|default('')) %}{% set node = prepared[0] %}{% set context = document_context(node, context)|merge({outline: prepared[1]}) %}{{ _self.blocks(node.content|default([]), context) }}
     {%- endif -%}
 {% endmacro %}

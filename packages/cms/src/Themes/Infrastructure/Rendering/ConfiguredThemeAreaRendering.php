@@ -50,7 +50,7 @@ final class ConfiguredThemeAreaRendering
         $this->rendering[$area] = true;
         try {
             $html = '';
-            foreach ($blocks as $block) {
+            foreach ($blocks as $index => $block) {
                 try {
                     $type = $this->types->get($block['type']);
                     $settings = $type->normalize($block['settings']);
@@ -61,7 +61,9 @@ final class ConfiguredThemeAreaRendering
                         $presentation = $renderer->present($settings, $context);
                         /** @var Environment $twig */
                         $twig = ($this->twig)();
-                        $html .= $twig->render($presentation->template, $presentation->parameters);
+                        $html .= $twig->render($presentation->template, $presentation->parameters + [
+                            'sidebarBlockId' => 'sidebar-'.$area.'-'.$index,
+                        ]);
                         break;
                     }
                 } catch (\Throwable $error) {

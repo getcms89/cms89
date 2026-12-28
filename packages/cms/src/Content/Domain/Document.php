@@ -39,7 +39,10 @@ final readonly class Document
         $count = 0;
         $clean = self::normalizeNode($data, 0, ['doc'], $count, null);
         $clean['version'] = 1;
-        if (self::dynamicBlockCount($clean) > 10) {
+        if (self::blockCount($clean, 'tableOfContents') > 1) {
+            throw new UserFacingError('Use only one table of contents per document.');
+        }
+        if (self::blockCount($clean, 'dynamicBlock') > 10) {
             throw new UserFacingError('Use at most 10 dynamic content blocks in one document.');
         }
 
@@ -64,7 +67,12 @@ final readonly class Document
             throw new UserFacingError('Invalid block attributes.');
         }
         if ('text' === $type) {
-            return self::normalizeText($node);
+            $text = self::normalizeText($node);
+            if (in_array($parent, ['codeBlock', 'mermaid', 'accordionSummary'], true)) {
+                unset($text['marks']);
+            }
+
+            return $text;
         }
 
         $result = ['type' => $type];
@@ -142,7 +150,7 @@ final readonly class Document
             'heading' => self::normalizeHeadingAttributes($attrs),
             'paragraph' => self::normalizeAlignment($attrs),
             'orderedList' => self::normalizeListAttributes($attrs),
-            'codeBlock' => ['language' => null],
+            'codeBlock' => self::codeAttributes($attrs),
             'callout' => self::normalizeCalloutAttributes($attrs),
             'taskItem' => self::normalizeTaskAttributes($attrs),
             'table' => self::normalizeTableAttributes($attrs),
@@ -374,6 +382,32 @@ final readonly class Document
         return ['colspan' => $colspan, 'rowspan' => $rowspan, 'colwidth' => $widths];
     }
 
+    private static function codeAttributes(array $attrs): array
+    {
+        $language = $attrs['language'] ?? null;
+        if (null !== $language && (!is_string($language) || !preg_match('/^[a-zA-Z0-9_+#.-]{1,40}$/D', $language))) {
+            throw new UserFacingError('Invalid code language.');
+        }
+        $result = ['language' => $language];
+        if ('' !== ($attrs['filename'] ?? '')) {
+            if (!is_string($attrs['filename']) || mb_strlen($attrs['filename']) > 160 || preg_match('/[[:cntrl:]]/', $attrs['filename'])) {
+                throw new UserFacingError('Invalid code filename.');
+            }
+            $result['filename'] = $attrs['filename'];
+        }
+        if (true === ($attrs['lineNumbers'] ?? false)) {
+            $result['lineNumbers'] = true;
+        }
+        if ('' !== ($attrs['highlight'] ?? '')) {
+            if (!is_string($attrs['highlight']) || !preg_match('/^\d{1,6}(-\d{1,6})?(,\d{1,6}(-\d{1,6})?){0,29}$/D', $attrs['highlight'])) {
+                throw new UserFacingError('Use line numbers or ranges like 1,3-5.');
+            }
+            $result['highlight'] = $attrs['highlight'];
+        }
+
+        return $result;
+    }
+
     private static function normalizeChildren(string $type, mixed $children, int $depth, int &$count): array
     {
         if (!is_array($children) || !array_is_list($children)) {
@@ -386,12 +420,19 @@ final readonly class Document
             throw new UserFacingError('List items must begin with a paragraph.');
         }
         $result = [];
+        if ('accordion' === $type && (count($children) < 2 || 'accordionSummary' !== ($children[0]['type'] ?? null))) {
+            throw new UserFacingError('An accordion needs a summary followed by content.');
+        }
         $allowed = self::childTypes($type);
         foreach ($children as $child) {
             if (!is_array($child)) {
                 throw new UserFacingError('Invalid document node.');
             }
             $result[] = self::normalizeNode($child, $depth + 1, $allowed, $count, $type);
+        }
+
+        if ('accordion' === $type && in_array('accordionSummary', array_column(array_slice($result, 1), 'type'), true)) {
+            throw new UserFacingError('Use only one summary per accordion.');
         }
 
         return $result;
@@ -402,7 +443,7 @@ final readonly class Document
     {
         $textBlocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'codeBlock'];
 
-        $contentBlocks = [...$textBlocks, 'horizontalRule', 'callout', 'table', 'image', 'gallery', 'file', 'video', 'dynamicBlock', 'button', 'linkCard', 'embed'];
+        $contentBlocks = [...$textBlocks, 'accordion', 'tableOfContents', 'mermaid', 'horizontalRule', 'callout', 'table', 'image', 'gallery', 'file', 'video', 'dynamicBlock', 'button', 'linkCard', 'embed'];
 
         return match ($type) {
             'doc' => [...$contentBlocks, 'section', 'columns'],
@@ -417,7 +458,8 @@ final readonly class Document
             'table' => ['tableRow'],
             'tableRow' => ['tableCell', 'tableHeader'],
             'paragraph', 'heading' => ['text', 'hardBreak'],
-            'codeBlock' => ['text'],
+            'accordion' => ['accordionSummary', ...$textBlocks, 'mermaid', 'callout', 'table', 'image'],
+            'accordionSummary', 'mermaid', 'codeBlock' => ['text'],
             default => [],
         };
     }
@@ -484,14 +526,14 @@ final readonly class Document
 
     public function hasDynamicBlocks(): bool
     {
-        return self::dynamicBlockCount($this->data) > 0;
+        return self::blockCount($this->data, 'dynamicBlock') > 0;
     }
 
-    private static function dynamicBlockCount(array $node): int
+    private static function blockCount(array $node, string $type): int
     {
-        $count = 'dynamicBlock' === $node['type'] ? 1 : 0;
+        $count = $type === $node['type'] ? 1 : 0;
         foreach ($node['content'] ?? [] as $child) {
-            $count += self::dynamicBlockCount($child);
+            $count += self::blockCount($child, $type);
         }
 
         return $count;
@@ -577,7 +619,7 @@ final readonly class Document
             }
             $parts = array_map($text, $node['content'] ?? []);
 
-            return implode(in_array($node['type'], ['paragraph', 'heading', 'codeBlock'], true) ? '' : "\n", $parts);
+            return implode(in_array($node['type'], ['paragraph', 'heading', 'codeBlock', 'mermaid', 'accordionSummary'], true) ? '' : "\n", $parts);
         };
 
         return $text($this->data);

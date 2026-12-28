@@ -4,13 +4,84 @@ declare(strict_types=1);
 
 namespace App\Tests\Content\Domain;
 
+use Cms89\Cms\Content\Contracts\DocumentOutline;
 use Cms89\Cms\Content\Domain\Document;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 
 final class DocumentTest extends TestCase
 {
+    public function testContentsLinksUseUniqueAnchorsIncludingNestedHeadings(): void
+    {
+        $heading = ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Example']]];
+        $document = ['type' => 'doc', 'content' => [
+            ['type' => 'tableOfContents'],
+            $heading,
+            ['type' => 'section', 'content' => [$heading]],
+            ['type' => 'heading', 'attrs' => ['level' => 3]],
+        ]];
+        [$prepared, $outline, $inline] = (new DocumentOutline(new AsciiSlugger()))->prepare($document);
+        self::assertTrue($inline);
+        self::assertSame(['section-example', 'section-example-2'], array_column($outline, 'anchor'));
+        self::assertSame('section-example-2', $prepared['content'][2]['content'][0]['attrs']['_anchor']);
+        self::assertArrayNotHasKey('_anchor', $document['content'][1]['attrs']);
+    }
+
+    public function testContentsLimitIncludesNestedBlocksAndLegacyRendering(): void
+    {
+        $toc = ['type' => 'tableOfContents'];
+        $document = ['version' => 1, 'type' => 'doc', 'content' => [
+            $toc,
+            ['type' => 'section', 'content' => [$toc]],
+        ]];
+        [$prepared] = (new DocumentOutline(new AsciiSlugger()))->prepare($document);
+        self::assertTrue($prepared['content'][0]['_showOutline']);
+        self::assertFalse($prepared['content'][1]['content'][0]['_showOutline']);
+
+        $this->expectException(UserFacingError::class);
+        $this->expectExceptionMessage('only one table of contents');
+        Document::fromArray($document);
+    }
+
+    public function testSidebarLinksAreScopedToTheirOwnWidget(): void
+    {
+        $document = ['type' => 'doc', 'content' => [
+            ['type' => 'tableOfContents'],
+            ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Example']]],
+        ]];
+        $outline = new DocumentOutline(new AsciiSlugger());
+        foreach (['', 'sidebar-left-0-', 'sidebar-left-1-'] as $prefix) {
+            [$prepared, $links] = $outline->prepare($document, $prefix);
+            self::assertSame($prefix.'section-example', $links[0]['anchor']);
+            self::assertSame($links[0]['anchor'], $prepared['content'][1]['attrs']['_anchor']);
+        }
+    }
+
+    public function testTechnicalBlocksRoundTrip(): void
+    {
+        $blocks = [
+            ['type' => 'tableOfContents'],
+            ['type' => 'accordion', 'content' => [
+                ['type' => 'accordionSummary', 'content' => [['type' => 'text', 'text' => 'Examples']]],
+                ['type' => 'codeBlock', 'attrs' => ['language' => 'php', 'filename' => 'demo.php', 'lineNumbers' => true, 'highlight' => '1,3-5'], 'content' => [['type' => 'text', 'text' => '<?php']]],
+                ['type' => 'mermaid', 'content' => [['type' => 'text', 'text' => 'graph LR; A-->B']]],
+            ]],
+        ];
+        $saved = Document::fromArray(['version' => 1, 'type' => 'doc', 'content' => $blocks])->toArray();
+        self::assertSame($blocks, $saved['content']);
+        self::assertSame($saved, Document::fromArray($saved)->toArray());
+    }
+
+    public function testAccordionRequiresASummary(): void
+    {
+        $this->expectException(UserFacingError::class);
+        Document::fromArray(['version' => 1, 'type' => 'doc', 'content' => [
+            ['type' => 'accordion', 'content' => [['type' => 'paragraph']]],
+        ]]);
+    }
+
     public function testFirstColumnAndImagePreferencesSurviveSavingWithoutChangingLegacyDocuments(): void
     {
         $image = ['src' => '/media/images/'.str_repeat('a', 64).'.png'];
@@ -191,7 +262,7 @@ final class DocumentTest extends TestCase
             ['type' => 'taskList', 'content' => [
                 ['type' => 'taskItem', 'attrs' => ['checked' => false], 'content' => [['type' => 'paragraph']]],
             ]],
-            ['type' => 'codeBlock', 'attrs' => ['language' => null]],
+            ['type' => 'codeBlock', 'attrs' => ['language' => 'javascript']],
         ], 'version' => 1];
 
         self::assertSame($expected, $document->toArray());

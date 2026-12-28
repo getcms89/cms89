@@ -135,5 +135,6 @@
 {% include '@cms/_public_scripts.html.twig' with {position:'footer'} %}
 {% if scripts.choices|default([]) %}{% include scripts.consent.banner with {scripts:scripts, public_locale:public_locale, notices:script_notices|default([])} only %}{% endif %}
 {% if page_counts|default(false) %}{% include '@Cms89Analytics/_page_counts.html.twig' with {public_locale: public_locale, independent: counts_basic_views} only %}{% endif %}
+{% if 'data-source-block=' in rendered_theme|default('') %}<script type="module" src="{{ asset('bundles/cms89cms/editor/technical.js') }}"></script>{% endif %}
 </body>
 </html>

@@ -80,7 +80,10 @@ test('reusable editor dependencies stay within the module and its UI libraries',
                 );
             } else {
                 assert.ok(
-                    dependency === 'svelte' || dependency.startsWith('svelte/') || dependency.startsWith('@tiptap/'),
+                    dependency === 'lowlight' ||
+                        dependency === 'svelte' ||
+                        dependency.startsWith('svelte/') ||
+                        dependency.startsWith('@tiptap/'),
                     relative(editorRoot, path) + ' has an application-specific dependency: ' + dependency,
                 );
             }

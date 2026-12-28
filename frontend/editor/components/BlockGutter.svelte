@@ -41,6 +41,9 @@
         taskList: 'Checklist',
         blockquote: 'Quote',
         codeBlock: 'Code',
+        mermaid: 'Mermaid',
+        accordion: 'Accordion',
+        tableOfContents: 'Table of contents',
         horizontalRule: 'Divider',
     };
     const actions = ['blockAfter', 'blockDuplicate', 'blockRemove'];

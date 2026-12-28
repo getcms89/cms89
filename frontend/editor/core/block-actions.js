@@ -1,3 +1,4 @@
+import { outlineCount } from './technical-nodes.js';
 import { TextSelection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 
@@ -44,6 +45,7 @@ export function changeBlock(action, blockIndex = null) {
             if (destination < 0 || destination >= nodes.length) return false;
             [nodes[index], nodes[destination]] = [nodes[destination], nodes[index]];
         } else if (action === 'duplicate') {
+            if (outlineCount(nodes[index])) return false;
             destination++;
             nodes.splice(destination, 0, nodes[index]);
         } else if (action === 'remove') {

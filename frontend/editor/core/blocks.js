@@ -1,3 +1,4 @@
+import { insertTechnical } from './technical-nodes.js';
 import { insertComposer } from './composer.js';
 
 // Block definitions feed the shared editor action catalog.
@@ -83,6 +84,18 @@ export const blocks = [
         glyph: '▦',
         apply: (chain) => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
     },
+    ...[
+        ['mermaid', 'Mermaid', 'Draw a diagram from source', '◇'],
+        ['accordion', 'Accordion', 'Collapsible details and answers', '⌄'],
+        ['tableOfContents', 'Table of contents', 'Link to sections automatically', '☷'],
+    ].map(([id, label, hint, glyph]) => ({
+        id,
+        label,
+        hint,
+        glyph,
+        keywords: id === 'tableOfContents' ? 'toc outline' : '',
+        apply: (chain) => chain.command(insertTechnical(id)),
+    })),
     {
         id: 'callout',
         label: 'Callout',

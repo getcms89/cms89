@@ -124,6 +124,23 @@ final class RevisionHistoryTest extends KernelTestCase
         parent::tearDown();
     }
 
+    public function testSummaryIgnoresEquivalentLegacySettingsAndIdentifiesRealChanges(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        $choice = ['mode' => 'none', 'area' => 'mainSidebar', 'theme' => 'editorial'];
+        $legacy = ['document' => $this->document('Story'), 'sidebar' => $choice];
+        $current = [...$legacy, 'sidebar' => ['areas' => ['mainSidebar' => $choice]]];
+        self::assertSame('No content edits', $comparison->summary($legacy, $current));
+        self::assertSame('Sidebar', $comparison->summary($legacy, [...$current, 'sidebar' => []]));
+
+        $before = ['document' => $this->document('Story'), 'reading' => []];
+        $after = [...$before, 'reading' => ['seriesId' => null, 'showToc' => false], 'showTitle' => true, 'showDate' => true];
+        self::assertSame('No content edits', $comparison->summary($before, $after));
+        self::assertSame('Reading options', $comparison->summary($before, [...$after, 'reading' => ['showToc' => true]]));
+        self::assertSame('Title visibility', $comparison->summary($before, [...$after, 'showTitle' => false]));
+        self::assertSame('No content edits', $comparison->summary([], ['sidebar' => []]));
+    }
+
     public function testLongArticlesKeepLocalEditsAndUnchangedParagraphs(): void
     {
         $paragraph = str_repeat('word ', 26000);

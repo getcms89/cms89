@@ -20,6 +20,8 @@ final readonly class RevisionComparison
      */
     public function summary(array $before, array $after): string
     {
+        $before = $this->summaryValues($before);
+        $after = $this->summaryValues($after);
         $labels = [
             'title' => 'Title', 'document' => 'Content', 'excerpt' => 'Excerpt', 'slug' => 'URL',
             'featuredImage' => 'Featured image', 'taxonomyIds' => 'Topics', 'reading' => 'Reading options',
@@ -36,6 +38,26 @@ final readonly class RevisionComparison
         }
 
         return [] === $changes ? 'No content edits' : implode(', ', array_slice($changes, 0, 2)).(count($changes) > 2 ? ' +'.(count($changes) - 2) : '');
+    }
+
+    /**
+     * Compare the same effective settings shown in the field comparison for older saves.
+     *
+     * @param array<string, mixed> $snapshot
+     *
+     * @return array<string, mixed>
+     */
+    private function summaryValues(array $snapshot): array
+    {
+        $snapshot['sidebar'] = SidebarPreference::areas($snapshot['sidebar'] ?? []);
+        $snapshot['reading'] = [
+            'seriesId' => $snapshot['reading']['seriesId'] ?? null,
+            'showToc' => $snapshot['reading']['showToc'] ?? false,
+        ];
+        $snapshot['showTitle'] ??= true;
+        $snapshot['showDate'] ??= true;
+
+        return $snapshot;
     }
 
     /**

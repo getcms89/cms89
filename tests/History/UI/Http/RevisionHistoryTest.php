@@ -16,6 +16,7 @@ use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\History\Application\RevisionQueries;
 use Cms89\Cms\History\Domain\RevisionRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
+use Cms89\Cms\Media\Contracts\MediaLibrary;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -65,6 +66,198 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertInputValueSame('restore_revision[version]', '2');
     }
 
+    public function testPostHistoryFindsTheLastDifferentSaveAndKeepsTheComparisonTarget(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $url = '/admin/history/post/'.$id;
+        $intro = str_repeat('A quiet morning. ', 50);
+        $posts->save($id, 0, 'Garden notes', 'garden', $this->document($intro.'The roses bloom.'));
+        $this->browser->request('GET', $url);
+        self::assertSelectorTextContains('.history-key', 'First save');
+        self::assertSelectorNotExists('.history-restore');
+
+        $posts = self::getContainer()->get(PostEditor::class);
+        foreach (['lilies', 'tulips', 'tulips'] as $index => $flower) {
+            $posts->save($id, $index + 1, 'Garden notes', 'garden', $this->document($intro."The $flower bloom."));
+        }
+        [, , $previous, $first] = self::getContainer()->get(RevisionQueries::class)->list('post', $id);
+        $this->browser->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.history-version[aria-current]', 'Version 2');
+        self::assertSelectorTextSame('.history-values del', 'lilies');
+        self::assertSelectorTextSame('.history-values ins', 'tulips');
+        self::assertSelectorCount(1, '.history-field.changed');
+        self::assertSelectorTextContains('.history-context:not([open])', 'A quiet morning.');
+        self::assertSelectorExists('.history-more:not([open])');
+        self::assertSelectorTextContains('.history-restore', 'Replace draft v4 with version 2');
+
+        $crawler = $this->browser->request('GET', $url.'?revision='.$first->id.'&compare='.$previous->id);
+        self::assertSelectorTextSame('.history-values del', 'roses');
+        self::assertSelectorTextSame('.history-values ins', 'lilies');
+        self::assertSelectorTextSame('.history-result del', 'tulips');
+        self::assertSelectorTextSame('.history-result ins', 'roses');
+        $this->browser->click($crawler->filter('.history-version')->first()->link());
+        self::assertSelectorTextSame('.history-values del', 'tulips');
+        self::assertSelectorTextSame('.history-values ins', 'lilies');
+    }
+
+    public function testComparisonSwapsOnTargetAndKeepsOneOptionSelected(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        foreach (['One', 'Two', 'Three', 'Four'] as $index => $text) {
+            $posts->save($id, $index, 'Notes', 'notes', $this->document($text));
+        }
+        [$four, $three, $two] = self::getContainer()->get(RevisionQueries::class)->list('post', $id);
+        $url = '/admin/history/post/'.$id;
+        $crawler = $this->browser->request('GET', $url.'?revision='.$three->id.'&compare='.$two->id);
+        $crawler = $this->browser->click($crawler->filter('[rel="prev"]')->link());
+        self::assertSelectorTextSame('.history-values del', 'Two');
+        self::assertSelectorTextSame('.history-values ins', 'Three');
+        self::assertSelectorExists('input[checked][value="'.$three->id.'"]');
+        $crawler = $this->browser->click($crawler->filter('[rel="next"]')->link());
+        self::assertSelectorExists('input[checked][value="'.$two->id.'"]');
+        $this->browser->click($crawler->filter('.history-version')->eq(2)->link());
+        self::assertSelectorExists('input[checked][value="'.$three->id.'"]');
+        $crawler = $this->browser->request('GET', $url.'?revision='.$three->id);
+        $this->browser->click($crawler->filter('[rel="next"]')->link());
+        self::assertSelectorTextContains('.history-version.active', 'Version 4');
+        self::assertSelectorExists('input[checked][value="'.$three->id.'"]');
+        self::assertSelectorNotExists('.history-options input[value=""]');
+        $this->browser->request('GET', $url.'?revision='.$four->id.'&compare='.$four->id);
+        self::assertSelectorCount(1, '.history-options input[checked]');
+    }
+
+    public function testTimelineDistinguishesPublicationFromTheCurrentSave(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Text'));
+        $posts->publish($id, 1);
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorTextContains('.history-version.active', 'Version 1');
+        self::assertSelectorCount(1, '.history-options input[checked]');
+        self::assertSelectorTextContains('.history-version:first-child', 'Current');
+        self::assertSelectorTextSame('.history-version:first-child .history-status', 'Published at save');
+        self::assertSelectorTextSame('.history-version:last-child .history-status', 'Draft at save');
+    }
+
+    public function testEquivalentSeoDefaultsDoNotMaskAnEarlierContentChange(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Before'));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document('After'));
+        $posts->save($id, 2, 'Notes', 'notes', $this->document('After'), seo: []);
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorTextContains('.history-version.active', 'Version 1');
+        self::assertSelectorTextSame('.history-version:first-child b', 'No content edits');
+        self::assertSelectorCount(1, '.history-field.changed');
+        self::assertSelectorTextSame('.history-values del', 'Before');
+    }
+
+    public function testSameNameCategoryChangeIsVisibleAndRestoresTheCorrectId(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(ManageTaxonomy::class);
+        $old = $terms->save(null, 'category', 'News', 'local');
+        $new = $terms->save(null, 'category', 'News', 'world');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Text'), taxonomyIds: [$old->id]);
+        $posts->save($id, 1, 'Notes', 'notes', $this->document('Text'), taxonomyIds: [$new->id]);
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorTextContains('.history-version.active', 'Version 1');
+        self::assertSelectorTextSame('.history-values del', 'local');
+        self::assertSelectorTextSame('.history-values ins', 'world');
+        self::assertSelectorTextSame('.history-result del', 'world');
+        self::assertSelectorTextSame('.history-result ins', 'local');
+        $this->browser->submitForm('Restore to draft');
+        self::assertResponseRedirects();
+        self::assertSame([$old->id], self::getContainer()->get(PostEditor::class)->get($id)->taxonomyIds);
+    }
+
+    public function testSameTitleSeriesReassignmentAppearsInComparisonAndRestore(): void
+    {
+        $this->login();
+        $series = self::getContainer()->get(ManageSeries::class);
+        $old = $series->save(null, 0, 'Newsletter', 'summer', '');
+        $new = $series->save(null, 0, 'Newsletter', 'winter', '');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'News', 'news', $this->document('Story'), reading: ['seriesId' => $old['id']]);
+        $posts->save($id, 1, 'News', 'news', $this->document('Story'), reading: ['seriesId' => $new['id']]);
+
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.history-version.active', 'Version 1');
+        self::assertSelectorTextSame('.history-values del', 'summer');
+        self::assertSelectorTextSame('.history-values ins', 'winter');
+        self::assertSelectorTextSame('.history-result del', 'winter');
+        self::assertSelectorTextSame('.history-result ins', 'summer');
+        $this->browser->submitForm('Restore to draft');
+        self::assertResponseRedirects();
+        self::assertSame($old['id'], self::getContainer()->get(PostEditor::class)->get($id)->reading['seriesId']);
+    }
+
+    public function testPostPreviewRendersSavedFormattingAndKeepsNavigationInPreviewMode(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $document = $this->document('Original <script>text</script>');
+        $document['content'][0]['content'][0]['marks'] = [['type' => 'bold']];
+        foreach (['Flowers', 'Trees'] as $heading) {
+            $document['content'][] = ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => $heading]]];
+        }
+        $file = tempnam(sys_get_temp_dir(), 'cms89-history-');
+        try {
+            file_put_contents($file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII='));
+            $asset = self::getContainer()->get(MediaLibrary::class)->upload($file, 'Garden.png');
+        } finally {
+            unlink($file);
+        }
+        $image = ['src' => '/media/images/'.$asset->id, 'alt' => 'The garden'];
+        $missing = ['src' => '/media/images/'.str_repeat('c', 64).'.png', 'alt' => 'Removed'];
+        $document['content'][] = ['type' => 'image', 'attrs' => $image];
+        $document['content'][] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('b', 32), 'layout' => 'slideshow', 'lightbox' => true, 'images' => [$image, $missing, [...$image, 'alt' => 'Second slide']]]];
+        $document['content'][] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('d', 32), 'images' => [$missing]]];
+        $posts->save($id, 0, 'First title', 'garden', $document, featuredImage: $image, reading: ['showToc' => true]);
+        $posts->save($id, 1, 'Second title', 'garden', $this->document('Later text'));
+        $posts->save($id, 2, 'Today', 'garden', $this->document('Current draft'));
+        $url = '/admin/history/post/'.$id;
+        $crawler = $this->browser->request('GET', $url);
+        self::assertSelectorTextContains('.history-version.active', 'Title, Content');
+        $crawler = $this->browser->click($crawler->selectLink('Full preview')->link());
+        self::assertSelectorTextContains('.history-article', 'Second title');
+        $crawler = $this->browser->click($crawler->filter('[rel="prev"]')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('.history-article strong', 'Original <script>text</script>');
+        self::assertSelectorNotExists('.history-article script');
+        self::assertSelectorExists('.history-article .blog-featured-image img[alt="The garden"]');
+        self::assertSelectorExists('.history-article .rich-document img[alt="The garden"]');
+        self::assertSelectorTextContains('.history-article .history-live', '1 unavailable');
+        self::assertSelectorTextContains('.history-restore', 'Shared galleries stay linked');
+        self::assertSelectorCount(1, '.history-article .content-gallery');
+        self::assertSelectorCount(2, '.history-article .gallery-item');
+        self::assertSelectorNotExists('.history-article [alt="Removed"]');
+        self::assertSelectorExists('.history-article .content-gallery img[alt="The garden"]');
+        self::assertSelectorExists('.history-article .post-toc a[href="#section-flowers"]');
+        self::assertSelectorExists('.history-article h2#section-flowers');
+        self::assertSelectorExists('.history-article [data-gallery-layout="slideshow"][data-gallery-lightbox="true"]');
+        self::assertSelectorExists('script[src*="galleries.js"]');
+        self::assertSelectorNotExists('[rel="prev"]');
+        $this->browser->click($crawler->filter('[rel="next"]')->link());
+        self::assertSelectorTextContains('.history-article', 'Second title');
+        self::assertSelectorNotExists('.history-article img');
+        self::assertSelectorNotExists('.history-article .post-toc');
+    }
+
     public function testRestoreSubmitsCsrfProtectedFormAndLeavesPublishedVersionUntouched(): void
     {
         $this->login();
@@ -85,6 +278,8 @@ final class RevisionHistoryTest extends WebTestCase
         $history = self::getContainer()->get(RevisionQueries::class)->list('page', $page->id);
         self::assertCount(4, $history);
         self::assertNotNull($history[0]->actorId);
+        $this->browser->request('GET', $this->url($page->id));
+        self::assertSelectorTextContains('.history-version small', 'admin');
     }
 
     public function testRestoringThePublishedRevisionWithEmptySeoLeavesNoPendingEdit(): void

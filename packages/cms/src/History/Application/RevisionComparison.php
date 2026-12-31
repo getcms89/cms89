@@ -5,12 +5,74 @@ declare(strict_types=1);
 namespace Cms89\Cms\History\Application;
 
 use Cms89\Cms\Content\Contracts\DocumentFormat;
+use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Content\Contracts\SidebarPreference;
 
 final readonly class RevisionComparison
 {
     public function __construct(private DocumentFormat $documents)
     {
+    }
+
+    /**
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     */
+    public function summary(array $before, array $after): string
+    {
+        $labels = [
+            'title' => 'Title', 'document' => 'Content', 'excerpt' => 'Excerpt', 'slug' => 'URL',
+            'featuredImage' => 'Featured image', 'taxonomyIds' => 'Topics', 'reading' => 'Reading options',
+            'seo' => 'SEO', 'sidebar' => 'Sidebar', 'showTitle' => 'Title visibility', 'showDate' => 'Date visibility',
+        ];
+        $changes = [];
+        foreach ($labels as $key => $label) {
+            $changed = 'seo' === $key
+                ? !SeoMetadata::matches($before['seo'] ?? [], $after['seo'] ?? [])
+                : ($before[$key] ?? null) !== ($after[$key] ?? null);
+            if ($changed) {
+                $changes[] = $label;
+            }
+        }
+
+        return [] === $changes ? 'No content edits' : implode(', ', array_slice($changes, 0, 2)).(count($changes) > 2 ? ' +'.(count($changes) - 2) : '');
+    }
+
+    /**
+     * @param array<string, mixed>                 $before
+     * @param array<string, mixed>                 $after
+     * @param array<string, array<string, string>> $valueLabels
+     *
+     * @return list<array{label: string, before: string, after: string, changed: bool, parts?: list<array{kind: string, text: string}>}>
+     */
+    public function highlighted(array $before, array $after, array $valueLabels): array
+    {
+        $fields = $this->compare($before, $after, $valueLabels);
+        foreach ($fields as $index => $field) {
+            if ($field['changed']) {
+                $fields[$index]['parts'] = TextChanges::between($field['before'], $field['after']);
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param list<array{label: string, before: string, after: string, changed: bool, parts?: list<array{kind: string, text: string}>}> $fields
+     *
+     * @return list<array{label: string, before: string, after: string, changed: bool, parts?: list<array{kind: string, text: string}>}>
+     */
+    public function reversed(array $fields): array
+    {
+        foreach ($fields as $index => $field) {
+            $fields[$index]['before'] = $field['after'];
+            $fields[$index]['after'] = $field['before'];
+            if (isset($field['parts'])) {
+                $fields[$index]['parts'] = TextChanges::reversed($field['parts']);
+            }
+        }
+
+        return $fields;
     }
 
     /**
@@ -26,13 +88,41 @@ final readonly class RevisionComparison
             $before['sidebar'] ??= [];
             $after['sidebar'] ??= [];
         }
+        if (SeoMetadata::matches($before['seo'] ?? [], $after['seo'] ?? [])) {
+            $after['seo'] = $before['seo'] ?? [];
+        }
+        // Keep distinct terms identifiable even when only some of the assignments change.
+        $ids = array_unique([...($before['taxonomyIds'] ?? []), ...($after['taxonomyIds'] ?? [])]);
+        $labels = [];
+        foreach ($ids as $id) {
+            $labels[$id] = $valueLabels['taxonomyIds'][$id] ?? 'Unavailable topic ('.substr($id, 0, 8).')';
+        }
+        $counts = array_count_values($labels);
+        foreach ($labels as $id => $label) {
+            if ($counts[$label] > 1) {
+                $valueLabels['taxonomyIds'][$id] = $label.' ('.($valueLabels['taxonomySlugs'][$id] ?? $id).')';
+            }
+        }
         $left = $this->fields($before, $valueLabels);
         $right = $this->fields($after, $valueLabels);
+        $oldSeries = $before['reading']['seriesId'] ?? null;
+        $newSeries = $after['reading']['seriesId'] ?? null;
+        if ($oldSeries !== $newSeries && ($left['Series'] ?? null) === ($right['Series'] ?? null)) {
+            // Different series may share a title, including the literal title "None".
+            if (null !== $oldSeries) {
+                $left['Series'] .= ' ('.($valueLabels['seriesSlugs'][$oldSeries] ?? $oldSeries).')';
+            }
+            if (null !== $newSeries) {
+                $right['Series'] .= ' ('.($valueLabels['seriesSlugs'][$newSeries] ?? $newSeries).')';
+            }
+        }
         $rows = [];
         foreach (array_unique([...array_keys($left), ...array_keys($right)]) as $label) {
             $rows[] = [
                 'label' => $label, 'before' => $left[$label] ?? '', 'after' => $right[$label] ?? '',
-                'changed' => ($left[$label] ?? '') !== ($right[$label] ?? ''),
+                'changed' => 'Categories and tags' === $label
+                    ? ($before['taxonomyIds'] ?? []) !== ($after['taxonomyIds'] ?? [])
+                    : ($left[$label] ?? '') !== ($right[$label] ?? ''),
             ];
         }
 

@@ -6,6 +6,7 @@ namespace Cms89\Cms\History\UI\Http;
 
 use Cms89\Cms\History\Application\RestoreRevision;
 use Cms89\Cms\History\Application\RevisionComparison;
+use Cms89\Cms\History\Application\RevisionGalleries;
 use Cms89\Cms\History\Application\RevisionQueries;
 use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
@@ -13,6 +14,7 @@ use Cms89\Cms\History\Contracts\RevisionDocument;
 use Cms89\Cms\History\Contracts\RevisionMissing;
 use Cms89\Cms\History\Contracts\RevisionView;
 use Cms89\Cms\History\UI\Form\RestoreRevisionType;
+use Cms89\Cms\Identity\Contracts\PublicUsernames;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Http\EditorOriginQuery;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -30,6 +32,8 @@ final class HistoryController extends AbstractController
     public function __construct(
         private readonly RevisionQueries $revisions,
         private readonly RevisionComparison $comparison,
+        private readonly PublicUsernames $usernames,
+        private readonly RevisionGalleries $galleries,
     ) {
     }
 
@@ -70,7 +74,7 @@ final class HistoryController extends AbstractController
 
                 return $this->redirect($this->editorUrl($type, $document, $back), Response::HTTP_SEE_OTHER);
             } catch (RevisionConflict $e) {
-                return $this->screen($type, $id, new HistoryQuery($revisionId), $back, $form, $e->getMessage(), Response::HTTP_CONFLICT);
+                return $this->screen($type, $id, new HistoryQuery($revisionId), $back, null, $e->getMessage(), Response::HTTP_CONFLICT);
             } catch (UserFacingError $e) {
                 return $this->screen($type, $id, new HistoryQuery($revisionId), $back, $form, $e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
             }
@@ -90,8 +94,61 @@ final class HistoryController extends AbstractController
     ): Response {
         [$current, $revisions] = $this->revisions->overview($type, $id);
         $byId = array_column($revisions, null, 'id');
-        $selected = $query->revision ? ($byId[$query->revision] ?? throw new RevisionMissing()) : ($revisions[0] ?? null);
         $baseline = $query->compare ? ($byId[$query->compare] ?? throw new RevisionMissing()) : null;
+        $requested = $query->revision ? ($byId[$query->revision] ?? throw new RevisionMissing()) : null;
+        if ($baseline?->version === $current->version || $baseline === $requested) {
+            $baseline = null;
+        }
+        if (null === $baseline && $requested?->version === $current->version) {
+            $baseline = $revisions[1] ?? null;
+        }
+        $target = $baseline ?? $current;
+        $candidates = null === $requested ? $revisions : [$requested];
+        $selected = null;
+        $comparison = [];
+        foreach ($candidates as $candidate) {
+            if ($candidate->version === $target->version && count($candidates) > 1) {
+                continue;
+            }
+            $fields = $this->comparison->highlighted($candidate->snapshot, $target->snapshot, $current->valueLabels);
+            $different = in_array(true, array_column($fields, 'changed'), true);
+            if (null === $selected || $different) {
+                $selected = $candidate;
+                $comparison = $fields;
+            }
+            if ($different) {
+                break;
+            }
+        }
+        $authors = $this->usernames->forIds(array_values(array_filter(array_column($revisions, 'actorId'))));
+        $timeline = [];
+        $position = 0;
+        foreach ($revisions as $index => $revision) {
+            if ($revision === $selected) {
+                $position = $index;
+            }
+            $older = $revisions[$index + 1] ?? null;
+            // When browsing onto the target, keep the same pair and swap sides.
+            $compare = $baseline?->id;
+            if ($revision->version === $target->version) {
+                $compare = $selected?->version === $current->version ? null : $selected?->id;
+            }
+            $timeline[$revision->id] = [
+                'compare' => $compare,
+                'author' => null === $revision->actorId ? 'Author not recorded' : ($authors[$revision->actorId] ?? 'Unknown author'),
+                'summary' => $older ? $this->comparison->summary($older->snapshot, $revision->snapshot)
+                    : (1 === $revision->version ? 'First save' : 'Oldest saved version'),
+            ];
+        }
+        $restoreChanges = [];
+
+        if (null !== $selected && ('page' === $type || $current->version !== $selected->version || null !== $error)) {
+            $snapshot = $this->revisions->restoreSnapshot($type, $current, $selected);
+            $reverse = null === $baseline && $snapshot === $selected->snapshot;
+            $restoreChanges = $reverse ? $this->comparison->reversed($comparison) : $this->comparison->highlighted(
+                $current->snapshot, $snapshot, $current->valueLabels,
+            );
+        }
         if (null !== $selected && null === $form) {
             $form = $this->restoreForm($type, $current, $selected, $back);
         }
@@ -99,7 +156,9 @@ final class HistoryController extends AbstractController
         return $this->render('@history/index.html.twig', [
             'type' => $type, 'current' => $current, 'revisions' => $revisions, 'selected' => $selected,
             'editor_url' => $this->editorUrl($type, $current, $back), 'origin_params' => $back->parameters(),
-            'baseline' => $baseline, 'comparison' => null === $selected ? [] : $this->comparison->compare(null === $baseline ? $current->snapshot : $baseline->snapshot, $selected->snapshot, $current->valueLabels),
+            'linked_images' => null === $selected ? [] : $this->galleries->linkedImages($selected->snapshot['document'], 'preview' === $query->view),
+            'view' => $query->view, 'timeline' => $timeline, 'position' => $position,
+            'restore_changes' => $restoreChanges, 'baseline' => $baseline, 'comparison' => $comparison,
             'restore_form' => $form?->createView(), 'error' => $error,
         ], new Response(status: $status, headers: ['Cache-Control' => 'no-store']));
     }

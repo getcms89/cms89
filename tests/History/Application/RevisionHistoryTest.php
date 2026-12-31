@@ -27,6 +27,7 @@ use Cms89\Cms\Content\Infrastructure\Persistence\DoctrinePageRepository;
 use Cms89\Cms\History\Application\RestoreRevision;
 use Cms89\Cms\History\Application\RevisionComparison;
 use Cms89\Cms\History\Application\RevisionQueries;
+use Cms89\Cms\History\Application\TextChanges;
 use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
 use Cms89\Cms\History\Contracts\RevisionMissing;
@@ -73,22 +74,22 @@ final class RevisionHistoryTest extends KernelTestCase
         $this->recorder = new DoctrineRevisionRecorder($connection);
         $this->records = new DoctrineRevisionRepository($connection);
         $identity = new class implements CurrentIdentity {
-            public function id(): ?string
+            public function id(): string
             {
                 return str_repeat('a', 32);
             }
 
-            public function displayName(): ?string
+            public function displayName(): string
             {
                 return 'A writer';
             }
 
-            public function username(): ?string
+            public function username(): string
             {
                 return 'a-writer';
             }
 
-            public function email(): ?string
+            public function email(): string
             {
                 return 'writer@example.test';
             }
@@ -123,6 +124,57 @@ final class RevisionHistoryTest extends KernelTestCase
         parent::tearDown();
     }
 
+    public function testLongArticlesKeepLocalEditsAndUnchangedParagraphs(): void
+    {
+        $paragraph = str_repeat('word ', 26000);
+        self::assertSame([
+            ['kind' => 'same', 'text' => $paragraph],
+            ['kind' => 'added', 'text' => '!'],
+        ], TextChanges::between($paragraph, $paragraph.'!'));
+
+        $parts = TextChanges::between("First old.\n".$paragraph."\nThird old.", "First new.\n".$paragraph."\nThird new.");
+        self::assertSame(['same', 'removed', 'added', 'same', 'removed', 'added', 'same'], array_column($parts, 'kind'));
+        self::assertSame(".\n".$paragraph."\nThird ", $parts[3]['text']);
+        self::assertSame('new', $parts[5]['text']);
+
+        $run = str_repeat('a', 65000);
+        $parts = TextChanges::between($run.'x'.$run, $run.'y'.$run);
+        self::assertSame([$run, 'x', 'y', $run], array_column($parts, 'text'));
+    }
+
+    public function testLongInsertionAndFinalEditKeepTheMiddleAlignedInBothDirections(): void
+    {
+        $middle = implode(' ', array_map(static fn (int $i): string => 'word'.$i, range(1, 15000))).' ';
+        $intro = str_repeat('added ', 30);
+        $before = $middle.'old';
+        $after = $intro.$middle.'new';
+        $parts = TextChanges::between($before, $after);
+        self::assertSame(['added', 'same', 'removed', 'added'], array_column($parts, 'kind'));
+        self::assertSame([$intro, $middle, 'old', 'new'], array_column($parts, 'text'));
+        self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+    }
+
+    public function testRepetitiveChangesStayBoundedAndLosslessInBothDirections(): void
+    {
+        $from = str_repeat('a.', 61000);
+        $to = str_repeat('b.', 61000);
+        $parts = TextChanges::between($from, $to);
+        self::assertLessThanOrEqual(1024, count($parts));
+        foreach ([[$parts, $from, $to], [TextChanges::reversed($parts), $to, $from]] as [$runs, $before, $after]) {
+            $left = $right = '';
+            foreach ($runs as $part) {
+                if ('added' !== $part['kind']) {
+                    $left .= $part['text'];
+                }
+                if ('removed' !== $part['kind']) {
+                    $right .= $part['text'];
+                }
+            }
+            self::assertSame($before, $left);
+            self::assertSame($after, $right);
+        }
+    }
+
     public function testRestoringADeletedSidebarVariationRecoversContentUsingTheThemeDefault(): void
     {
         $choice = ['mode' => 'variation', 'theme' => 'editorial', 'area' => 'mainSidebar', 'variationId' => str_repeat('f', 32)];
@@ -131,6 +183,12 @@ final class RevisionHistoryTest extends KernelTestCase
         $page = $this->pageEditor->publish($page->id, $page->version);
         $page = $this->pageEditor->save($page->id, $page->version, 'Current', 'current', $this->document('Current private body'), sidebar: []);
         $policy = new class implements PageSidebarPolicy {
+            /**
+             * @param array<string, mixed> $choice
+             * @param array<string, mixed> $previous
+             *
+             * @return array<string, mixed>
+             */
             public function validate(array $choice, ?string $pageId = null, ?string $routeKey = null, array $previous = []): array
             {
                 if ([] !== $choice) {
@@ -142,6 +200,9 @@ final class RevisionHistoryTest extends KernelTestCase
         };
         $editor = new ContentPageEditor($this->pages, $this->documents, $policy);
         $source = new PageRevisionSource($editor, self::getContainer()->get(UrlGeneratorInterface::class), $policy);
+        $queries = new RevisionQueries($this->records, new RegisteredRevisionSources([$source]));
+        $preview = $queries->restoreSnapshot('page', $source->current($page->id), $original);
+        self::assertSame([], $preview['sidebar']);
         $source->restore($page->id, $page->version, $original->snapshot);
         $draft = $editor->get($page->id);
         self::assertSame('Original', $draft->title);
@@ -303,6 +364,7 @@ final class RevisionHistoryTest extends KernelTestCase
     public function testCaptureFailureRollsBackTheContentAndItsMediaReferencesTogether(): void
     {
         $failure = new class implements RevisionRecorder {
+            /** @param array<string, mixed> $snapshot */
             public function capture(string $type, string $id, int $version, array $snapshot, ?string $actorId = null, string $status = 'draft'): void
             {
                 throw new \RuntimeException('History storage unavailable');

@@ -7,6 +7,7 @@ namespace Cms89\Cms\History\Application;
 use Cms89\Cms\History\Contracts\RevisionDocument;
 use Cms89\Cms\History\Contracts\RevisionMissing;
 use Cms89\Cms\History\Contracts\RevisionReader;
+use Cms89\Cms\History\Contracts\RevisionRestorePreview;
 use Cms89\Cms\History\Contracts\RevisionView;
 use Cms89\Cms\History\Domain\Revision;
 use Cms89\Cms\History\Domain\RevisionRepository;
@@ -43,6 +44,15 @@ final readonly class RevisionQueries implements RevisionReader
         $this->current($type, $id);
 
         return $this->view($this->revisions->find($type, $id, $revisionId) ?? throw new RevisionMissing());
+    }
+
+    /** @return array<string, mixed> */
+    public function restoreSnapshot(string $type, RevisionDocument $current, RevisionView $revision): array
+    {
+        $source = $this->sources->get($type);
+        $snapshot = $current->withoutUnavailableAssignments($revision->snapshot);
+
+        return $source instanceof RevisionRestorePreview ? $source->previewRestore($current, $snapshot) : $snapshot;
     }
 
     private function view(Revision $revision): RevisionView

@@ -13,13 +13,14 @@ use Cms89\Cms\Content\Contracts\SidebarPreference;
 use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
 use Cms89\Cms\History\Contracts\RevisionDocument;
+use Cms89\Cms\History\Contracts\RevisionRestorePreview;
 use Cms89\Cms\History\Contracts\RevisionSource;
 use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 #[AutoconfigureTag('app.revision_source')]
-final readonly class PageRevisionSource implements RevisionSource
+final readonly class PageRevisionSource implements RevisionSource, RevisionRestorePreview
 {
     public function __construct(
         private PageEditor $editor,
@@ -42,27 +43,54 @@ final readonly class PageRevisionSource implements RevisionSource
         }
     }
 
+    public function previewRestore(RevisionDocument $current, array $snapshot): array
+    {
+        $snapshot['sidebar'] = $this->restorableSidebar($current->id, $snapshot) ?? $current->snapshot['sidebar'];
+
+        return $snapshot;
+    }
+
+    /**
+     * @param array<string, mixed> $snapshot
+     *
+     * @return array<string, mixed>|null
+     */
+    private function restorableSidebar(string $id, array $snapshot): ?array
+    {
+        if (!array_key_exists('sidebar', $snapshot)) {
+            return null;
+        }
+        $sidebar = SidebarPreference::normalize($snapshot['sidebar']);
+        if (null === $this->sidebars) {
+            return $sidebar;
+        }
+
+        try {
+            $routeKey = $this->editor->get($id)->routeKey;
+        } catch (PageMissing) {
+            throw new RevisionContentMissing();
+        }
+        $restored = [];
+        foreach (SidebarPreference::areas($sidebar) as $choice) {
+            try {
+                $choice = $this->sidebars->validate($choice, $id, $routeKey);
+                if ([] !== $choice) {
+                    $restored[$choice['area']] = $choice;
+                }
+            } catch (UserFacingError) {
+                // An unavailable region falls back without discarding other restored choices.
+            }
+        }
+
+        return isset($sidebar['areas'])
+            ? SidebarPreference::normalize(['areas' => $restored])
+            : (reset($restored) ?: []);
+    }
+
     public function restore(string $id, int $version, array $snapshot): RevisionDocument
     {
-        $sidebar = array_key_exists('sidebar', $snapshot) ? SidebarPreference::normalize($snapshot['sidebar']) : null;
         try {
-            if (null !== $sidebar && null !== $this->sidebars) {
-                $routeKey = $this->editor->get($id)->routeKey;
-                $restored = [];
-                foreach (SidebarPreference::areas($sidebar) as $choice) {
-                    try {
-                        $choice = $this->sidebars->validate($choice, $id, $routeKey);
-                        if ([] !== $choice) {
-                            $restored[$choice['area']] = $choice;
-                        }
-                    } catch (UserFacingError) {
-                        // An unavailable region falls back without discarding other restored choices.
-                    }
-                }
-                $sidebar = isset($sidebar['areas'])
-                    ? SidebarPreference::normalize(['areas' => $restored])
-                    : (reset($restored) ?: []);
-            }
+            $sidebar = $this->restorableSidebar($id, $snapshot);
             $item = $this->editor->save(
                 $id, $version, $snapshot['title'], $snapshot['slug'], $snapshot['document'],
                 showTitle: $snapshot['showTitle'] ?? true,

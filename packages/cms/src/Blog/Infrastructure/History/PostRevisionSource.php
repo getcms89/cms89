@@ -74,14 +74,18 @@ final readonly class PostRevisionSource implements RevisionSource
             'taxonomyIds' => $item->taxonomyIds, 'reading' => $item->reading,
         ];
 
-        $labels = [];
+        $labels = $slugs = [];
         foreach ($this->taxonomy->list() as $term) {
+            $slugs[$term->id] = $term->slug;
             $labels[$term->id] = ucfirst($term->type).': '.$term->name;
         }
 
+        $series = $this->series?->all() ?? [];
+
         return new RevisionDocument($item->id, $item->title, $item->version, $snapshot, $this->urls->generate('admin_post_editor_edit', ['id' => $item->id]), [
-            'taxonomyIds' => $labels,
-            'series' => array_column($this->series?->all() ?? [], 'title', 'id'),
+            'taxonomyIds' => $labels, 'taxonomySlugs' => $slugs,
+            'series' => array_column($series, 'title', 'id'),
+            'seriesSlugs' => array_column($series, 'slug', 'id'),
         ]);
     }
 }

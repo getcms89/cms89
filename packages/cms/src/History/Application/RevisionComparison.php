@@ -127,6 +127,15 @@ final readonly class RevisionComparison
         }
         $left = $this->fields($before, $valueLabels);
         $right = $this->fields($after, $valueLabels);
+        // A newline inside a code block can look identical to a block boundary.
+        if ($before['document'] !== $after['document'] && $left['Content'] === $right['Content']) {
+            $oldBlocks = $this->blockText($before['document']);
+            $newBlocks = $this->blockText($after['document']);
+            if ($oldBlocks !== $newBlocks) {
+                $left['Content'] = $oldBlocks;
+                $right['Content'] = $newBlocks;
+            }
+        }
         $oldSeries = $before['reading']['seriesId'] ?? null;
         $newSeries = $after['reading']['seriesId'] ?? null;
         if ($oldSeries !== $newSeries && ($left['Series'] ?? null) === ($right['Series'] ?? null)) {
@@ -181,14 +190,36 @@ final readonly class RevisionComparison
         if (array_key_exists('sidebar', $snapshot)) {
             $lines = [];
             foreach (SidebarPreference::areas($snapshot['sidebar']) as $area => $choice) {
-                $lines[] = $this->label($area).': '.('none' === $choice['mode']
-                    ? 'No sidebar' : 'Reusable variation ('.substr($choice['variationId'], 0, 8).')');
+                $lines[] = $this->label($area).' ('.$choice['theme'].'): '.('none' === $choice['mode']
+                    ? 'No sidebar' : 'Reusable variation ('.$choice['variationId'].')');
             }
             $fields['Page sidebar'] = [] === $lines ? 'Site default' : implode("\n", $lines);
         }
         $fields['SEO and sharing'] = $this->describe($snapshot['seo'] ?? []);
 
         return $fields;
+    }
+
+    /** @param array<string, mixed> $document */
+    private function blockText(array $document): string
+    {
+        $blocks = [];
+        $visit = function (array $node) use (&$visit, &$blocks): void {
+            $text = '';
+            foreach ($node['content'] ?? [] as $child) {
+                if ('text' === $child['type']) {
+                    $text .= $child['text'];
+                } else {
+                    $visit($child);
+                }
+            }
+            if ('' !== $text || in_array($node['type'], ['paragraph', 'heading', 'codeBlock'], true)) {
+                $blocks[] = sprintf("Block %d\n    %s", count($blocks) + 1, str_replace("\n", "\n    ", $text));
+            }
+        };
+        $visit($document);
+
+        return implode("\n", $blocks);
     }
 
     /** @param array<string, mixed> $document */

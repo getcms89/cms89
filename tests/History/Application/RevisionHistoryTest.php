@@ -141,6 +141,43 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame('No content edits', $comparison->summary([], ['sidebar' => []]));
     }
 
+    public function testMovingALineBetweenCodeBlocksShowsTheChangedBoundary(): void
+    {
+        $block = static fn (string $text): array => ['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => $text]]];
+        $before = ['document' => $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => [$block("first\nsecond"), $block('third')]])];
+        $after = ['document' => $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => [$block('first'), $block("second\nthird")]])];
+        $comparison = new RevisionComparison($this->documents);
+        self::assertSame('Content', $comparison->summary($before, $after));
+        $content = array_column($comparison->highlighted($before, $after, []), null, 'label')['Content'];
+        self::assertTrue($content['changed']);
+        self::assertMatchesRegularExpression('/first.*second.*Block 2.*third/s', $content['before']);
+        self::assertMatchesRegularExpression('/first.*Block 2.*second.*third/s', $content['after']);
+        self::assertContains('added', array_column($content['parts'], 'kind'));
+
+        $after['document']['content'][0]['attrs']['language'] = 'php';
+        $fields = array_column($comparison->compare($before, $after), null, 'label');
+        self::assertTrue($fields['Content']['changed']);
+        self::assertTrue($fields['Block layout and formatting']['changed']);
+    }
+
+    public function testSidebarChangesIdentifyThemesAndVariationsWithMatchingPrefixes(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        $choice = ['mode' => 'none', 'area' => 'mainSidebar', 'theme' => 'editorial'];
+        $before = ['document' => $this->document('Story'), 'sidebar' => $choice];
+        $after = [...$before, 'sidebar' => [...$choice, 'theme' => 'evergreen']];
+        $sidebar = array_column($comparison->highlighted($before, $after, []), null, 'label')['Page sidebar'];
+        self::assertTrue($sidebar['changed']);
+        self::assertStringContainsString('editorial', $sidebar['before']);
+        self::assertStringContainsString('evergreen', $sidebar['after']);
+
+        $before['sidebar'] = [...$choice, 'mode' => 'variation', 'variationId' => str_repeat('a', 32)];
+        $after['sidebar'] = [...$before['sidebar'], 'variationId' => str_repeat('a', 31).'b'];
+        $sidebar = array_column($comparison->highlighted($before, $after, []), null, 'label')['Page sidebar'];
+        self::assertTrue($sidebar['changed']);
+        self::assertStringContainsString($after['sidebar']['variationId'], $sidebar['after']);
+    }
+
     public function testLongArticlesKeepLocalEditsAndUnchangedParagraphs(): void
     {
         $paragraph = str_repeat('word ', 26000);

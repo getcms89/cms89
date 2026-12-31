@@ -251,6 +251,7 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorExists('.history-article h2#section-flowers');
         self::assertSelectorExists('.history-article [data-gallery-layout="slideshow"][data-gallery-lightbox="true"]');
         self::assertSelectorExists('script[src*="galleries.js"]');
+        self::assertSelectorExists('script[src*="reading.js"]');
         self::assertSelectorNotExists('[rel="prev"]');
         $this->browser->click($crawler->filter('[rel="next"]')->link());
         self::assertSelectorTextContains('.history-article', 'Second title');

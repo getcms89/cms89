@@ -80,3 +80,29 @@ test('dark history previews keep highlights, callouts and table headers readable
     );
     for (const [tag, ratio] of ratios) assert.ok(ratio >= 4.5, `${tag} contrast was ${ratio}`);
 });
+
+test('wide history tables scroll while the saved first column stays pinned', async (t) => {
+    const page = await historyPage(
+        t,
+        `
+        <article class="history-article"><div class="rich-document">
+            <div class="table-scroll" style="width: 360px" data-table-tools="More columns" data-previous="Left" data-next="Right">
+                <table data-pin-first-column="true" style="width: 900px">
+                    <colgroup><col style="width: 100px"><col><col></colgroup>
+                    <tbody><tr><td>Name</td><td>Middle</td><td>Last</td></tr></tbody>
+                </table>
+            </div>
+        </div></article>`,
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addScriptTag({ path: 'packages/cms/public/reading.js' });
+    const first = page.getByText('Name');
+    const start = (await first.boundingBox()).x;
+    const left = page.getByRole('button', { name: 'Left' });
+    assert.ok(await left.isDisabled());
+    await page.getByRole('button', { name: 'Right' }).click();
+    await page.waitForFunction(() => document.querySelector('.table-scroll').scrollLeft > 100);
+    assert.ok(Math.abs((await first.boundingBox()).x - start) < 2);
+    await left.click();
+    await page.waitForFunction(() => document.querySelector('.table-scroll').scrollLeft === 0);
+});

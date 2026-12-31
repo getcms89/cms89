@@ -91,6 +91,7 @@
                 <div class="rich-document">{{ rich.node(reading.document, {mediaPreview: true, historyPreview: true, linkedImages: linked_images}) }}</div>
             </article>
             <script type="module" src="{{ asset('bundles/cms89cms/galleries.js') }}"></script>
+            <script type="module" src="{{ asset('bundles/cms89cms/reading.js') }}"></script>
         {% else %}
             {% if changed %}
                 <div class="history-key">

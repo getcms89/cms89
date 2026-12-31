@@ -154,6 +154,12 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertMatchesRegularExpression('/first.*Block 2.*second.*third/s', $content['after']);
         self::assertContains('added', array_column($content['parts'], 'kind'));
 
+        $before['document']['content'][] = $this->document('Old')['content'][0];
+        $after['document']['content'][] = $this->document('New')['content'][0];
+        $content = array_column($comparison->highlighted($before, $after, []), null, 'label')['Content'];
+        self::assertMatchesRegularExpression('/first.*second.*Block 2.*third.*Old/s', $content['before']);
+        self::assertMatchesRegularExpression('/first.*Block 2.*second.*third.*New/s', $content['after']);
+
         $after['document']['content'][0]['attrs']['language'] = 'php';
         $fields = array_column($comparison->compare($before, $after), null, 'label');
         self::assertTrue($fields['Content']['changed']);
@@ -176,6 +182,41 @@ final class RevisionHistoryTest extends KernelTestCase
         $sidebar = array_column($comparison->highlighted($before, $after, []), null, 'label')['Page sidebar'];
         self::assertTrue($sidebar['changed']);
         self::assertStringContainsString($after['sidebar']['variationId'], $sidebar['after']);
+    }
+
+    public function testMultilineSeoAndImageDimensionsRemainDistinct(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        $image = ['src' => '/media/images/'.str_repeat('a', 64).'.jpg', 'naturalWidth' => 600, 'naturalHeight' => 600];
+        $document = $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => [['type' => 'image', 'attrs' => $image]]]);
+        $before = ['document' => $document, 'seo' => ['description' => "A\nSocial Title: B", 'socialTitle' => 'C']];
+        $after = ['document' => $document, 'seo' => ['description' => 'A', 'socialTitle' => "B\nSocial Title: C"]];
+        $after['document']['content'][0]['attrs']['naturalWidth'] = 1200;
+        $rows = array_column($comparison->highlighted($before, $after, []), null, 'label');
+        foreach (['Block layout and formatting', 'SEO and sharing'] as $label) {
+            self::assertTrue($rows[$label]['changed']);
+            self::assertContains('added', array_column($rows[$label]['parts'], 'kind'));
+        }
+    }
+
+    public function testLinkedGalleryPreviewBatchesDistinctImagesOnlyInPreview(): void
+    {
+        $media = $this->createMock(\Cms89\Cms\Media\Contracts\MediaSearch::class);
+        $galleries = new \Cms89\Cms\History\Application\RevisionGalleries($media);
+        $ids = array_map(static fn (int $i): string => hash('sha256', (string) $i).'.jpg', range(1, 1800));
+        $nodes = [];
+        foreach (array_chunk($ids, 20) as $batch) {
+            $nodes[] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('b', 32),
+                'images' => array_map(static fn (string $id): array => ['src' => '/media/images/'.$id], $batch),
+            ]];
+        }
+        $nodes[] = $nodes[0];
+        $document = $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => $nodes]);
+        $media->expects(self::once())->method('availableImages')->with($ids)->willReturn([$ids[0] => true]);
+        self::assertCount(1800, $galleries->linkedImages($document, false));
+        $available = $galleries->linkedImages($document, true);
+        self::assertCount(1800, $available);
+        self::assertSame(['/media/images/'.$ids[0]], array_keys(array_filter($available)));
     }
 
     public function testLongArticlesKeepLocalEditsAndUnchangedParagraphs(): void
@@ -257,7 +298,14 @@ final class RevisionHistoryTest extends KernelTestCase
         $queries = new RevisionQueries($this->records, new RegisteredRevisionSources([$source]));
         $preview = $queries->restoreSnapshot('page', $source->current($page->id), $original);
         self::assertSame([], $preview['sidebar']);
-        $source->restore($page->id, $page->version, $original->snapshot);
+        $restore = new RestoreRevision($this->records, new RegisteredRevisionSources([$source]));
+        try {
+            $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($original->snapshot));
+            self::fail('Losing a sidebar after confirmation must invalidate the preview.');
+        } catch (RevisionConflict) {
+            self::assertSame('Current', $editor->get($page->id)->title);
+        }
+        $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($preview));
         $draft = $editor->get($page->id);
         self::assertSame('Original', $draft->title);
         self::assertSame([], $draft->sidebar);

@@ -11,4 +11,7 @@ interface RevisionRestorePreview
      * @return array<string, mixed>
      */
     public function previewRestore(RevisionDocument $current, array $snapshot): array;
+
+    /** @param array<string, mixed> $snapshot Effective values already checked against the confirmation. */
+    public function restorePreviewed(string $id, int $version, array $snapshot): RevisionDocument;
 }

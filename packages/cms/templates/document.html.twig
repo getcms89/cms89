@@ -72,7 +72,7 @@
         {%- if context.historyPreview|default(false) and gallery.galleryId|default(null) -%}
             {%- set available = gallery.images|filter(image => context.linkedImages[image.src] ?? false) -%}
             {%- set missing = gallery.images|length - available|length -%}
-            <p class="history-live">Shared gallery · Saved images{% if missing %} · {{ missing }} unavailable{% endif %}. Restoring keeps the link to the current gallery.</p>
+            <p class="history-live">Shared gallery · Saved images{% if missing %} · {{ missing }} unavailable{% endif %}. Restoring uses the current gallery when available, otherwise these saved references.</p>
             {%- set gallery = gallery|merge({images: available}) -%}
         {%- endif -%}
         {%- if gallery.images -%}

@@ -89,14 +89,20 @@ final readonly class PageRevisionSource implements RevisionSource, RevisionResto
 
     public function restore(string $id, int $version, array $snapshot): RevisionDocument
     {
+        $snapshot['sidebar'] = $this->restorableSidebar($id, $snapshot);
+
+        return $this->restorePreviewed($id, $version, $snapshot);
+    }
+
+    public function restorePreviewed(string $id, int $version, array $snapshot): RevisionDocument
+    {
         try {
-            $sidebar = $this->restorableSidebar($id, $snapshot);
             $item = $this->editor->save(
                 $id, $version, $snapshot['title'], $snapshot['slug'], $snapshot['document'],
                 showTitle: $snapshot['showTitle'] ?? true,
                 showDate: $snapshot['showDate'] ?? true,
                 seo: $snapshot['seo'] ?? [],
-                sidebar: $sidebar,
+                sidebar: $snapshot['sidebar'],
             );
 
             return $this->document($item);

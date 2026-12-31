@@ -1878,7 +1878,10 @@ textarea {
     padding: clamp(1rem, 3vw, 2rem);
     overflow-wrap: anywhere;
 }
-.history-panel[popover] {
+html:has(dialog.history-panel[open]) {
+    overflow: hidden;
+}
+dialog.history-panel {
     margin: auto;
     width: min(44rem, 94vw);
     max-height: 88dvh;
@@ -1972,7 +1975,19 @@ textarea {
     line-height: 1.2;
     margin-bottom: 1rem;
 }
+.history-list .eyebrow,
+.history-version:is(.active, :hover) :is(time, small, span),
+.history-options label:is(:hover, :has(:checked)) small,
+.history-article .blog-featured-image figcaption,
+.history-detail .history-article .rich-document figcaption {
+    color: var(--ink);
+}
+.history-space {
+    font-family: monospace;
+    font-weight: bold;
+}
 .history-article .blog-featured-image {
+    background: var(--paper);
     margin: 1rem 0;
 }
 .history-article img {

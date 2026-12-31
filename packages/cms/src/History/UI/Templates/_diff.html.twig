@@ -1,8 +1,15 @@
+{% macro edit(text) -%}
+    {%- if text|trim == '' -%}
+        <span class="history-space" title="Whitespace change">{{ text|replace({"\r\n": "\n", "\r": "\n"})|replace({"\n": "↵\n", "\t": "⇥", " ": "·"}) }}</span>
+    {%- else -%}
+        {{ text }}
+    {%- endif -%}
+{%- endmacro -%}
 {%- for part in field.parts -%}
     {%- if part.kind == 'removed' -%}
-        <del>{{ part.text }}</del>
+        <del>{{ _self.edit(part.text) }}</del>
     {%- elseif part.kind == 'added' -%}
-        <ins>{{ part.text }}</ins>
+        <ins>{{ _self.edit(part.text) }}</ins>
     {%- elseif part.text|length > 600 -%}
         {% set start = loop.first ? 0 : 160 %}
         {%- set end = loop.last ? 0 : 160 -%}

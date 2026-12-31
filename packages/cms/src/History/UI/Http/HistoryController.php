@@ -69,7 +69,11 @@ final class HistoryController extends AbstractController
                 return $this->screen($type, $id, new HistoryQuery($revisionId), $back, $form, 'This revision could not be restored. Check the form and reload if your session expired.', 422);
             }
             try {
-                $document = $restore($type, $id, $revisionId, (int) $form->get('version')->getData(), $form->has('skipUnavailable') && $form->get('skipUnavailable')->getData());
+                $document = $restore(
+                    $type, $id, $revisionId, (int) $form->get('version')->getData(),
+                    $form->has('skipUnavailable') && $form->get('skipUnavailable')->getData(),
+                    $form->get('confirmation')->getData(),
+                );
                 $this->addFlash('success', 'Revision restored to the draft. Review it and publish when ready.');
 
                 return $this->redirect($this->editorUrl($type, $document, $back), Response::HTTP_SEE_OTHER);
@@ -142,15 +146,20 @@ final class HistoryController extends AbstractController
         }
         $restoreChanges = [];
 
-        if (null !== $selected && ('page' === $type || $current->version !== $selected->version || null !== $error)) {
+        if (null !== $selected && $current->version !== $selected->version) {
             $snapshot = $this->revisions->restoreSnapshot($type, $current, $selected);
             $reverse = null === $baseline && $snapshot === $selected->snapshot;
             $restoreChanges = $reverse ? $this->comparison->reversed($comparison) : $this->comparison->highlighted(
                 $current->snapshot, $snapshot, $current->valueLabels,
             );
-        }
-        if (null !== $selected && null === $form) {
-            $form = $this->restoreForm($type, $current, $selected, $back);
+            $confirmation = RestoreRevision::fingerprint($snapshot);
+            // A newly required checkbox can invalidate the form before the restore command runs.
+            if (null !== $form && $form->isSubmitted() && $form->get('confirmation')->getData() !== $confirmation) {
+                $form = null;
+                $error = RevisionConflict::PREVIEW_CHANGED;
+                $status = Response::HTTP_CONFLICT;
+            }
+            $form ??= $this->restoreForm($type, $current, $selected, $back, $confirmation);
         }
 
         return $this->render('@history/index.html.twig', [
@@ -168,11 +177,12 @@ final class HistoryController extends AbstractController
         RevisionDocument $current,
         RevisionView $selected,
         EditorOriginQuery $back,
+        ?string $confirmation = null,
     ): FormInterface {
         $id = $current->id;
         $revisionId = $selected->id;
 
-        return $this->createForm(RestoreRevisionType::class, ['version' => (string) $current->version], [
+        return $this->createForm(RestoreRevisionType::class, ['version' => (string) $current->version, 'confirmation' => $confirmation], [
             'missing_assignments' => $selected->snapshot !== $current->withoutUnavailableAssignments($selected->snapshot),
             'action' => $this->generateUrl('admin_history_restore', ['type' => $type, 'id' => $id, 'revisionId' => $revisionId, ...$back->parameters()]),
             'csrf_token_id' => 'restore_revision_'.$revisionId,

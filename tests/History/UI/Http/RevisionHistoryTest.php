@@ -142,8 +142,8 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorTextContains('.history-version.active', 'Version 1');
         self::assertSelectorCount(1, '.history-options input[checked]');
         self::assertSelectorTextContains('.history-version:first-child', 'Current');
-        self::assertSelectorTextSame('.history-version:first-child .history-status', 'Published at save');
-        self::assertSelectorTextSame('.history-version:last-child .history-status', 'Draft at save');
+        self::assertSelectorTextSame('.history-version:first-child .history-status', 'Post was live at save');
+        self::assertSelectorTextSame('.history-version:last-child .history-status', 'Post was unpublished at save');
     }
 
     public function testEquivalentSeoDefaultsDoNotMaskAnEarlierContentChange(): void
@@ -242,7 +242,8 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorExists('.history-article .blog-featured-image img[alt="The garden"]');
         self::assertSelectorExists('.history-article .rich-document img[alt="The garden"]');
         self::assertSelectorTextContains('.history-article .history-live', '1 unavailable');
-        self::assertSelectorTextContains('.history-restore', 'Shared galleries stay linked');
+        self::assertSelectorTextContains('.history-restore', 'If a gallery is unavailable');
+        self::assertSelectorTextContains('.history-article .history-live', 'otherwise these saved references');
         self::assertSelectorCount(1, '.history-article .content-gallery');
         self::assertSelectorCount(2, '.history-article .gallery-item');
         self::assertSelectorNotExists('.history-article [alt="Removed"]');
@@ -281,6 +282,7 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertNotNull($history[0]->actorId);
         $this->browser->request('GET', $this->url($page->id));
         self::assertSelectorTextContains('.history-version small', 'admin');
+        self::assertSelectorTextSame('.history-version:first-child .history-status', 'Page was live at save');
     }
 
     public function testRestoringThePublishedRevisionWithEmptySeoLeavesNoPendingEdit(): void
@@ -332,16 +334,58 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertTrue($restored->reading['showToc']);
     }
 
+    public function testNewlyMissingTopicsRequireReviewEvenWhenSkippingWasAlreadyConfirmed(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(ManageTaxonomy::class);
+        $first = $terms->save(null, 'category', 'Old', 'old');
+        $second = $terms->save(null, 'tag', 'Keep', 'keep');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'First', 'story', $this->document('Old'), taxonomyIds: [$first->id, $second->id]);
+        $posts->save($id, 1, 'Latest', 'story', $this->document('New'));
+        $crawler = $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorNotExists('input[name="restore_revision[skipUnavailable]"]');
+        self::getContainer()->get(ManageTaxonomy::class)->delete($first->id, $first->version);
+        $crawler = $this->browser->submit($crawler->selectButton('Restore to draft')->form());
+        self::assertResponseStatusCodeSame(409);
+        self::assertSelectorTextContains('[role="alert"]', 'assignments changed');
+        $form = $crawler->selectButton('Restore to draft')->form(['restore_revision[skipUnavailable]' => true]);
+        self::getContainer()->get(ManageTaxonomy::class)->delete($second->id, $second->version);
+        $this->browser->submit($form);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSelectorTextContains('[role="alert"]', 'assignments changed');
+        self::assertSelectorNotExists('input[name="restore_revision[skipUnavailable]"][checked]');
+        self::assertSame(2, self::getContainer()->get(PostEditor::class)->get($id)->version);
+        $this->browser->submitForm('Restore to draft', ['restore_revision[skipUnavailable]' => true]);
+        self::assertResponseRedirects();
+    }
+
+    public function testBlankLineChangeHasAVisibleMarker(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Text'));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document("Text\n"));
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorTextContains('.history-values ins .history-space', '↵');
+        self::assertSelectorTextContains('.history-result del .history-space', '↵');
+    }
+
     public function testInvalidCsrfAndStaleRestoresNeverOverwriteTheCurrentDraft(): void
     {
         $this->login();
         $page = $this->page();
         $revision = self::getContainer()->get(RevisionQueries::class)->list('page', $page->id)[0];
+        $this->browser->request('GET', $this->url($page->id));
+        self::assertSelectorNotExists('#restore-preview');
+        $page = self::getContainer()->get(PageEditor::class)->save($page->id, $page->version, 'Second draft', 'second', $this->document('Updated'));
         $this->browser->request('GET', $this->url($page->id).'?revision='.$revision->id);
         $this->browser->submitForm('Restore to draft', ['restore_revision[_token]' => 'invalid']);
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorTextContains('[role="alert"]', 'could not be restored');
-        self::assertSame(1, self::getContainer()->get(PageEditor::class)->get($page->id)->version);
+        self::assertSame(2, self::getContainer()->get(PageEditor::class)->get($page->id)->version);
         $crawler = $this->browser->request('GET', $this->url($page->id).'?revision='.$revision->id);
         $form = $crawler->selectButton('Restore to draft')->form();
         $latest = self::getContainer()->get(PageEditor::class)->save($page->id, $page->version, 'Newer draft', 'newer-draft', $this->document('Latest words'));
@@ -349,7 +393,7 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         self::assertSelectorTextContains('[role="alert"]', 'draft changed');
         self::assertSame($latest->title, self::getContainer()->get(PageEditor::class)->get($page->id)->title);
-        self::assertCount(2, self::getContainer()->get(RevisionQueries::class)->list('page', $page->id));
+        self::assertCount(3, self::getContainer()->get(RevisionQueries::class)->list('page', $page->id));
     }
 
     public function testRevisionFromAnotherPageCannotBeReadOrRestored(): void

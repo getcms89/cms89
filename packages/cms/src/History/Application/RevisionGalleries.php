@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\History\Application;
 
-use Cms89\Cms\Media\Contracts\MediaLibrary;
+use Cms89\Cms\Media\Contracts\MediaSearch;
 
 final readonly class RevisionGalleries
 {
-    public function __construct(private MediaLibrary $media)
+    public function __construct(private MediaSearch $media)
     {
     }
 
@@ -23,11 +23,11 @@ final readonly class RevisionGalleries
     public function linkedImages(array $document, bool $preview): array
     {
         $images = [];
-        $visit = function (array $node) use (&$visit, &$images, $preview): void {
+        $visit = function (array $node) use (&$visit, &$images): void {
             if ('gallery' === $node['type'] && isset($node['attrs']['galleryId'])) {
                 foreach ($node['attrs']['images'] as $image) {
                     $src = $image['src'];
-                    $images[$src] ??= $preview && null !== $this->media->binary(basename($src));
+                    $images[$src] = basename($src);
                 }
             }
             foreach ($node['content'] ?? [] as $child) {
@@ -36,6 +36,11 @@ final readonly class RevisionGalleries
         };
         $visit($document);
 
-        return $images;
+        if (!$preview || [] === $images) {
+            return array_fill_keys(array_keys($images), false);
+        }
+        $available = $this->media->availableImages(array_values($images));
+
+        return array_map(static fn (string $id): bool => $available[$id] ?? false, $images);
     }
 }

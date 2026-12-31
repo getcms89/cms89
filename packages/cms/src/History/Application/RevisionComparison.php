@@ -127,13 +127,14 @@ final readonly class RevisionComparison
         }
         $left = $this->fields($before, $valueLabels);
         $right = $this->fields($after, $valueLabels);
-        // A newline inside a code block can look identical to a block boundary.
-        if ($before['document'] !== $after['document'] && $left['Content'] === $right['Content']) {
-            $oldBlocks = $this->blockText($before['document']);
-            $newBlocks = $this->blockText($after['document']);
-            if ($oldBlocks !== $newBlocks) {
-                $left['Content'] = $oldBlocks;
-                $right['Content'] = $newBlocks;
+        // Compare block boundaries even when an unrelated text edit changes the flattened content.
+        if ($before['document'] !== $after['document']) {
+            $oldBlocks = $this->textBlocks($before['document']);
+            $newBlocks = $this->textBlocks($after['document']);
+            if ($oldBlocks !== $newBlocks && ($left['Content'] === $right['Content']
+                || $this->hasMultilineBlock($oldBlocks) || $this->hasMultilineBlock($newBlocks))) {
+                $left['Content'] = $this->blockText($oldBlocks);
+                $right['Content'] = $this->blockText($newBlocks);
             }
         }
         $oldSeries = $before['reading']['seriesId'] ?? null;
@@ -151,9 +152,11 @@ final readonly class RevisionComparison
         foreach (array_unique([...array_keys($left), ...array_keys($right)]) as $label) {
             $rows[] = [
                 'label' => $label, 'before' => $left[$label] ?? '', 'after' => $right[$label] ?? '',
-                'changed' => 'Categories and tags' === $label
-                    ? ($before['taxonomyIds'] ?? []) !== ($after['taxonomyIds'] ?? [])
-                    : ($left[$label] ?? '') !== ($right[$label] ?? ''),
+                'changed' => match ($label) {
+                    'Categories and tags' => ($before['taxonomyIds'] ?? []) !== ($after['taxonomyIds'] ?? []),
+                    'SEO and sharing' => !SeoMetadata::matches($before['seo'] ?? [], $after['seo'] ?? []),
+                    default => ($left[$label] ?? '') !== ($right[$label] ?? ''),
+                },
             ];
         }
 
@@ -200,8 +203,12 @@ final readonly class RevisionComparison
         return $fields;
     }
 
-    /** @param array<string, mixed> $document */
-    private function blockText(array $document): string
+    /**
+     * @param array<string, mixed> $document
+     *
+     * @return list<string>
+     */
+    private function textBlocks(array $document): array
     {
         $blocks = [];
         $visit = function (array $node) use (&$visit, &$blocks): void {
@@ -209,15 +216,33 @@ final readonly class RevisionComparison
             foreach ($node['content'] ?? [] as $child) {
                 if ('text' === $child['type']) {
                     $text .= $child['text'];
+                } elseif ('hardBreak' === $child['type']) {
+                    $text .= "\n";
                 } else {
                     $visit($child);
                 }
             }
-            if ('' !== $text || in_array($node['type'], ['paragraph', 'heading', 'codeBlock'], true)) {
-                $blocks[] = sprintf("Block %d\n    %s", count($blocks) + 1, str_replace("\n", "\n    ", $text));
+            if ('' !== $text || in_array($node['type'], ['paragraph', 'heading', 'codeBlock', 'mermaid'], true)) {
+                $blocks[] = $text;
             }
         };
         $visit($document);
+
+        return $blocks;
+    }
+
+    /** @param list<string> $blocks */
+    private function hasMultilineBlock(array $blocks): bool
+    {
+        return array_any($blocks, static fn (string $text): bool => str_contains($text, "\n"));
+    }
+
+    /** @param list<string> $blocks */
+    private function blockText(array $blocks): string
+    {
+        foreach ($blocks as $index => $text) {
+            $blocks[$index] = sprintf("Block %d\n    %s", $index + 1, str_replace("\n", "\n    ", $text));
+        }
 
         return implode("\n", $blocks);
     }
@@ -247,7 +272,6 @@ final readonly class RevisionComparison
                 }
                 if ([] !== ($node['attrs'] ?? [])) {
                     $attrs = $node['attrs'];
-                    unset($attrs['naturalWidth'], $attrs['naturalHeight']);
                     $description .= "\n".$this->describe($attrs);
                 }
                 $lines[] = str_repeat('  ', $depth).$description;
@@ -271,7 +295,8 @@ final readonly class RevisionComparison
                 is_bool($value) => $value ? 'Yes' : 'No',
                 is_array($value) => $this->describe($value),
                 null === $value => 'None',
-                default => (string) $value,
+                // Indent continuation lines so literal field names cannot mimic sibling settings.
+                default => str_replace("\n", "\n    ", (string) $value),
             };
             if ('' !== $text) {
                 $parts[] = $label.$text;

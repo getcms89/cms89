@@ -21,14 +21,15 @@ test('dismissing a restore clears permission to skip unavailable assignments and
     const page = await historyPage(
         t,
         `
-        <button popovertarget="restore-preview">Restore</button>
-        <section class="history-panel history-restore" id="restore-preview" popover>
+        <button aria-controls="restore-preview">Restore</button>
+        <dialog class="history-panel history-restore" id="restore-preview">
+            <button type="button" data-history-close>Close</button>
             <div style="height: 1400px">Changes</div>
             <form>
                 <input type="checkbox" name="restore_revision[skipUnavailable]">
-                <button type="button" popovertarget="restore-preview" popovertargetaction="hide">Cancel</button>
+                <button type="button" data-history-close>Cancel</button>
             </form>
-        </section>`,
+        </dialog>`,
     );
     const open = page.getByRole('button', { name: 'Restore' });
     const checkbox = page.getByRole('checkbox');
@@ -52,14 +53,14 @@ test('dark history previews keep highlights, callouts and table headers readable
     const page = await historyPage(
         t,
         `
-        <article class="history-article"><div class="rich-document">
+        <article class="history-article"><figure class="blog-featured-image"><figcaption>Caption</figcaption></figure><div class="rich-document">
             <mark data-highlight="yellow"><a href="#more"><span data-text-color="green">Highlighted</span></a></mark>
             <div class="composer-button"><a class="composer-button-link" data-variant="primary" href="#more">More</a></div>
             <aside class="content-callout" data-tone="tip">Tip</aside>
             <table><tr><th>Title</th></tr></table>
         </div></article>`,
     );
-    const ratios = await page.locator('mark, aside, th, .composer-button-link').evaluateAll((elements) => {
+    const ratios = await page.locator('mark, aside, th, .composer-button-link, figcaption').evaluateAll((elements) => {
         function luminance(rgb) {
             const [r, g, b] = rgb.match(/\d+/g).map((channel) => {
                 const c = Number(channel) / 255;
@@ -70,7 +71,11 @@ test('dark history previews keep highlights, callouts and table headers readable
         return elements.map((element) => {
             const { color, backgroundColor } = getComputedStyle(element);
             const a = luminance(color);
-            const b = luminance(backgroundColor);
+            const b = luminance(
+                element.tagName === 'FIGCAPTION'
+                    ? getComputedStyle(element.parentElement).backgroundColor
+                    : backgroundColor,
+            );
             return [element.tagName, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)];
         });
     });
@@ -105,4 +110,56 @@ test('wide history tables scroll while the saved first column stays pinned', asy
     assert.ok(Math.abs((await first.boundingBox()).x - start) < 2);
     await left.click();
     await page.waitForFunction(() => document.querySelector('.table-scroll').scrollLeft === 0);
+});
+
+test('comparison stays modal and discards unsubmitted choices', async (t) => {
+    const page = await historyPage(
+        t,
+        `
+        <button aria-controls="compare-picker">Compare</button><a href="#changes">Changes</a>
+        <dialog class="history-panel" id="compare-picker">
+            <button data-history-close>Close</button>
+            <form><label><input type="radio" name="compare" checked>Current</label>
+                <label><input type="radio" name="compare">Earlier</label><button>Apply</button></form>
+        </dialog>`,
+    );
+    const open = page.getByText('Compare', { exact: true });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('dialog:modal').isVisible());
+    await page.getByLabel('Earlier').check();
+    for (let i = 0; i < 5; i++) {
+        await page.keyboard.press('Tab');
+        assert.equal(await page.locator('a:focus, [aria-controls]:focus').count(), 0);
+    }
+    await page.keyboard.press('Escape');
+    assert.ok(await open.evaluate((button) => button === document.activeElement));
+    await open.click();
+    assert.ok(await page.getByLabel('Current').isChecked());
+});
+
+test('history lightbox toggles between fitted and actual size', async (t) => {
+    const page = await historyPage(
+        t,
+        `
+        <figure class="content-gallery" data-gallery-lightbox="true">
+            <div class="gallery-items"><figure class="gallery-item"><a href="https://example.test/large.svg"><img alt="Photo"></a></figure></div>
+        </figure>`,
+    );
+    await page.route('https://example.test/large.svg', (route) =>
+        route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1000"></svg>',
+        }),
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.locator('a').click();
+    const image = page.locator('.gallery-lightbox-image');
+    await image.evaluate((img) => img.decode());
+    const fitted = (await image.boundingBox()).width;
+    assert.ok(fitted < 2200);
+    await page.getByRole('button', { name: 'Actual size' }).click();
+    assert.equal((await image.boundingBox()).width, 2200);
+    await page.getByRole('button', { name: 'Fit image' }).click();
+    assert.equal((await image.boundingBox()).width, fitted);
 });

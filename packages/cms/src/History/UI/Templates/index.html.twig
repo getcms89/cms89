@@ -26,7 +26,7 @@
                     {% if revision.version == current.version %}<span>Current</span>{% elseif baseline and baseline.id == revision.id %}<span>Comparing</span>{% endif %}
                     <time datetime="{{ revision.createdAt|date('c') }}">{{ revision.createdAt|date('M j, Y · H:i:s') }}</time>
                     <small>{{ info.author }}</small>
-                    <span class="history-status">{{ revision.status == 'published' ? 'Published at save' : 'Draft at save' }}</span>
+                    <span class="history-status">{{ type|capitalize }} {{ revision.status == 'published' ? 'was live' : 'was unpublished' }} at save</span>
                     <b>{{ info.summary }}</b>
                 </a>
             {% endfor %}
@@ -43,7 +43,7 @@
                 {% if next %}<a rel="next" href="{{ path('admin_history', browsing|merge({revision: next.id, compare: timeline[next.id].compare})) }}">Next →</a>{% else %}<span>Next →</span>{% endif %}
             </nav>
             {% if restore_changes and not error %}
-                <button class="button button-small button-secondary" type="button" popovertarget="restore-preview">Restore<span class="history-wide"> version {{ selected.version }}</span></button>
+                <button class="button button-small button-secondary" type="button" aria-haspopup="dialog" aria-controls="restore-preview">Restore<span class="history-wide"> version {{ selected.version }}</span></button>
             {% endif %}
             <nav class="history-modes" aria-label="View version">
                 {% for mode, label in {changes: 'Changes', preview: 'Full preview'} %}
@@ -51,12 +51,12 @@
                 {% endfor %}
             </nav>
             {% if view == 'changes' and (revisions|length > 1 or selected.version != current.version) %}
-                <button class="history-target" type="button" popovertarget="compare-picker">Compare<span class="history-wide"> with</span> <strong>{{ target }}</strong> ▾</button>
+                <button class="history-target" type="button" aria-haspopup="dialog" aria-controls="compare-picker">Compare<span class="history-wide"> with</span> <strong>{{ target }}</strong> ▾</button>
             {% endif %}
         </div>
         <p class="history-byline">{{ timeline[selected.id].author }} · <time datetime="{{ selected.createdAt|date('c') }}">{{ selected.createdAt|date('F j, Y · H:i:s') }}</time></p>
-        <div class="history-panel" id="compare-picker" popover>
-            <button type="button" class="history-dismiss" aria-label="Close comparison" popovertarget="compare-picker" popovertargetaction="hide">×</button>
+        <dialog class="history-panel" id="compare-picker" aria-label="Compare versions">
+            <button type="button" class="history-dismiss" aria-label="Close comparison" data-history-close>×</button>
             <form method="get" action="{{ path('admin_history', {type: type, id: current.id, _fragment: 'review'}) }}">
                 {% for name, value in origin_params.back|default({}) %}<input type="hidden" name="back[{{ name }}]" value="{{ value }}">{% endfor %}
                 <input type="hidden" name="revision" value="{{ selected.id }}">
@@ -77,7 +77,7 @@
                 </fieldset>
                 <button type="submit" class="button button-small">Compare versions</button>
             </form>
-        </div>
+        </dialog>
         {% if view == 'preview' %}
             {% import '@cms/document.html.twig' as rich %}
             {% import '@blog/public/_reading_tools.html.twig' as reading_ui %}
@@ -117,11 +117,11 @@
             {% endif %}
         {% endif %}
         {% if restore_changes %}
-            <section id="restore-preview" class="history-restore history-panel"{% if not error %} popover{% endif %} aria-label="Restore preview">
-                {% if not error %}<button type="button" class="history-dismiss" aria-label="Close restore preview" popovertarget="restore-preview" popovertargetaction="hide">×</button>{% endif %}
+            <{{ error ? 'section' : 'dialog' }} id="restore-preview" class="history-restore history-panel" aria-label="Restore preview">
+                {% if not error %}<button type="button" class="history-dismiss" aria-label="Close restore preview" data-history-close>×</button>{% endif %}
                 <h2>Replace draft v{{ current.version }} with version {{ selected.version }}?</h2>
                 <p>This creates a new draft. The published {{ type }} stays unchanged.</p>
-                {% if linked_images %}<p class="history-live">Shared galleries stay linked. Restoring this version uses their current images.</p>{% endif %}
+                {% if linked_images %}<p class="history-live">Shared galleries stay linked. If a gallery is unavailable, its saved image references are used instead. Missing files may not display.</p>{% endif %}
                 <div class="history-key"><span><del>Current draft</del> → <ins>Restored draft</ins></span></div>
                 {% for field in restore_changes|filter(field => field.changed) %}
                     <div class="history-field"><h3>{{ field.label }}</h3>
@@ -133,9 +133,9 @@
                 {{ form_start(restore_form) }}
                     {{ form_widget(restore_form) }}
                     <button class="button button-small" type="submit">Restore to draft</button>
-                    {% if not error %}<button class="button button-secondary button-small" type="button" popovertarget="restore-preview" popovertargetaction="hide">Cancel</button>{% endif %}
+                    {% if not error %}<button class="button button-secondary button-small" type="button" data-history-close>Cancel</button>{% endif %}
                 {{ form_end(restore_form) }}
-            </section>
+            </{{ error ? 'section' : 'dialog' }}>
         {% endif %}
     </section>
 </div>

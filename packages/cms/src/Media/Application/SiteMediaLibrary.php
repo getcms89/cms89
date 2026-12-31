@@ -540,6 +540,23 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         return null === $asset ? null : $this->view($asset);
     }
 
+    public function availableImages(array $ids): array
+    {
+        $available = $files = [];
+        foreach (array_chunk(array_unique($ids), 500) as $batch) {
+            // Unimported legacy files still use their ID as the storage key.
+            $keys = array_combine($batch, $batch);
+            foreach ($this->repository->search(null, '', 0, count($batch), $batch, 'image', archived: null) as $asset) {
+                $keys[$asset->getId()] = $asset->getBlobKey() ?? $asset->getId();
+            }
+            foreach ($keys as $id => $key) {
+                $available[$id] = $files[$key] ??= $this->storage->exists($key);
+            }
+        }
+
+        return $available;
+    }
+
     public function binary(string $id): ?MediaFile
     {
         if (!preg_match('/^[a-f0-9]{64}\.(jpg|png|webp|pdf)$/D', $id)) {

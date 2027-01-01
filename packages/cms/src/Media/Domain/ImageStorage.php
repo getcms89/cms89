@@ -8,6 +8,8 @@ interface ImageStorage
 {
     public function store(string $temporaryPath): StoredImage;
 
+    public function exists(string $blobKey): bool;
+
     public function find(string $blobKey): ?StoredImage;
 
     /** @return iterable<StoredImage> */

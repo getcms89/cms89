@@ -1,32 +1,143 @@
 {% extends '@cms/base.html.twig' %}
 {% import '@cms/_icons.html.twig' as ui %}
 {% block title %}Revision history · {{ current.title }} · CMS89{% endblock %}
+{% block page_meta %}<script defer src="{{ asset('bundles/cms89cms/history.js') }}"></script>{% endblock %}
 {% block body %}
 {% set history_params = {type: type, id: current.id}|merge(origin_params) %}
 <a class="back-link" href="{{ editor_url }}">{{ ui.icon('back', 16) }} Back to editor</a>
-<div class="page-heading"><div><h1>Revision history</h1><p class="muted">{{ current.title }} · Current draft version {{ current.version }}</p></div></div>
-{% if error %}<div class="form-alert" role="alert">{{ error }} <a href="{{ path('admin_history', history_params) }}">Reload history</a></div>{% endif %}
-<p class="notice">Restoring creates a draft. Your published {{ type }} stays unchanged until you publish.</p>
+<div class="page-heading history-heading"><div><h1>Revision history</h1><p class="muted">{{ current.title }} · Current draft v{{ current.version }}</p></div></div>
+{% if error %}<div class="form-alert" role="alert">{{ error }} <a href="{{ path('admin_history', history_params|merge({revision: selected.id})) }}">Reload history</a></div>{% endif %}
 {% if revisions is empty %}
 <section class="detail-card"><h2>No earlier versions yet.</h2><p>Saved versions will appear here as you edit this {{ type }}.</p><a class="text-link" href="{{ editor_url }}">Continue writing {{ ui.icon('arrow', 16) }}</a></section>
 {% else %}
+{% set target = baseline ? 'Version ' ~ baseline.version : 'Current draft' %}
+{% set changed = comparison|filter(field => field.changed) %}
+{% set unchanged = comparison|filter(field => not field.changed) %}
+{% set browsing = history_params|merge({compare: baseline ? baseline.id : null, view: view, _fragment: 'review'}) %}
+{% set here = browsing|merge({revision: selected.id}) %}
 <div class="history-layout">
-    <aside class="detail-card history-list" aria-label="Saved versions"><p class="eyebrow">Saved versions</p>
-        {% for revision in revisions %}<a class="history-version{{ selected and selected.id == revision.id ? ' active' : '' }}" href="{{ path('admin_history', history_params|merge({revision: revision.id})) }}"{% if selected and selected.id == revision.id %} aria-current="true"{% endif %}><strong>Version {{ revision.version }}</strong><span>{{ revision.status == 'published' ? 'Published ' ~ type ~ ' · saved draft' : 'Draft' }}</span><time datetime="{{ revision.createdAt|date('c') }}">{{ revision.createdAt|date('M j, Y · H:i:s') }}</time></a>{% endfor %}
-        <p class="microcopy">The latest 50 saved versions are retained.</p>
+    <aside class="detail-card history-list" aria-label="Saved versions">
+        <p class="eyebrow">Saved versions · {{ revisions|length }}</p>
+        <nav aria-label="Select a version">
+            {% for revision in revisions %}
+                {% set info = timeline[revision.id] %}
+                <a class="history-version{{ selected.id == revision.id ? ' active' }}" href="{{ path('admin_history', browsing|merge({revision: revision.id, compare: info.compare})) }}"{% if selected.id == revision.id %} aria-current="true"{% endif %}>
+                    <strong>Version {{ revision.version }}</strong>
+                    {% if revision.version == current.version %}<span>Current</span>{% elseif baseline and baseline.id == revision.id %}<span>Comparing</span>{% endif %}
+                    <time datetime="{{ revision.createdAt|date('c') }}">{{ revision.createdAt|date('M j, Y · H:i:s') }}</time>
+                    <small>{{ info.author }}</small>
+                    <span class="history-status">{{ type|capitalize }} {{ revision.status == 'published' ? 'was live' : 'was unpublished' }} at save</span>
+                    <b>{{ info.summary }}</b>
+                </a>
+            {% endfor %}
+        </nav>
+        <p class="microcopy">The latest 50 saves are kept.</p>
     </aside>
-    <section class="editor-card history-detail" aria-label="Compare versions">
-        <form method="get" action="{{ path('admin_history', {type: type, id: current.id}) }}" class="history-compare-controls">
-            {% for name, value in origin_params.back|default({}) %}<input type="hidden" name="back[{{ name }}]" value="{{ value }}">{% endfor %}
-            <div><label for="history-before">Compare from</label><select id="history-before" name="compare"><option value="">Current draft · version {{ current.version }}</option>{% for revision in revisions %}<option value="{{ revision.id }}"{% if baseline and baseline.id == revision.id %} selected{% endif %}>Version {{ revision.version }} · {{ revision.createdAt|date('M j, H:i:s') }}</option>{% endfor %}</select></div>
-            <div><label for="history-after">Compare to</label><select id="history-after" name="revision">{% for revision in revisions %}<option value="{{ revision.id }}"{% if selected and selected.id == revision.id %} selected{% endif %}>Version {{ revision.version }} · {{ revision.createdAt|date('M j, H:i:s') }}</option>{% endfor %}</select></div>
-            <button type="submit" class="button button-secondary button-small">Compare versions</button>
-        </form>
-        <div class="history-comparison-heading"><span>{{ baseline ? 'Version ' ~ baseline.version : 'Current draft' }}</span><span>Selected · version {{ selected.version }}</span></div>
-        {% for field in comparison %}
-        <section class="history-field{{ field.changed ? ' changed' : '' }}"><h2>{{ field.label }}{% if field.changed %}<span class="badge">Changed</span>{% endif %}</h2><div class="history-values"><pre>{{ field.before is same as('') ? '—' : field.before }}</pre><pre>{{ field.after is same as('') ? '—' : field.after }}</pre></div></section>
-        {% endfor %}
-        <div class="editor-savebar"><span class="muted">Restore version {{ selected.version }} into your current draft.</span>{{ form_start(restore_form) }}{{ form_widget(restore_form) }}<button class="button" type="submit">Restore to draft</button>{{ form_end(restore_form) }}</div>
+    <section class="detail-card history-detail" id="review" aria-label="Compare versions">
+        <div class="history-toolbar">
+            <nav class="history-step" aria-label="Browse versions">
+                {% set previous = revisions[position + 1] ?? null %}
+                {% set next = revisions[position - 1] ?? null %}
+                {% if previous %}<a rel="prev" href="{{ path('admin_history', browsing|merge({revision: previous.id, compare: timeline[previous.id].compare})) }}">← Previous</a>{% else %}<span>← Previous</span>{% endif %}
+                <strong>Version {{ selected.version }}</strong>
+                {% if next %}<a rel="next" href="{{ path('admin_history', browsing|merge({revision: next.id, compare: timeline[next.id].compare})) }}">Next →</a>{% else %}<span>Next →</span>{% endif %}
+            </nav>
+            {% if restore_changes and not error %}
+                <button class="button button-small button-secondary" type="button" aria-haspopup="dialog" aria-controls="restore-preview">Restore<span class="history-wide"> version {{ selected.version }}</span></button>
+            {% endif %}
+            <nav class="history-modes" aria-label="View version">
+                {% for mode, label in {changes: 'Changes', preview: 'Full preview'} %}
+                    <a href="{{ path('admin_history', here|merge({view: mode})) }}"{% if view == mode %} aria-current="page"{% endif %}>{{ label }}</a>
+                {% endfor %}
+            </nav>
+            {% if view == 'changes' and (revisions|length > 1 or selected.version != current.version) %}
+                <button class="history-target" type="button" aria-haspopup="dialog" aria-controls="compare-picker">Compare<span class="history-wide"> with</span> <strong>{{ target }}</strong> ▾</button>
+            {% endif %}
+        </div>
+        <p class="history-byline">{{ timeline[selected.id].author }} · <time datetime="{{ selected.createdAt|date('c') }}">{{ selected.createdAt|date('F j, Y · H:i:s') }}</time></p>
+        <dialog class="history-panel" id="compare-picker" aria-label="Compare versions">
+            <button type="button" class="history-dismiss" aria-label="Close comparison" data-history-close>×</button>
+            <form method="get" action="{{ path('admin_history', {type: type, id: current.id, _fragment: 'review'}) }}">
+                {% for name, value in origin_params.back|default({}) %}<input type="hidden" name="back[{{ name }}]" value="{{ value }}">{% endfor %}
+                <input type="hidden" name="revision" value="{{ selected.id }}">
+                <fieldset>
+                    <legend>Compare version {{ selected.version }} with</legend>
+                    <div class="history-options">
+                        {% if selected.version != current.version %}
+                            <label><input type="radio" name="compare" value=""{% if not baseline %} checked{% endif %}> Current draft · v{{ current.version }}</label>
+                        {% endif %}
+                        {% for revision in revisions %}
+                            {% if revision.version != current.version and revision.id != selected.id %}
+                                <label><input type="radio" name="compare" value="{{ revision.id }}"{% if baseline and baseline.id == revision.id %} checked{% endif %}>
+                                    <span>Version {{ revision.version }} · {{ revision.createdAt|date('M j, H:i:s') }}<small>{{ timeline[revision.id].author }} · {{ timeline[revision.id].summary }}</small></span>
+                                </label>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <button type="submit" class="button button-small">Compare versions</button>
+            </form>
+        </dialog>
+        {% if view == 'preview' %}
+            {% import '@cms/document.html.twig' as rich %}
+            {% import '@blog/public/_reading_tools.html.twig' as reading_ui %}
+            {% set preview = selected.snapshot %}
+            {% set reading = type == 'post' ? post_reading(preview.document, {showToc: preview.reading.showToc ?? false}) : {document: preview.document, outline: []} %}
+            <article class="history-article">
+                {% if preview.showTitle ?? true %}<h2>{{ preview.title }}</h2>{% endif %}
+                {% if preview.featuredImage|default(null) %}
+                    {% include '@blog/public/_featured_image.html.twig' with {featured_image: preview.featuredImage} only %}
+                {% endif %}
+                {{ reading_ui.toc(reading.outline) }}
+                <div class="rich-document">{{ rich.node(reading.document, {mediaPreview: true, historyPreview: true, linkedImages: linked_images}) }}</div>
+            </article>
+            <script type="module" src="{{ asset('bundles/cms89cms/galleries.js') }}"></script>
+            <script type="module" src="{{ asset('bundles/cms89cms/reading.js') }}"></script>
+        {% else %}
+            {% if changed %}
+                <div class="history-key">
+                    <strong>{{ changed|length }} {{ changed|length == 1 ? 'field' : 'fields' }} changed</strong>
+                    <span><del>Version {{ selected.version }}</del> → <ins>{{ target }}</ins></span>
+                </div>
+                {% for field in changed %}
+                    <section class="history-field changed">
+                        <h2>{{ field.label }} <span class="badge">Changed</span></h2>
+                        <div class="history-values">{% include '@history/_diff.html.twig' with {field: field} only %}</div>
+                    </section>
+                {% endfor %}
+            {% else %}
+                <p class="history-key">{{ revisions|length == 1 and selected.version == current.version ? 'First save. Future edits will appear here.' : 'No visible differences between these versions.' }}</p>
+            {% endif %}
+            {% if unchanged %}
+                <details class="history-more">
+                    <summary>Unchanged fields ({{ unchanged|length }})</summary>
+                    {% for field in unchanged %}
+                        <section class="history-field"><h2>{{ field.label }}</h2><div class="history-values">{{ field.before is same as('') ? '—' : field.before }}</div></section>
+                    {% endfor %}
+                </details>
+            {% endif %}
+        {% endif %}
+        {% if restore_changes %}
+            <{{ error ? 'section' : 'dialog' }} id="restore-preview" class="history-restore history-panel" aria-label="Restore preview">
+                {% if not error %}<button type="button" class="history-dismiss" aria-label="Close restore preview" data-history-close>×</button>{% endif %}
+                <h2>Replace draft v{{ current.version }} with version {{ selected.version }}?</h2>
+                <p>This creates a new draft. The published {{ type }} stays unchanged.</p>
+                {% if linked_images %}<p class="history-live">Shared galleries stay linked. If a gallery is unavailable, its saved image references are used instead. Missing files may not display.</p>{% endif %}
+                <div class="history-key"><span><del>Current draft</del> → <ins>Restored draft</ins></span></div>
+                {% for field in restore_changes|filter(field => field.changed) %}
+                    <div class="history-field"><h3>{{ field.label }}</h3>
+                        <div class="history-result">{% include '@history/_diff.html.twig' with {field: field} only %}</div>
+                    </div>
+                {% else %}
+                    <p>No visible changes to the draft.</p>
+                {% endfor %}
+                {{ form_start(restore_form) }}
+                    {{ form_widget(restore_form) }}
+                    <button class="button button-small" type="submit">Restore to draft</button>
+                    {% if not error %}<button class="button button-secondary button-small" type="button" data-history-close>Cancel</button>{% endif %}
+                {{ form_end(restore_form) }}
+            </{{ error ? 'section' : 'dialog' }}>
+        {% endif %}
     </section>
 </div>
 {% endif %}

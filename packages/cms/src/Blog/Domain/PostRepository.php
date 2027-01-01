@@ -26,7 +26,8 @@ interface PostRepository
     /** @return list<string> */
     public function publishedCategoryIds(?string $tagId): array;
 
-    public function save(Post $post): void;
+    /** @param (\Closure(): void)|null $checkAssignments Recheck reviewed assignments inside the write transaction. */
+    public function save(Post $post, ?\Closure $checkAssignments = null): void;
 
     public function remove(Post $post): void;
 }

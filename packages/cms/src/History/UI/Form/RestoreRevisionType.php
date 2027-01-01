@@ -18,6 +18,9 @@ final class RestoreRevisionType extends AbstractType
         $builder->add('version', HiddenType::class, [
             'constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[1-9][0-9]{0,9}$/D')],
         ]);
+        $builder->add('confirmation', HiddenType::class, [
+            'constraints' => [new Assert\NotBlank(), new Assert\Regex('/^[a-f0-9]{64}$/D')],
+        ]);
         if ($options['missing_assignments']) {
             $builder->add('skipUnavailable', CheckboxType::class, [
                 'label' => 'Restore without the categories, tags or series that no longer exist',

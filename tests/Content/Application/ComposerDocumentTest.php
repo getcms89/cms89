@@ -19,6 +19,17 @@ use Twig\TwigFunction;
 
 final class ComposerDocumentTest extends KernelTestCase
 {
+    public function testHistoryPreviewDoesNotValidateOldPaginationSettings(): void
+    {
+        $dynamic = $this->createMock(DynamicBlocks::class);
+        $dynamic->expects(self::never())->method('hasPagination');
+        $blocks = new DocumentBlocks($dynamic, new AsciiSlugger());
+        $document = $this->document([['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => ['retired' => true]]]]);
+        $context = $blocks->context($document, ['historyPreview' => true]);
+        self::assertFalse($context['hasPagination']);
+        self::assertStringContainsString('Live block', $this->render($document, $context));
+    }
+
     public function testContentsLinksTargetTheCorrectDocument(): void
     {
         $heading = ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Overview']]];
@@ -167,6 +178,7 @@ final class ComposerDocumentTest extends KernelTestCase
         self::assertStringNotContainsString('<iframe', $html);
     }
 
+    /** @param array<string, mixed> $node */
     #[DataProvider('invalidComposition')]
     public function testMalformedCompositionAndUnsafeAttributesAreRejected(array $node): void
     {
@@ -174,6 +186,7 @@ final class ComposerDocumentTest extends KernelTestCase
         Document::fromArray($this->document([$node]));
     }
 
+    /** @return iterable<string, array{array<string, mixed>}> */
     public static function invalidComposition(): iterable
     {
         $paragraph = ['type' => 'paragraph'];
@@ -211,16 +224,26 @@ final class ComposerDocumentTest extends KernelTestCase
         yield 'invalid embed URL type' => [['type' => 'embed', 'attrs' => ['url' => null]]];
     }
 
+    /**
+     * @param list<array<string, mixed>> $content
+     *
+     * @return array<string, mixed>
+     */
     private function document(array $content): array
     {
         return ['version' => 1, 'type' => 'doc', 'content' => $content];
     }
 
+    /** @return array<string, mixed> */
     private function paragraph(string $text): array
     {
         return ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
     }
 
+    /**
+     * @param array<string, mixed> $document
+     * @param array<string, mixed> $context
+     */
     private function render(array $document, array $context = []): string
     {
         $loader = new FilesystemLoader(dirname(__DIR__, 3).'/packages/cms/templates');

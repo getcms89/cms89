@@ -6,6 +6,7 @@ namespace Cms89\Cms\Media\Application;
 
 use Cms89\Cms\Media\Contracts\DuplicateUpload;
 use Cms89\Cms\Media\Contracts\ExternalVideo;
+use Cms89\Cms\Media\Contracts\ImageAvailability;
 use Cms89\Cms\Media\Contracts\ImageVariants;
 use Cms89\Cms\Media\Contracts\MediaConflict;
 use Cms89\Cms\Media\Contracts\MediaFile;
@@ -33,7 +34,8 @@ use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(MediaLibrary::class)]
 #[AsAlias(MediaSearch::class)]
-final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
+#[AsAlias(ImageAvailability::class)]
+final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch, ImageAvailability
 {
     /** @param iterable<RevisionMedia> $revisions */
     public function __construct(
@@ -538,6 +540,23 @@ final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
         $asset = $this->repository->find($id);
 
         return null === $asset ? null : $this->view($asset);
+    }
+
+    public function availableImages(array $ids): array
+    {
+        $available = $files = [];
+        foreach (array_chunk(array_unique($ids), 500) as $batch) {
+            // Unimported legacy files still use their ID as the storage key.
+            $keys = array_combine($batch, $batch);
+            foreach ($this->repository->search(null, '', 0, count($batch), $batch, 'image', archived: null) as $asset) {
+                $keys[$asset->getId()] = $asset->getBlobKey() ?? $asset->getId();
+            }
+            foreach ($keys as $id => $key) {
+                $available[$id] = $files[$key] ??= $this->storage->exists($key);
+            }
+        }
+
+        return $available;
     }
 
     public function binary(string $id): ?MediaFile

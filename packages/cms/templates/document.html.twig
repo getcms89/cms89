@@ -1,5 +1,5 @@
 {% macro viewerLabels(locale) %}
-    {{- {viewer: 'Image viewer', close: 'Close ×', closeLabel: 'Close image viewer', previous: '← Previous', previousImage: 'Previous image', next: 'Next →', nextImage: 'Next image', position: 'Image %index% of %total%', slideshow: 'Image slideshow', previousSlide: 'Previous slide', nextSlide: 'Next slide', actual: 'Actual size', fit: 'Fit image'}|map(label => label|trans({}, 'site_content', locale))|json_encode -}}
+    {{- {viewer: 'Image viewer', close: 'Close ×', closeLabel: 'Close image viewer', previous: '← Previous', previousImage: 'Previous image', next: 'Next →', nextImage: 'Next image', position: 'Image %index% of %total%', openImage: 'Open image %index%', slideshow: 'Image slideshow', previousSlide: 'Previous slide', nextSlide: 'Next slide', actual: 'Actual size', fit: 'Fit image'}|map(label => label|trans({}, 'site_content', locale))|json_encode -}}
 {% endmacro %}
 
 {% macro marked(text, marks, index = 0) %}
@@ -29,7 +29,9 @@
 {% macro node(node, context = {}) %}
     {%- if node.type == 'text' -%}{{ _self.marked(node.text, node.marks|default([])) }}
     {%- elseif node.type == 'dynamicBlock' -%}
-        {%- if context.embedded.name|default(null) == node.attrs.name -%}
+        {%- if context.historyPreview|default(false) -%}
+            <p class="history-live">Live block · {{ node.attrs.name }} (content is not archived)</p>
+        {%- elseif context.embedded.name|default(null) == node.attrs.name -%}
             <div class="embedded-block">{{ include(context.embedded.view.template, context.embedded.view.parameters, with_context = false) }}</div>
         {%- else -%}
             {{ document_block(node.attrs.name, node.attrs.settings, context) }}
@@ -66,12 +68,20 @@
             {% endif %}
         </div>{% if node.attrs.caption %}<figcaption>{{ node.attrs.caption }}</figcaption>{% endif %}</figure>
     {%- elseif node.type == 'gallery' -%}
-        {%- set gallery = document_gallery(node.attrs) -%}
+        {%- set gallery = context.historyPreview|default(false) ? node.attrs : document_gallery(node.attrs) -%}
+        {%- if context.historyPreview|default(false) and gallery.galleryId|default(null) -%}
+            {%- set available = gallery.images|filter(image => context.linkedImages[image.src] ?? false) -%}
+            {%- set missing = gallery.images|length - available|length -%}
+            <p class="history-live">Shared gallery · Saved images{% if missing %} · {{ missing }} unavailable{% endif %}. Restoring uses the current gallery when available, otherwise these saved references.</p>
+            {%- set gallery = gallery|merge({images: available}) -%}
+        {%- endif -%}
+        {%- if gallery.images -%}
         {%- set gallery_locale = site_language() -%}
         {%- set gallery_labels = _self.viewerLabels(gallery_locale) -%}
         <figure class="content-gallery" data-type="gallery"{% if gallery.galleryId|default(null) %} data-gallery-id="{{ gallery.galleryId }}"{% endif %} data-gallery-layout="{{ gallery.layout }}" data-columns="{{ gallery.columns }}" data-gallery-lightbox="{{ gallery.lightbox ? 'true' : 'false' }}" data-gallery-labels="{{ gallery_labels }}" aria-label="{{ 'Image gallery'|trans({}, 'site_content', gallery_locale) }}">
-            <div class="gallery-items">{% for image in gallery.images %}{% set id = image.src|split('/')|last %}<figure class="gallery-item" data-gallery-source="{{ image.src }}">{% if gallery.lightbox %}<a href="{{ path('content_image', {id:id}) }}" aria-label="{{ image.alt ? 'Open %alt%'|trans({'%alt%': image.alt}, 'site_content', gallery_locale) : 'Open image %index%'|trans({'%index%': loop.index}, 'site_content', gallery_locale) }}">{% endif %}<img src="{{ path('media_image_variant', {id:id,width:640}) }}" srcset="{{ path('media_image_variant', {id:id,width:320}) }} 320w, {{ path('media_image_variant', {id:id,width:640}) }} 640w, {{ path('media_image_variant', {id:id,width:1280}) }} 1280w" sizes="(max-width: 600px) 100vw, {{ (100 / gallery.columns)|round }}vw" alt="{{ image.alt }}" loading="lazy" decoding="async">{% if gallery.lightbox %}</a>{% endif %}{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endfor %}</div>
+            <div class="gallery-items">{% for image in gallery.images %}{% set id = image.src|split('/')|last %}<figure class="gallery-item" data-gallery-source="{{ image.src }}">{% if gallery.lightbox %}<a href="{{ path('content_image', {id:id}) }}"{% if not image.alt %} data-gallery-numbered{% endif %} aria-label="{{ image.alt ? 'Open %alt%'|trans({'%alt%': image.alt}, 'site_content', gallery_locale) : 'Open image %index%'|trans({'%index%': loop.index}, 'site_content', gallery_locale) }}">{% endif %}<img{% if context.historyPreview|default(false) and not gallery.lightbox %} data-gallery-original="{{ path('content_image', {id:id}) }}"{% endif %} src="{{ path('media_image_variant', {id:id,width:640}) }}" srcset="{{ path('media_image_variant', {id:id,width:320}) }} 320w, {{ path('media_image_variant', {id:id,width:640}) }} 640w, {{ path('media_image_variant', {id:id,width:1280}) }} 1280w" sizes="(max-width: 600px) 100vw, {{ (100 / gallery.columns)|round }}vw" alt="{{ image.alt }}" loading="lazy" decoding="async">{% if gallery.lightbox %}</a>{% endif %}{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endfor %}</div>
         </figure>
+        {%- endif -%}
     {%- elseif node.type == 'file' -%}
         <figure class="content-file" data-type="fileBlock" data-name="{{ node.attrs.name }}" data-title="{{ node.attrs.title }}" data-size="{{ node.attrs.size }}"><a class="media-file-card" href="{{ path('media_file', {id: node.attrs.src|split('/')|last}) }}" download="{{ node.attrs.name }}"><span class="media-card-icon" aria-hidden="true">PDF</span><span class="media-card-copy">{% set file_locale = site_language() %}{% set tenths = (node.attrs.size / 104857.6)|round %}<strong>{{ node.attrs.title ?: (node.attrs.name ?: 'PDF document'|trans({}, 'site_content', file_locale)) }}</strong><small>{% if node.attrs.size >= 1048576 %}{{ '%units%.%tenths% MB'|trans({'%units%': tenths // 10, '%tenths%': tenths % 10}, 'site_content', file_locale) }}{% elseif node.attrs.size > 0 %}{{ '%size% KB'|trans({'%size%': (node.attrs.size / 1024)|round(0, 'ceil')}, 'site_content', file_locale) }}{% else %}{{ 'PDF document'|trans({}, 'site_content', file_locale) }}{% endif %}</small></span><span class="media-card-download" aria-hidden="true">↓</span></a></figure>
     {%- elseif node.type == 'video' -%}

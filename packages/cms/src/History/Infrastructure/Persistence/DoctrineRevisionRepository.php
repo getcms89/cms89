@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms89\Cms\History\Infrastructure\Persistence;
 
 use Cms89\Cms\History\Domain\Revision;
+use Cms89\Cms\History\Domain\RevisionEntry;
 use Cms89\Cms\History\Domain\RevisionRepository;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
@@ -18,12 +19,21 @@ final readonly class DoctrineRevisionRepository implements RevisionRepository
 
     public function forContent(string $type, string $id): array
     {
-        return array_map($this->hydrate(...), $this->connection->createQueryBuilder()
-            ->select('*')->from('history_revisions')
+        $rows = $this->connection->createQueryBuilder()
+            ->select('id', 'content_version', 'snapshot', 'status', 'actor_id', 'created_at')->from('history_revisions')
             ->where('type = :type')->andWhere('content_id = :id')
             ->setParameter('type', $type)->setParameter('id', $id)
             ->orderBy('content_version', 'DESC')->setMaxResults(50)
-            ->executeQuery()->fetchAllAssociative());
+            ->executeQuery()->iterateAssociative();
+        $revisions = [];
+        foreach ($rows as $row) {
+            $revisions[] = new RevisionEntry(
+                $row['id'], (int) $row['content_version'], $row['snapshot'],
+                $row['status'], $row['actor_id'], new \DateTimeImmutable($row['created_at']),
+            );
+        }
+
+        return $revisions;
     }
 
     public function find(string $type, string $id, string $revisionId): ?Revision

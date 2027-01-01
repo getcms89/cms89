@@ -54,7 +54,8 @@ final readonly class DocumentBlocks
     #[AsTwigFunction('document_context')]
     public function context(array $document, array $context = []): array
     {
-        $hasPagination = $this->blocks->hasPagination($document);
+        // Historical blocks render as placeholders and may predate the current plugin schema.
+        $hasPagination = !($context['historyPreview'] ?? false) && $this->blocks->hasPagination($document);
         if (($context['pageNumber'] ?? 1) > 1 && !$hasPagination) {
             throw new NotFoundHttpException();
         }

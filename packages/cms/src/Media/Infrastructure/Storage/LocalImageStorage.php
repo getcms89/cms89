@@ -42,15 +42,17 @@ final readonly class LocalImageStorage implements ImageStorage
         return new StoredImage($blobKey, $path, $size['mime'], $size[0], $size[1], $bytes, new \DateTimeImmutable(), $created);
     }
 
+    public function exists(string $blobKey): bool
+    {
+        return 1 === preg_match('/^[a-f0-9]{64}\.(jpg|png|webp)$/D', $blobKey) && is_file($this->directory.'/'.$blobKey);
+    }
+
     public function find(string $blobKey): ?StoredImage
     {
-        if (!preg_match('/^[a-f0-9]{64}\.(jpg|png|webp)$/D', $blobKey)) {
+        if (!$this->exists($blobKey)) {
             return null;
         }
         $path = $this->directory.'/'.$blobKey;
-        if (!is_file($path)) {
-            return null;
-        }
         $size = @getimagesize($path);
         if (false === $size || !in_array($size['mime'], ['image/jpeg', 'image/png', 'image/webp'], true)) {
             return null;

@@ -1,0 +1,23 @@
+{% macro edit(text) -%}
+    {%- set visible = text|history_edit -%}
+    {%- if visible != text -%}
+        <span class="history-space" title="Whitespace or invisible character change">{{ visible }}</span>
+    {%- else -%}
+        {{ text }}
+    {%- endif -%}
+{%- endmacro -%}
+{%- for part in field.parts -%}
+    {%- if part.kind == 'removed' -%}
+        <del>{{ _self.edit(part.text) }}</del>
+    {%- elseif part.kind == 'added' -%}
+        <ins>{{ _self.edit(part.text) }}</ins>
+    {%- elseif part.text|length > 600 -%}
+        {%- set context = part.text|history_context(loop.first, loop.last) -%}
+        {{ context[0] }}{% if context[1] is not same as('') %}<details class="history-context">
+            <summary>Show unchanged text</summary>
+            {{- context[1] -}}
+        </details>{{ context[2] }}{% endif %}
+    {%- else -%}
+        {{ part.text }}
+    {%- endif -%}
+{%- endfor -%}

@@ -1563,41 +1563,6 @@ textarea {
 .post-related a:hover {
     color: var(--after-link, var(--green));
 }
-.rich-document .table-tools:not([hidden]) {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    margin: 1.5rem 0 0.5rem;
-    font-size: 0.875rem;
-}
-.rich-document .table-tools button {
-    width: 44px;
-    min-height: 44px;
-    border-radius: 50%;
-    border: 1px solid var(--line);
-    background: var(--white);
-    color: inherit;
-    font-size: 1.1rem;
-    cursor: pointer;
-}
-.rich-document .table-tools button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-.public-layout .rich-document .table-tools:not([hidden]) + .table-scroll {
-    margin-top: 0;
-}
-.public-layout .rich-document .has-pinned-column tr > :first-child {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    background-color: var(--paper, white);
-    box-shadow: 1px 0 var(--line);
-}
-.public-layout .rich-document .has-pinned-column tr > th:first-child {
-    background-color: var(--after-surface-strong, var(--sage, #f7f8f4));
-}
 .rich-document .content-image .image-zoom {
     position: absolute;
     inset: 0;
@@ -1606,52 +1571,6 @@ textarea {
 }
 .rich-document .image-zoom:focus-visible {
     outline-offset: -4px;
-}
-.gallery-lightbox .gallery-controls[hidden] {
-    display: none;
-}
-.gallery-lightbox-header {
-    flex-wrap: wrap;
-}
-.gallery-lightbox-header strong {
-    flex: 1;
-}
-.gallery-lightbox-viewport {
-    overflow: auto;
-    max-height: 68dvh;
-    overscroll-behavior: contain;
-    cursor: zoom-in;
-}
-.gallery-lightbox-viewport .gallery-lightbox-image {
-    height: min(65dvh, 800px);
-    margin: auto;
-}
-.gallery-lightbox-viewport.is-enlarged .gallery-lightbox-image {
-    width: auto;
-    max-width: none;
-    height: auto;
-    cursor: zoom-out;
-}
-.gallery-lightbox-frame.is-sideways {
-    display: grid;
-    place-items: center;
-    grid-template: 100% / 100%;
-    height: min(65dvh, 800px);
-    container-type: size;
-    overflow: hidden;
-    margin: auto;
-}
-.gallery-lightbox-viewport:not(.is-enlarged) .is-sideways .gallery-lightbox-image {
-    width: 100cqh;
-    max-width: none;
-    height: 100cqw;
-}
-.gallery-lightbox-viewport.is-enlarged .is-sideways {
-    width: var(--rotated-width);
-    height: var(--rotated-height);
-}
-.gallery-lightbox-viewport .is-sideways .gallery-lightbox-image {
-    margin: 0;
 }
 .post-toc {
     margin: 0 0 28px;

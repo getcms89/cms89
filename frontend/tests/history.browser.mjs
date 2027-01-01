@@ -336,7 +336,7 @@ test('a slideshow without links returns focus to the warning when every thumbnai
     assert.equal(await page.locator('.history-live:focus').innerText(), 'Image unavailable · Last');
 });
 
-test('the selected save stays visible across tablet rotations', async (t) => {
+test('the selected save stays visible across tablet and phone rotations', async (t) => {
     const cards = Array.from(
         { length: 50 },
         (_, index) =>
@@ -350,7 +350,7 @@ test('the selected save stays visible across tablet rotations', async (t) => {
         t,
         '<div class="history-layout"><aside class="detail-card history-list"><nav>' + cards + '</nav></aside></div>',
     );
-    for (const width of [768, 1024, 768]) {
+    for (const width of [768, 1024, 768, 375, 768, 320]) {
         await page.setViewportSize({ width, height: 720 });
         await page.waitForFunction(
             () => {
@@ -368,4 +368,16 @@ test('the selected save stays visible across tablet rotations', async (t) => {
             { timeout: 3000 },
         );
     }
+
+    const list = page.locator('.history-list nav');
+    await list.evaluate(
+        (nav) =>
+            new Promise((resolve) => {
+                nav.addEventListener('scroll', () => resolve(), { once: true });
+                nav.scrollLeft = 0;
+            }),
+    );
+    await page.setViewportSize({ width: 425, height: 720 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await list.evaluate((nav) => nav.scrollLeft), 0);
 });

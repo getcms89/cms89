@@ -415,12 +415,12 @@ final class RevisionHistoryTest extends WebTestCase
         self::getContainer()->get(ManageTaxonomy::class)->delete($first->id, $first->version);
         $crawler = $this->browser->submit($crawler->selectButton('Restore to draft')->form());
         self::assertResponseStatusCodeSame(409);
-        self::assertSelectorTextContains('[role="alert"]', 'assignments changed');
+        self::assertSelectorTextContains('[role="alert"]', 'The restore preview changed.');
         $form = $crawler->selectButton('Restore to draft')->form(['restore_revision[skipUnavailable]' => true]);
         self::getContainer()->get(ManageTaxonomy::class)->delete($second->id, $second->version);
         $this->browser->submit($form);
         self::assertResponseStatusCodeSame(409);
-        self::assertSelectorTextContains('[role="alert"]', 'assignments changed');
+        self::assertSelectorTextContains('[role="alert"]', 'The restore preview changed.');
         self::assertSelectorNotExists('input[name="restore_revision[skipUnavailable]"][checked]');
         self::assertSame(2, self::getContainer()->get(PostEditor::class)->get($id)->version);
         $this->browser->submitForm('Restore to draft', ['restore_revision[skipUnavailable]' => true]);
@@ -437,6 +437,39 @@ final class RevisionHistoryTest extends WebTestCase
         $this->browser->request('GET', '/admin/history/post/'.$id);
         self::assertSelectorTextContains('.history-values ins .history-space', '↵');
         self::assertSelectorTextContains('.history-result del .history-space', '↵');
+    }
+
+    public function testInvisibleEditsAndCombinedCharactersAreReadableInBothDirections(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document("hello world 🇩🇪\nnext line"));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document("hello\u{200b}\u{200e} world 🇩🇰\nnext\u{00a0}line"));
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertResponseIsSuccessful();
+        foreach (['.history-values', '.history-result'] as $selector) {
+            self::assertSelectorTextContains($selector, '[ZWSP]');
+            self::assertSelectorTextContains($selector, '[NBSP]');
+            self::assertSelectorTextContains($selector, '[U+200E]');
+            self::assertSelectorTextContains($selector, '🇩🇪');
+            self::assertSelectorTextContains($selector, '🇩🇰');
+        }
+    }
+
+    public function testCollapsedContextKeepsEmojiAtBothEdgesWhole(): void
+    {
+        $this->login();
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $middle = ' '.str_repeat('a', 158).'👍🏽'.str_repeat('x', 500).'🇩🇰'.str_repeat('b', 158).' ';
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('old'.$middle.'end'));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document('new'.$middle.'finish'));
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('.history-values .history-context', 'Show unchanged text'.str_repeat('x', 500));
+        self::assertSelectorTextContains('.history-values', '👍🏽');
+        self::assertSelectorTextContains('.history-values', '🇩🇰');
     }
 
     public function testInvalidCsrfAndStaleRestoresNeverOverwriteTheCurrentDraft(): void

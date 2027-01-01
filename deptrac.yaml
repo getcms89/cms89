@@ -397,7 +397,7 @@ deptrac:
         HistoryDomain: [SharedErrors]
         HistoryApplication: [Symfony, HistoryDomain, HistoryContracts, ContentContracts, MediaContracts, SharedErrors, SharedJson]
         HistoryInfrastructure: [HistoryDomain, HistoryApplication, HistoryContracts, ContentContracts, BlogContracts, MediaContracts, Doctrine, DoctrineCollections, Symfony, SymfonyValidatorString, SharedErrors]
-        HistoryUI: [IdentityContracts, SharedHttp, HistoryApplication, HistoryContracts, Symfony, SymfonyValidatorString, SharedErrors]
+        HistoryUI: [Twig, IdentityContracts, SharedHttp, HistoryApplication, HistoryContracts, Symfony, SymfonyValidatorString, SharedErrors]
         PatternsContracts: [SharedErrors]
         PatternsDomain: [SharedErrors]
         PatternsApplication: [PatternsContracts, PatternsDomain, ContentContracts, Symfony, SymfonyValidatorString, SharedErrors]

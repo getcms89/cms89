@@ -7,7 +7,26 @@ if (selected) {
         list.scrollLeft = selected.offsetLeft - (list.clientWidth - selected.offsetWidth) / 2;
     };
     reveal();
-    window.matchMedia('(max-width: 950px)').addEventListener('change', reveal);
+    let width = list.clientWidth;
+    let height = list.clientHeight;
+    let followSelection = true;
+    list.addEventListener('scroll', () => {
+        // Ignore scroll position changes made by the browser during a resize.
+        if (width !== list.clientWidth || height !== list.clientHeight) return;
+        const card = selected.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        followSelection =
+            card.right > bounds.left &&
+            card.left < bounds.right &&
+            card.bottom > bounds.top &&
+            card.top < bounds.bottom;
+    });
+    new ResizeObserver(() => {
+        if (width === list.clientWidth && height === list.clientHeight) return;
+        width = list.clientWidth;
+        height = list.clientHeight;
+        if (followSelection) reveal();
+    }).observe(list);
 }
 
 // Native modal dialogs keep the rest of the editor inert and return focus on dismissal.

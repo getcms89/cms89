@@ -347,6 +347,44 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
     }
 
+    public function testRepeatedPhrasesAlignOnTheUnchangedIngredients(): void
+    {
+        $middle = 'flour, 1 cup sugar, 1 cup cream and add ';
+        $before = 'Mix 1 cup '.$middle.'vanilla.';
+        $after = 'Mix 1 cup butter, 1 cup '.$middle.'cinnamon.';
+        $parts = TextChanges::between($before, $after);
+        self::assertSame(['same', 'added', 'same', 'removed', 'added', 'same'], array_column($parts, 'kind'));
+        self::assertSame(['Mix 1 cup ', 'butter, 1 cup ', $middle, 'vanilla', 'cinnamon', '.'], array_column($parts, 'text'));
+        self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+
+        $ingredients = array_map(static fn (int $i): string => "1 cup ingredient$i", range(1, 800));
+        $before = implode(', ', $ingredients);
+        $ingredients[799] = '1 cup butter';
+        foreach ([3, 10, 50] as $count) {
+            $after = $ingredients;
+            array_splice($after, 1, 0, array_fill(0, $count, '1 cup milk'));
+            $parts = TextChanges::between($before, implode(', ', $after));
+            self::assertCount(5, $parts);
+            self::assertSame('ingredient800', $parts[3]['text']);
+        }
+
+        $parts = TextChanges::between('old apple and old pear in the long passage, old', 'new apple and new pear in the long passage, new');
+        self::assertSame(' apple and ', $parts[2]['text']);
+        self::assertSame('same', $parts[2]['kind']);
+    }
+
+    public function testChangesDoNotSeparateGraphemeClusters(): void
+    {
+        foreach ([['🇩🇪', '🇩🇰'], ['👍', '👍🏽'], ['➡', '➡️'], ['👨‍👩‍👧‍👦', '👨‍👩‍👧'], ['e', "e\u{301}"]] as [$from, $to]) {
+            foreach (['', 'End '] as $prefix) {
+                $parts = TextChanges::between($prefix.$from, $prefix.$to);
+                self::assertSame($from, array_column($parts, 'text', 'kind')['removed']);
+                self::assertSame($to, array_column($parts, 'text', 'kind')['added']);
+                self::assertSame(TextChanges::reversed($parts), TextChanges::between($prefix.$to, $prefix.$from));
+            }
+        }
+    }
+
     public function testRepetitiveChangesStayBoundedAndLosslessInBothDirections(): void
     {
         $from = str_repeat('a.', 61000);
@@ -687,6 +725,28 @@ final class RevisionHistoryTest extends KernelTestCase
         $after['document']['content'][0]['content'][0]['text'] = 'Starter';
         $fields = (new RevisionComparison($this->documents))->highlighted($before, $after, []);
         self::assertSame(['Content'], array_column(array_filter($fields, static fn (array $field): bool => $field['changed']), 'label'));
+    }
+
+    public function testShiftingInlineMarksIsDistinctFromEditingThem(): void
+    {
+        $before = ['document' => $this->document('See ')];
+        $before['document']['content'][0]['content'][] = ['type' => 'text', 'text' => 'bold', 'marks' => [['type' => 'bold']]];
+        $before['document']['content'][0]['content'][] = ['type' => 'text', 'text' => ' and '];
+        $before['document']['content'][0]['content'][] = ['type' => 'text', 'text' => 'italic', 'marks' => [['type' => 'italic']]];
+        $after = $before;
+        $after['document']['content'][0]['content'][0]['text'] = 'Also see ';
+        $comparison = new RevisionComparison($this->documents);
+        foreach ([[$before, $after], [$after, $before]] as [$left, $right]) {
+            $fields = array_column($comparison->highlighted($left, $right, []), null, 'label');
+            self::assertTrue($fields['Content']['changed']);
+            self::assertFalse($fields['Block layout and formatting']['changed']);
+        }
+        $after['document']['content'][0]['content'][0]['text'] = '請看';
+        self::assertFalse(array_column($comparison->compare($before, $after), 'changed', 'label')['Block layout and formatting']);
+        $after['document']['content'][0]['content'][3]['marks'] = [['type' => 'underline']];
+        $fields = array_column($comparison->highlighted($before, $after, []), null, 'label');
+        self::assertTrue($fields['Block layout and formatting']['changed']);
+        self::assertStringContainsString('Underline', $fields['Block layout and formatting']['after']);
     }
 
     public function testMovingFormattingBetweenIdenticalWordsChangesTheLayout(): void

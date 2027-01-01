@@ -142,8 +142,8 @@ final readonly class RevisionComparison
                 $valueLabels['taxonomyIds'][$id] = $label.' ('.($valueLabels['taxonomySlugs'][$id] ?? $id).')';
             }
         }
-        $left = $this->fields($before, $valueLabels);
-        $right = $this->fields($after, $valueLabels);
+        $left = $this->fields($before, $valueLabels, $after['document'], false);
+        $right = $this->fields($after, $valueLabels, $before['document'], true);
         // Compare block boundaries even when an unrelated text edit changes the flattened content.
         if ($before['document'] !== $after['document']) {
             $oldBlocks = $this->textBlocks($before['document']);
@@ -191,16 +191,17 @@ final readonly class RevisionComparison
     /**
      * @param array<string, mixed>                 $snapshot
      * @param array<string, array<string, string>> $valueLabels
+     * @param array<string, mixed>                 $other
      *
      * @return array<string, string>
      */
-    private function fields(array $snapshot, array $valueLabels): array
+    private function fields(array $snapshot, array $valueLabels, array $other, bool $reverse): array
     {
         $fields = [
             'Title' => $snapshot['title'] ?? '',
             'Slug' => $snapshot['slug'] ?? '',
             'Content' => $this->documents->plainText($snapshot['document']),
-            'Block layout and formatting' => $this->layout($snapshot['document']),
+            'Block layout and formatting' => $this->layout($snapshot['document'], $other, $reverse),
             'Show title' => ($snapshot['showTitle'] ?? true) ? 'Yes' : 'No',
             'Show publication date' => ($snapshot['showDate'] ?? true) ? 'Yes' : 'No',
         ];
@@ -262,23 +263,14 @@ final readonly class RevisionComparison
         return array_any($blocks, static fn (string $text): bool => str_contains($text, "\n"));
     }
 
-    /** @param array<string, mixed> $document */
-    private function layout(array $document): string
+    /**
+     * @param array<string, mixed> $document
+     * @param array<string, mixed> $other
+     */
+    private function layout(array $document, array $other, bool $reverse): string
     {
         $lines = [];
-        $visit = function (array $node, int $depth = 0, int $offset = 0) use (&$visit, &$lines): void {
-            if ('text' === $node['type']) {
-                $start = $offset + 1;
-                $offset += mb_strlen($node['text']);
-                if ([] !== ($node['marks'] ?? [])) {
-                    $lines[] = str_repeat('  ', $depth).sprintf('Text styling (block characters %d-%d): ', $start, $offset).implode(', ', array_map(
-                        fn (array $mark): string => $this->label($mark['type']).([] !== ($mark['attrs'] ?? []) ? ' ('.$this->describe($mark['attrs']).')' : ''),
-                        $node['marks'],
-                    ));
-                }
-
-                return;
-            }
+        $visit = function (array $node, array $peer, int $depth = 0) use (&$visit, &$lines, $reverse): void {
             if ('doc' !== $node['type']) {
                 $description = $this->label($node['type']);
                 if ('dynamicBlock' === $node['type']) {
@@ -290,17 +282,99 @@ final readonly class RevisionComparison
                 }
                 $lines[] = str_repeat('  ', $depth).$description;
             }
-            // Positions are relative to the containing block. Earlier edits should
-            // not shift the displayed styling of every later paragraph.
-            $position = 0;
-            foreach ($node['content'] ?? [] as $child) {
-                $visit($child, $depth + 1, $position);
-                $position += 'hardBreak' === $child['type'] ? 1 : mb_strlen($child['text'] ?? '');
+            $children = $node['content'] ?? [];
+            $siblings = ($peer['type'] ?? null) === $node['type'] ? ($peer['content'] ?? []) : [];
+            $aligned = $this->alignedStyles($children, $siblings, $reverse);
+            $offset = 0;
+            foreach ($children as $index => $child) {
+                if ('text' !== $child['type']) {
+                    $visit($child, $siblings[$index] ?? [], $depth + 1);
+                    if ('hardBreak' === $child['type']) {
+                        ++$offset;
+                    }
+                    continue;
+                }
+                $start = $offset + 1;
+                $offset += mb_strlen($child['text']);
+                if ([] !== ($child['marks'] ?? [])) {
+                    $location = $aligned[$index] ?? sprintf('block characters %d-%d', $start, $offset);
+                    $lines[] = str_repeat('  ', $depth + 1).'Text styling ('.$location.'): '.implode(', ', array_map(
+                        fn (array $mark): string => $this->label($mark['type']).([] !== ($mark['attrs'] ?? []) ? ' ('.$this->describe($mark['attrs']).')' : ''),
+                        $child['marks'],
+                    ));
+                }
             }
         };
-        $visit($document);
+        $visit($document, $other);
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Label unchanged styled runs by their text when surrounding edits shift them.
+     * Moving a mark to another occurrence must still show both character ranges.
+     *
+     * @param list<array<string, mixed>> $children
+     * @param list<array<string, mixed>> $siblings
+     *
+     * @return array<int, string>
+     */
+    private function alignedStyles(array $children, array $siblings, bool $reverse): array
+    {
+        if ($children === $siblings || !array_any($children, static fn (array $child): bool => !empty($child['marks']))) {
+            return [];
+        }
+        [$text, $styles] = self::inlineRuns($children);
+        [$other, $peers] = self::inlineRuns($siblings);
+        if ($text === $other || !$peers) {
+            return [];
+        }
+
+        $parts = $reverse ? TextChanges::reversed(TextChanges::inlineChanges($other, $text)) : TextChanges::inlineChanges($text, $other);
+        $labels = [];
+        $here = $there = 0;
+        foreach ($parts as $part) {
+            $length = strlen($part['text']);
+            if ('same' === $part['kind'] && $here !== $there) {
+                while (null !== ($start = key($styles)) && $start < $here + $length) {
+                    $index = current($styles);
+                    next($styles);
+                    $peer = $peers[$there + $start - $here] ?? null;
+                    $run = $children[$index];
+                    if ($start >= $here && $start + strlen($run['text']) <= $here + $length && null !== $peer
+                        && JsonValue::equals($run, $siblings[$peer])) {
+                        $labels[$index] = '“'.str_replace("\n", '↵', $run['text']).'”';
+                    }
+                }
+            }
+            if ('added' !== $part['kind']) {
+                $here += $length;
+            }
+            if ('removed' !== $part['kind']) {
+                $there += $length;
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $children
+     *
+     * @return array{string, array<int, int>}
+     */
+    private static function inlineRuns(array $children): array
+    {
+        $text = '';
+        $styles = [];
+        foreach ($children as $index => $child) {
+            if (!empty($child['marks'])) {
+                $styles[strlen($text)] = $index;
+            }
+            $text .= 'hardBreak' === $child['type'] ? "\n" : ($child['text'] ?? '');
+        }
+
+        return [$text, $styles];
     }
 
     /** @param array<array-key, mixed> $values */

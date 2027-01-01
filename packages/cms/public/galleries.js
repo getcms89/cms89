@@ -168,6 +168,9 @@
     function updateLightboxControls() {
         lightbox.title.textContent =
             active.images.length > 1 ? position(lightbox.labels, active.index + 1, active.images.length) : '';
+        if (active.images.length < 2 && lightbox.controls.contains(document.activeElement)) {
+            lightbox.close.focus();
+        }
         lightbox.controls.hidden = active.images.length < 2;
         lightbox.previous.disabled = active.images.length < 2;
         lightbox.next.disabled = active.images.length < 2;
@@ -218,16 +221,26 @@
                 const unavailable = () => {
                     const slide = items.indexOf(item);
                     if (slide < 0) return;
+                    const lostFocus =
+                        item.contains(document.activeElement) ||
+                        (items.length === 1 && gallery.contains(document.activeElement));
                     const warning = document.createElement('p');
                     warning.className = 'history-live';
+                    warning.tabIndex = -1;
                     warning.textContent = thumbnail.alt ? 'Image unavailable · ' + thumbnail.alt : 'Image unavailable';
                     gallery.before(warning);
                     const index = images.findIndex((image) => item.contains(image.link));
                     items.splice(slide, 1);
                     item.remove();
+                    if (!items.length) gallery.hidden = true;
+                    else refreshSlides?.(slide);
+                    // The viewer may have advanced independently of the visible slide.
+                    const fallback = () => gallery.querySelector('.gallery-item:not([hidden]) a') ?? warning;
+                    if (lostFocus) fallback().focus();
                     if (index >= 0) {
                         images.splice(index, 1);
                         if (active?.images === images) {
+                            if (!active.trigger.isConnected) active.trigger = fallback();
                             if (!images.length) {
                                 lightbox.dialog.close();
                             } else {
@@ -236,12 +249,9 @@
                                     if (index < active.index) active.index--;
                                     updateLightboxControls();
                                 }
-                                if (!active.trigger.isConnected) active.trigger = images[active.index].link;
                             }
                         }
                     }
-                    if (!items.length) gallery.hidden = true;
-                    else refreshSlides?.(slide);
                 };
                 const data = images.find((image) => item.contains(image.link));
                 if (data) data.unavailable = unavailable;
@@ -273,8 +283,13 @@
         const next = button('→', labels.nextSlide, () => show(current + 1));
         controls.append(previous, count, next);
         refreshSlides = (removed) => {
-            controls.hidden = items.length < 2;
             show(current - Number(removed < current));
+            if (items.length < 2 && controls.contains(document.activeElement)) {
+                const target = items[current].querySelector('a') ?? gallery;
+                if (target === gallery) target.tabIndex = -1;
+                target.focus();
+            }
+            controls.hidden = items.length < 2;
         };
         gallery.append(controls);
         show(0);

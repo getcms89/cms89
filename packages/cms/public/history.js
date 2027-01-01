@@ -2,8 +2,12 @@
 const selected = document.querySelector('.history-version[aria-current]');
 if (selected) {
     const list = selected.parentElement;
-    list.scrollTop = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
-    list.scrollLeft = selected.offsetLeft - (list.clientWidth - selected.offsetWidth) / 2;
+    const reveal = () => {
+        list.scrollTop = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+        list.scrollLeft = selected.offsetLeft - (list.clientWidth - selected.offsetWidth) / 2;
+    };
+    reveal();
+    window.matchMedia('(max-width: 950px)').addEventListener('change', reveal);
 }
 
 // Native modal dialogs keep the rest of the editor inert and return focus on dismissal.

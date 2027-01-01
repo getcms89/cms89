@@ -336,6 +336,17 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
     }
 
+    public function testListPunctuationDoesNotOutrankUnchangedWords(): void
+    {
+        $middle = 'pears, oranges, peaches, cherries, plums, berries and ';
+        $before = 'Apples, '.$middle.'figs.';
+        $after = 'Apples, lemons, '.$middle.'grapes.';
+        $parts = TextChanges::between($before, $after);
+        self::assertSame(['same', 'added', 'same', 'removed', 'added', 'same'], array_column($parts, 'kind'));
+        self::assertSame(['Apples, ', 'lemons, ', $middle, 'figs', 'grapes', '.'], array_column($parts, 'text'));
+        self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+    }
+
     public function testRepetitiveChangesStayBoundedAndLosslessInBothDirections(): void
     {
         $from = str_repeat('a.', 61000);
@@ -573,6 +584,41 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame($preview['document'], $restored->snapshot['document']);
     }
 
+    public function testPostConfirmationUsesEffectiveBlockSettings(): void
+    {
+        $id = bin2hex(random_bytes(16));
+        $document = $this->document('Welcome');
+        $document['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => ['layout' => 'list']]];
+        $this->postEditor->save($id, 0, 'Blog', 'blog', $document);
+        $legacy = $this->history->current('post', $id)->snapshot;
+        $legacy['document'] = $document;
+        $this->recorder->capture('post', $id, 2, $legacy);
+        $this->postEditor->save($id, 1, 'Updated', 'blog', $document);
+        $this->postEditor->save($id, 2, 'Latest', 'blog', $document);
+        [$current, $versions] = $this->history->overview('post', $id);
+        $preview = $this->history->restoreSnapshot('post', $current, $versions[1]);
+        self::assertSame($current->snapshot['document'], $preview['document']);
+        $confirmation = RestoreRevision::fingerprint($preview, $current);
+        self::assertNotSame(RestoreRevision::fingerprint($legacy, $current), $confirmation);
+        $restored = ($this->restore)('post', $id, $versions[1]->id, $current->version, confirmation: $confirmation);
+        self::assertSame($preview['document'], $restored->snapshot['document']);
+    }
+
+    public function testReorderedSettingsAreEquivalentButBlockOrderStillMatters(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        $doc = $this->document('Welcome');
+        $doc['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => ['layout' => 'list']]];
+        $before = $after = ['document' => $this->documents->normalize($doc)];
+        $attrs = $before['document']['content'][1]['attrs'];
+        $after['document']['content'][1]['attrs'] = ['settings' => array_reverse($attrs['settings']), 'name' => $attrs['name']];
+        self::assertSame('No content edits', $comparison->summary($before, $after));
+        self::assertNotContains(true, array_column($comparison->compare($before, $after), 'changed'));
+        $after['document']['content'] = array_reverse($after['document']['content']);
+        self::assertSame('Content', $comparison->summary($before, $after));
+        self::assertTrue(array_column($comparison->compare($before, $after), 'changed', 'label')['Block layout and formatting']);
+    }
+
     public function testHistoryRetainsFiftyImmutableVersionsPerDocument(): void
     {
         $id = bin2hex(random_bytes(16));
@@ -627,6 +673,20 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertTrue($fields['Block layout and formatting']['changed']);
         self::assertStringContainsString('Bold', $fields['Block layout and formatting']['after']);
         self::assertSame('No', $fields['Show title']['after']);
+    }
+
+    public function testEarlierTextEditsDoNotMoveFormattingInLaterBlocks(): void
+    {
+        $before = ['document' => $this->document('Start')];
+        foreach (range(1, 800) as $index) {
+            $before['document']['content'][] = ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => "Paragraph $index", 'marks' => [['type' => 'bold']]],
+            ]];
+        }
+        $after = $before;
+        $after['document']['content'][0]['content'][0]['text'] = 'Starter';
+        $fields = (new RevisionComparison($this->documents))->highlighted($before, $after, []);
+        self::assertSame(['Content'], array_column(array_filter($fields, static fn (array $field): bool => $field['changed']), 'label'));
     }
 
     public function testMovingFormattingBetweenIdenticalWordsChangesTheLayout(): void

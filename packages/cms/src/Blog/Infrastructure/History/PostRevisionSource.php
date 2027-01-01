@@ -13,12 +13,14 @@ use Cms89\Cms\Blog\Contracts\TaxonomyCatalog;
 use Cms89\Cms\History\Contracts\RevisionConflict;
 use Cms89\Cms\History\Contracts\RevisionContentMissing;
 use Cms89\Cms\History\Contracts\RevisionDocument;
+use Cms89\Cms\History\Contracts\RevisionRestorePreview;
 use Cms89\Cms\History\Contracts\RevisionSource;
+use Cms89\Cms\Shared\Error\UserFacingError;
 use Symfony\Component\DependencyInjection\Attribute\AutoconfigureTag;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 #[AutoconfigureTag('app.revision_source')]
-final readonly class PostRevisionSource implements RevisionSource
+final readonly class PostRevisionSource implements RevisionSource, RevisionRestorePreview
 {
     public function __construct(
         private PostEditor $editor,
@@ -40,6 +42,22 @@ final readonly class PostRevisionSource implements RevisionSource
         } catch (PostMissing) {
             throw new RevisionContentMissing();
         }
+    }
+
+    public function previewRestore(RevisionDocument $current, array $snapshot): array
+    {
+        try {
+            $snapshot['document'] = $this->editor->validateDocument($snapshot['document']);
+        } catch (UserFacingError) {
+            // Obsolete blocks remain reviewable. The editor still validates on save.
+        }
+
+        return $snapshot;
+    }
+
+    public function restorePreviewed(string $id, int $version, array $snapshot): RevisionDocument
+    {
+        return $this->restore($id, $version, $snapshot);
     }
 
     public function restore(string $id, int $version, array $snapshot): RevisionDocument

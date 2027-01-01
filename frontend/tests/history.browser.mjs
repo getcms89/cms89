@@ -241,12 +241,12 @@ test('early and late thumbnail failures leave the remaining slideshow and lightb
     await page.locator('.gallery-item img[alt="Last"]').waitFor();
 });
 
-test('a missing original advances the lightbox and is removed only once', async (t) => {
+async function slideshowPage(t, names) {
     const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
     const page = await historyPage(
         t,
         '<article class="history-article"><figure class="content-gallery" data-gallery-layout="slideshow"><div class="gallery-items">' +
-            ['First', 'Missing', 'Last']
+            names
                 .map(
                     (alt) =>
                         '<figure class="gallery-item"><a href="https://example.test/' +
@@ -269,6 +269,11 @@ test('a missing original advances the lightbox and is removed only once', async 
               }),
     );
     await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    return page;
+}
+
+test('a missing original advances the lightbox and is removed only once', async (t) => {
+    const page = await slideshowPage(t, ['First', 'Missing', 'Last']);
     const missing = await page.getByAltText('Missing').elementHandle();
     await page.getByAltText('First').click();
     const dialog = page.locator('dialog');
@@ -282,4 +287,85 @@ test('a missing original advances the lightbox and is removed only once', async 
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.locator('.gallery-item img[alt="Last"]').waitFor();
+});
+
+test('losing the final navigation buttons keeps focus in the lightbox', async (t) => {
+    const page = await slideshowPage(t, ['First', 'Missing']);
+    await page.getByAltText('First').click();
+    await page.getByRole('button', { name: 'Next image' }).click();
+    await page.getByText('Image unavailable · Missing').waitFor();
+    await page.locator('dialog[open] button[aria-label="Close image viewer"]:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.gallery-item a:focus img[alt="First"]').waitFor();
+});
+
+test('late thumbnail failures keep focus on a visible slide even after viewer navigation', async (t) => {
+    const page = await slideshowPage(t, ['First', 'Second', 'Third', 'Last']);
+    const fail = (name) => page.locator('.gallery-item img[alt="' + name + '"]').dispatchEvent('error');
+    await page.locator('.gallery-item a').first().focus();
+    await fail('First');
+    await page.locator('.gallery-item a:focus img[alt="Second"]').waitFor();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    await page.locator('dialog img[alt="Last"]').waitFor();
+    await fail('Second');
+    await page.keyboard.press('Escape');
+    await page.locator('.gallery-item a:focus img[alt="Third"]').waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.gallery-item a:focus img[alt="Last"]').waitFor();
+    await page.getByRole('button', { name: 'Next slide' }).focus();
+    await fail('Third');
+    await page.locator('.gallery-item a:focus img[alt="Last"]').waitFor();
+});
+
+test('a slideshow without links returns focus to the warning when every thumbnail fails', async (t) => {
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const page = await historyPage(
+        t,
+        '<article class="history-article"><figure class="content-gallery" data-gallery-layout="slideshow" data-gallery-lightbox="false"><div class="gallery-items">' +
+            ['First', 'Last']
+                .map((name) => '<figure class="gallery-item"><img alt="' + name + '" src="' + pixel + '"></figure>')
+                .join('') +
+            '</div></figure></article>',
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.getByRole('button', { name: 'Next slide' }).focus();
+    await page.getByAltText('First').dispatchEvent('error');
+    await page.locator('.content-gallery:focus').waitFor();
+    await page.getByAltText('Last').dispatchEvent('error');
+    assert.equal(await page.locator('.history-live:focus').innerText(), 'Image unavailable · Last');
+});
+
+test('the selected save stays visible across tablet rotations', async (t) => {
+    const cards = Array.from(
+        { length: 50 },
+        (_, index) =>
+            '<a href="#" class="history-version" ' +
+            (index === 38 ? 'aria-current="true"' : '') +
+            '><strong>Version ' +
+            (50 - index) +
+            '</strong><time>Dec 30, 2026</time><small>Writer</small><b>Content</b></a>',
+    ).join('');
+    const page = await historyPage(
+        t,
+        '<div class="history-layout"><aside class="detail-card history-list"><nav>' + cards + '</nav></aside></div>',
+    );
+    for (const width of [768, 1024, 768]) {
+        await page.setViewportSize({ width, height: 720 });
+        await page.waitForFunction(
+            () => {
+                const selected = document.querySelector('.history-version[aria-current]');
+                const card = selected.getBoundingClientRect();
+                const list = selected.parentElement.getBoundingClientRect();
+                return (
+                    card.top >= list.top - 1 &&
+                    card.bottom <= list.bottom + 1 &&
+                    card.left >= list.left - 1 &&
+                    card.right <= list.right + 1
+                );
+            },
+            null,
+            { timeout: 3000 },
+        );
+    }
 });

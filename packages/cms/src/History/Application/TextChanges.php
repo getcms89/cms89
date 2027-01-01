@@ -81,7 +81,9 @@ final class TextChanges
             for ($k = $j; $k < $stopB; ++$k) {
                 // Empty paragraphs contain just the display marker.
                 $anchor = trim($b[$k]);
-                if ('' !== $anchor && $anchor !== $this->marker) {
+                // A comma between list items is a poor match for an inserted word.
+                // Keep punctuation in the output, but align on the surrounding words.
+                if ('' !== $anchor && $anchor !== $this->marker && ('words' !== $level || !preg_match('/^\p{P}+$/u', $anchor))) {
                     $next[$b[$k]] ??= $k;
                 }
             }

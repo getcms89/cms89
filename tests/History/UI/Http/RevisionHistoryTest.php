@@ -312,6 +312,20 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorNotExists('.history-article .post-toc');
     }
 
+    public function testTitleOnlyRestoreKeepsStoredBlockSettingsUnchanged(): void
+    {
+        $this->login();
+        $editor = self::getContainer()->get(PageEditor::class);
+        $document = $this->document('News');
+        $document['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => ['layout' => 'list']]];
+        $page = $editor->save(bin2hex(random_bytes(16)), 0, 'First title', 'news', $document);
+        $editor->save($page->id, $page->version, 'Second title', 'news', $document);
+        $this->browser->request('GET', $this->url($page->id));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '.history-restore .history-field');
+        self::assertSelectorTextSame('.history-restore h3', 'Title');
+    }
+
     public function testRestoreSubmitsCsrfProtectedFormAndLeavesPublishedVersionUntouched(): void
     {
         $this->login();

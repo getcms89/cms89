@@ -7,6 +7,7 @@ namespace Cms89\Cms\History\Application;
 use Cms89\Cms\Content\Contracts\DocumentFormat;
 use Cms89\Cms\Content\Contracts\SeoMetadata;
 use Cms89\Cms\Content\Contracts\SidebarPreference;
+use Cms89\Cms\Shared\JsonValue;
 
 final readonly class RevisionComparison
 {
@@ -31,7 +32,7 @@ final readonly class RevisionComparison
         foreach ($labels as $key => $label) {
             $changed = 'seo' === $key
                 ? !SeoMetadata::matches($before['seo'] ?? [], $after['seo'] ?? [])
-                : ($before[$key] ?? null) !== ($after[$key] ?? null);
+                : !JsonValue::equals($before[$key] ?? null, $after[$key] ?? null);
             if ($changed) {
                 $changes[] = $label;
             }
@@ -265,13 +266,12 @@ final readonly class RevisionComparison
     private function layout(array $document): string
     {
         $lines = [];
-        $offset = 0;
-        $visit = function (array $node, int $depth = 0) use (&$visit, &$lines, &$offset): void {
+        $visit = function (array $node, int $depth = 0, int $offset = 0) use (&$visit, &$lines): void {
             if ('text' === $node['type']) {
                 $start = $offset + 1;
                 $offset += mb_strlen($node['text']);
                 if ([] !== ($node['marks'] ?? [])) {
-                    $lines[] = str_repeat('  ', $depth).sprintf('Text styling (characters %d-%d): ', $start, $offset).implode(', ', array_map(
+                    $lines[] = str_repeat('  ', $depth).sprintf('Text styling (block characters %d-%d): ', $start, $offset).implode(', ', array_map(
                         fn (array $mark): string => $this->label($mark['type']).([] !== ($mark['attrs'] ?? []) ? ' ('.$this->describe($mark['attrs']).')' : ''),
                         $node['marks'],
                     ));
@@ -290,8 +290,12 @@ final readonly class RevisionComparison
                 }
                 $lines[] = str_repeat('  ', $depth).$description;
             }
+            // Positions are relative to the containing block. Earlier edits should
+            // not shift the displayed styling of every later paragraph.
+            $position = 0;
             foreach ($node['content'] ?? [] as $child) {
-                $visit($child, $depth + 1);
+                $visit($child, $depth + 1, $position);
+                $position += 'hardBreak' === $child['type'] ? 1 : mb_strlen($child['text'] ?? '');
             }
         };
         $visit($document);
@@ -302,6 +306,10 @@ final readonly class RevisionComparison
     /** @param array<array-key, mixed> $values */
     private function describe(array $values): string
     {
+        // Database JSON objects can arrive in a different key order. Preserve list positions.
+        if (!array_is_list($values)) {
+            ksort($values);
+        }
         $parts = [];
         foreach ($values as $key => $value) {
             $label = is_string($key) ? $this->label($key).': ' : '';

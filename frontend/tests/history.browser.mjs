@@ -38,6 +38,10 @@ test('dismissing a restore clears permission to skip unavailable assignments and
         () => page.getByRole('button', { name: 'Cancel' }).click(),
         () => page.keyboard.press('Escape'),
         () => page.mouse.click(2, 2),
+        async () => {
+            await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+            assert.equal(await page.locator('#restore-preview input').isChecked(), false);
+        },
     ]) {
         await checkbox.check();
         assert.ok(await page.locator('#restore-preview').evaluate((panel) => panel.scrollTop > 0));
@@ -232,6 +236,49 @@ test('early and late thumbnail failures leave the remaining slideshow and lightb
     await dialog.getByRole('button', { name: 'Next image' }).click();
     await dialog.getByAltText('Last').waitFor();
     assert.equal(await dialog.locator('strong').innerText(), 'Image 2 of 2');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Next slide' }).click();
+    await page.locator('.gallery-item img[alt="Last"]').waitFor();
+});
+
+test('a missing original advances the lightbox and is removed only once', async (t) => {
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const page = await historyPage(
+        t,
+        '<article class="history-article"><figure class="content-gallery" data-gallery-layout="slideshow"><div class="gallery-items">' +
+            ['First', 'Missing', 'Last']
+                .map(
+                    (alt) =>
+                        '<figure class="gallery-item"><a href="https://example.test/' +
+                        alt +
+                        '.svg"><img loading="lazy" alt="' +
+                        alt +
+                        '" src="' +
+                        pixel +
+                        '"></a></figure>',
+                )
+                .join('') +
+            '</div></figure></article>',
+    );
+    await page.route('https://example.test/*.svg', (route) =>
+        route.request().url().endsWith('Missing.svg')
+            ? route.fulfill({ status: 404 })
+            : route.fulfill({
+                  contentType: 'image/svg+xml',
+                  body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
+              }),
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    const missing = await page.getByAltText('Missing').elementHandle();
+    await page.getByAltText('First').click();
+    const dialog = page.locator('dialog');
+    await dialog.getByRole('button', { name: 'Next image' }).click();
+    await dialog.getByAltText('Last').waitFor();
+    await missing.evaluate((img) => img.dispatchEvent(new Event('error')));
+    assert.equal(await page.getByText('Image unavailable · Missing').count(), 1);
+    assert.equal(await dialog.locator('strong').innerText(), 'Image 2 of 2');
+    await dialog.getByRole('button', { name: 'Previous image' }).click();
+    await dialog.getByAltText('First').waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.locator('.gallery-item img[alt="Last"]').waitFor();

@@ -14,6 +14,7 @@ use Cms89\Cms\Content\Application\PageQueries;
 use Cms89\Cms\Content\Contracts\EditorPage;
 use Cms89\Cms\Content\Contracts\PageEditor;
 use Cms89\Cms\History\Application\RevisionQueries;
+use Cms89\Cms\History\Contracts\RevisionRecorder;
 use Cms89\Cms\History\Domain\RevisionRepository;
 use Cms89\Cms\Identity\Application\ManageUsers;
 use Cms89\Cms\Media\Contracts\MediaLibrary;
@@ -64,6 +65,30 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorTextContains('.history-field.changed', 'Changed');
         self::assertSelectorNotExists('.history-detail iframe');
         self::assertInputValueSame('restore_revision[version]', '2');
+    }
+
+    public function testPostHistoryRendersFiftyLargeFormattedDocuments(): void
+    {
+        $this->login();
+        $id = bin2hex(random_bytes(16));
+        $nodes = [];
+        foreach (range(1, 1300) as $index) {
+            $nodes[] = ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => "Sample paragraph $index.", 'marks' => [['type' => 'bold']]],
+            ]];
+        }
+        self::getContainer()->get(PostEditor::class)->save($id, 0, 'Post', 'post', ['version' => 1, 'type' => 'doc', 'content' => $nodes]);
+        $snapshot = self::getContainer()->get(RevisionQueries::class)->current('post', $id)->snapshot;
+        $recorder = self::getContainer()->get(RevisionRecorder::class);
+        foreach (range(2, 50) as $version) {
+            $snapshot['title'] = "Post $version";
+            $recorder->capture('post', $id, $version, $snapshot);
+        }
+
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(50, '.history-version');
+        self::assertSelectorTextContains('.history-values', 'Post 50');
     }
 
     public function testPostHistoryFindsTheLastDifferentSaveAndKeepsTheComparisonTarget(): void

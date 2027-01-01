@@ -26,6 +26,17 @@ for (const panel of document.querySelectorAll('dialog.history-panel')) {
     });
 }
 
+// Back can restore a submitted dialog, including permission to discard assignments.
+window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    for (const panel of document.querySelectorAll('.history-panel')) {
+        panel.close?.();
+        panel.querySelector('form')?.reset();
+    }
+    const consent = document.querySelector('.history-restore input[name="restore_revision[skipUnavailable]"]');
+    if (consent) consent.checked = false;
+});
+
 // Browsers can consider a link visible even when the sticky toolbar covers it.
 const toolbar = document.querySelector('.history-toolbar');
 toolbar?.closest('.history-detail').addEventListener('focusin', (event) => {

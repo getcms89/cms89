@@ -10,6 +10,7 @@ use Cms89\Cms\History\Contracts\RevisionReader;
 use Cms89\Cms\History\Contracts\RevisionRestorePreview;
 use Cms89\Cms\History\Contracts\RevisionView;
 use Cms89\Cms\History\Domain\Revision;
+use Cms89\Cms\History\Domain\RevisionEntry;
 use Cms89\Cms\History\Domain\RevisionRepository;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
@@ -55,10 +56,11 @@ final readonly class RevisionQueries implements RevisionReader
         return $source instanceof RevisionRestorePreview ? $source->previewRestore($current, $snapshot) : $snapshot;
     }
 
-    private function view(Revision $revision): RevisionView
+    private function view(Revision|RevisionEntry $revision): RevisionView
     {
         return new RevisionView(
-            $revision->id, $revision->contentVersion, $revision->snapshot,
+            $revision->id, $revision->contentVersion,
+            $revision instanceof RevisionEntry ? $revision->encodedSnapshot : $revision->snapshot,
             $revision->status, $revision->actorId, $revision->createdAt,
         );
     }

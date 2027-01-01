@@ -127,11 +127,12 @@ final class HistoryController extends AbstractController
         $authors = $this->usernames->forIds(array_values(array_filter(array_column($revisions, 'actorId'))));
         $timeline = [];
         $position = 0;
+        $newerSnapshot = $revisions[0]->snapshot ?? null;
         foreach ($revisions as $index => $revision) {
             if ($revision === $selected) {
                 $position = $index;
             }
-            $older = $revisions[$index + 1] ?? null;
+            $olderSnapshot = $revisions[$index + 1]->snapshot ?? null;
             // When browsing onto the target, keep the same pair and swap sides.
             $compare = $baseline?->id;
             if ($revision->version === $target->version) {
@@ -140,9 +141,10 @@ final class HistoryController extends AbstractController
             $timeline[$revision->id] = [
                 'compare' => $compare,
                 'author' => null === $revision->actorId ? 'Author not recorded' : ($authors[$revision->actorId] ?? 'Unknown author'),
-                'summary' => $older ? $this->comparison->summary($older->snapshot, $revision->snapshot)
+                'summary' => null !== $olderSnapshot ? $this->comparison->summary($olderSnapshot, $newerSnapshot)
                     : (1 === $revision->version ? 'First save' : 'Oldest saved version'),
             ];
+            $newerSnapshot = $olderSnapshot;
         }
         $restoreChanges = [];
 
@@ -181,9 +183,10 @@ final class HistoryController extends AbstractController
     ): FormInterface {
         $id = $current->id;
         $revisionId = $selected->id;
+        $snapshot = $selected->snapshot;
 
         return $this->createForm(RestoreRevisionType::class, ['version' => (string) $current->version, 'confirmation' => $confirmation], [
-            'missing_assignments' => $selected->snapshot !== $current->withoutUnavailableAssignments($selected->snapshot),
+            'missing_assignments' => $snapshot !== $current->withoutUnavailableAssignments($snapshot),
             'action' => $this->generateUrl('admin_history_restore', ['type' => $type, 'id' => $id, 'revisionId' => $revisionId, ...$back->parameters()]),
             'csrf_token_id' => 'restore_revision_'.$revisionId,
         ]);

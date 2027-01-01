@@ -81,11 +81,12 @@
         {% if view == 'preview' %}
             {% import '@cms/document.html.twig' as rich %}
             {% import '@blog/public/_reading_tools.html.twig' as reading_ui %}
-            {% set reading = type == 'post' ? post_reading(selected.snapshot.document, {showToc: selected.snapshot.reading.showToc ?? false}) : {document: selected.snapshot.document, outline: []} %}
+            {% set preview = selected.snapshot %}
+            {% set reading = type == 'post' ? post_reading(preview.document, {showToc: preview.reading.showToc ?? false}) : {document: preview.document, outline: []} %}
             <article class="history-article">
-                {% if selected.snapshot.showTitle ?? true %}<h2>{{ selected.snapshot.title }}</h2>{% endif %}
-                {% if selected.snapshot.featuredImage|default(null) %}
-                    {% include '@blog/public/_featured_image.html.twig' with {featured_image: selected.snapshot.featuredImage} only %}
+                {% if preview.showTitle ?? true %}<h2>{{ preview.title }}</h2>{% endif %}
+                {% if preview.featuredImage|default(null) %}
+                    {% include '@blog/public/_featured_image.html.twig' with {featured_image: preview.featuredImage} only %}
                 {% endif %}
                 {{ reading_ui.toc(reading.outline) }}
                 <div class="rich-document">{{ rich.node(reading.document, {mediaPreview: true, historyPreview: true, linkedImages: linked_images}) }}</div>

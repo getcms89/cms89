@@ -69,10 +69,12 @@ final readonly class RevisionComparison
      */
     public function highlighted(array $before, array $after, array $valueLabels): array
     {
-        $fields = $this->compare($before, $after, $valueLabels);
+        [$fields, $separator] = $this->project($before, $after, $valueLabels);
         foreach ($fields as $index => $field) {
             if ($field['changed']) {
-                $fields[$index]['parts'] = TextChanges::between($field['before'], $field['after']);
+                $fields[$index]['parts'] = TextChanges::between(
+                    $field['before'], $field['after'], 'Content' === $field['label'] ? $separator : null,
+                );
             }
         }
 
@@ -106,6 +108,19 @@ final readonly class RevisionComparison
      */
     public function compare(array $before, array $after, array $valueLabels = []): array
     {
+        return $this->project($before, $after, $valueLabels)[0];
+    }
+
+    /**
+     * @param array<string, mixed>                 $before
+     * @param array<string, mixed>                 $after
+     * @param array<string, array<string, string>> $valueLabels
+     *
+     * @return array{list<array{label: string, before: string, after: string, changed: bool}>, ?string}
+     */
+    private function project(array $before, array $after, array $valueLabels): array
+    {
+        $separator = null;
         if (array_key_exists('sidebar', $before) || array_key_exists('sidebar', $after)) {
             $before['sidebar'] ??= [];
             $after['sidebar'] ??= [];
@@ -141,8 +156,9 @@ final readonly class RevisionComparison
                 while (isset($lines[$boundary])) {
                     $boundary .= '─';
                 }
-                $left['Content'] = implode("\n".$boundary."\n", $oldBlocks);
-                $right['Content'] = implode("\n".$boundary."\n", $newBlocks);
+                $separator = "\n".$boundary."\n";
+                $left['Content'] = implode($separator, $oldBlocks);
+                $right['Content'] = implode($separator, $newBlocks);
             }
         }
         $oldSeries = $before['reading']['seriesId'] ?? null;
@@ -168,7 +184,7 @@ final readonly class RevisionComparison
             ];
         }
 
-        return $rows;
+        return [$rows, $separator];
     }
 
     /**

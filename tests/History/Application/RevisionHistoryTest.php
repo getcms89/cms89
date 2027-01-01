@@ -179,6 +179,48 @@ final class RevisionHistoryTest extends KernelTestCase
         $parts = array_column($fields, null, 'label')['Content']['parts'];
         self::assertSame(['added', 'same'], array_column($parts, 'kind'));
         self::assertSame(800, substr_count($parts[1]['text'], 'Unchanged words.'));
+
+        $after = $before;
+        $after['document']['content'][799] = $this->document('Late edit')['content'][0];
+        array_splice($after['document']['content'], 5, 0, [
+            $this->document('First insertion')['content'][0],
+            $this->document('Second insertion')['content'][0],
+        ]);
+        foreach ([[$before, $after], [$after, $before]] as [$from, $to]) {
+            $fields = (new RevisionComparison($this->documents))->highlighted($from, $to, []);
+            $content = array_column($fields, null, 'label')['Content'];
+            $runs = ['same' => '', 'before' => '', 'after' => ''];
+            foreach ($content['parts'] as $part) {
+                if ('same' === $part['kind']) {
+                    $runs['same'] .= $part['text'];
+                }
+                if ('added' !== $part['kind']) {
+                    $runs['before'] .= $part['text'];
+                }
+                if ('removed' !== $part['kind']) {
+                    $runs['after'] .= $part['text'];
+                }
+            }
+            self::assertSame(799, substr_count($runs['same'], 'Unchanged words.'));
+            self::assertSame($content['before'], $runs['before']);
+            self::assertSame($content['after'], $runs['after']);
+        }
+    }
+
+    public function testBlankBlocksDoNotAnchorUnrelatedParagraphs(): void
+    {
+        $separator = "\n── Block ──\n";
+        $before = ["one\ntwo"];
+        foreach (range(1, 600) as $index) {
+            $before[] = "Paragraph $index words.";
+            $before[] = '';
+        }
+        $after = $before;
+        $after[1197] = 'Changed';
+        array_splice($after, 5, 0, ['First', '', 'Second', '']);
+        $parts = TextChanges::between(implode($separator, $before), implode($separator, $after), $separator);
+        $same = array_filter($parts, static fn (array $part): bool => 'same' === $part['kind']);
+        self::assertSame(599, substr_count(implode('', array_column($same, 'text')), ' words.'));
     }
 
     public function testWhitespaceInCodeDoesNotIncludeDisplayIndentation(): void
@@ -490,6 +532,45 @@ final class RevisionHistoryTest extends KernelTestCase
 
         self::assertSame('Private page', $this->pageEditor->get($page->id)->title);
         self::assertCount(1, $this->records->forContent('page', $page->id));
+    }
+
+    public function testTimelineKeepsOnlyTheRequestedDocumentsDecoded(): void
+    {
+        $page = $this->pageEditor->save(bin2hex(random_bytes(16)), 0, 'Page', 'page', $this->document('Current'));
+        $nodes = [];
+        foreach (range(1, 1300) as $index) {
+            $nodes[] = ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => "Sample paragraph $index.", 'marks' => [['type' => 'bold']]],
+            ]];
+        }
+        $document = $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => $nodes]);
+        foreach (range(2, 51) as $version) {
+            $this->recorder->capture('page', $page->id, $version, ['title' => "Page $version", 'document' => $document]);
+        }
+        $before = memory_get_usage();
+        $versions = $this->history->list('page', $page->id);
+        self::assertCount(50, $versions);
+        foreach ($versions as $revision) {
+            self::assertCount(1300, $revision->snapshot['document']['content']);
+        }
+        self::assertLessThan(32 * 1024 * 1024, memory_get_usage() - $before);
+    }
+
+    public function testRestorePreviewAppliesCurrentDefaultsToSeededBlogBlocks(): void
+    {
+        $page = $this->pageEditor->save(bin2hex(random_bytes(16)), 0, 'Blog', 'blog', $this->document('Current'));
+        $legacy = $this->document('Welcome');
+        $legacy['content'][] = ['type' => 'dynamicBlock', 'attrs' => ['name' => 'blog.posts', 'settings' => [
+            'layout' => 'list', 'columns' => 3, 'pageSize' => 10, 'showImage' => true, 'showExcerpt' => true, 'showDate' => true,
+        ]]];
+        $this->recorder->capture('page', $page->id, 2, ['title' => 'Blog', 'slug' => 'blog', 'document' => $legacy]);
+        $page = $this->pageEditor->save($page->id, $page->version, 'Blog', 'blog', $this->document('Updated'));
+        $page = $this->pageEditor->save($page->id, $page->version, 'Blog', 'blog', $this->document('Latest'));
+        [$current, $versions] = $this->history->overview('page', $page->id);
+        $preview = $this->history->restoreSnapshot('page', $current, $versions[1]);
+        self::assertNotSame($legacy, $preview['document']);
+        $restored = ($this->restore)('page', $page->id, $versions[1]->id, $page->version, confirmation: RestoreRevision::fingerprint($preview, $current));
+        self::assertSame($preview['document'], $restored->snapshot['document']);
     }
 
     public function testHistoryRetainsFiftyImmutableVersionsPerDocument(): void

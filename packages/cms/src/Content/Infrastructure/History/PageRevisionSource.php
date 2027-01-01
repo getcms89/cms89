@@ -45,6 +45,11 @@ final readonly class PageRevisionSource implements RevisionSource, RevisionResto
 
     public function previewRestore(RevisionDocument $current, array $snapshot): array
     {
+        try {
+            $snapshot['document'] = $this->editor->validateDocument($snapshot['document']);
+        } catch (UserFacingError) {
+            // Keep obsolete blocks reviewable. Saving still requires a valid document.
+        }
         $snapshot['sidebar'] = $this->restorableSidebar($current->id, $snapshot) ?? $current->snapshot['sidebar'];
 
         return $snapshot;

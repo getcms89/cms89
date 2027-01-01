@@ -88,6 +88,12 @@
             frame.style.setProperty('--rotated-width', image.naturalHeight + 'px');
             frame.style.setProperty('--rotated-height', image.naturalWidth + 'px');
         });
+        image.addEventListener('error', () => {
+            const data = active?.images[active.index];
+            if (dialog.open && data && image.src === data.source && image.complete && !image.naturalWidth) {
+                data.unavailable?.();
+            }
+        });
         const zoom = button(labels.actual, labels.actual, () => {
             const enlarged = viewport.classList.toggle('is-enlarged');
             zoom.textContent = enlarged ? labels.fit : labels.actual;
@@ -210,11 +216,12 @@
                 const thumbnail = item.querySelector('img');
                 if (!thumbnail) continue;
                 const unavailable = () => {
+                    const slide = items.indexOf(item);
+                    if (slide < 0) return;
                     const warning = document.createElement('p');
                     warning.className = 'history-live';
                     warning.textContent = thumbnail.alt ? 'Image unavailable · ' + thumbnail.alt : 'Image unavailable';
                     gallery.before(warning);
-                    const slide = items.indexOf(item);
                     const index = images.findIndex((image) => item.contains(image.link));
                     items.splice(slide, 1);
                     item.remove();
@@ -236,6 +243,8 @@
                     if (!items.length) gallery.hidden = true;
                     else refreshSlides?.(slide);
                 };
+                const data = images.find((image) => item.contains(image.link));
+                if (data) data.unavailable = unavailable;
                 if (thumbnail.complete && !thumbnail.naturalWidth) unavailable();
                 else thumbnail.addEventListener('error', unavailable, { once: true });
             }

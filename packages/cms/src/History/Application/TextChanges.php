@@ -16,29 +16,48 @@ final class TextChanges
     // Shared across paragraphs so many unrelated replacements cannot trigger quadratic scans.
     private int $remainingSearch = 1000000;
 
-    /** @return list<array{kind: string, text: string}> */
-    public static function between(string $from, string $to): array
+    private function __construct(private readonly ?string $marker)
     {
-        $diff = new self();
+    }
+
+    /** @return list<array{kind: string, text: string}> */
+    public static function between(string $from, string $to, ?string $separator = null): array
+    {
+        $diff = new self(null === $separator ? null : trim($separator));
         if (str_starts_with($to, $from)) {
             $diff->append('same', $from);
             $diff->append('added', substr($to, strlen($from)));
         } elseif (str_starts_with($from, $to)) {
             $diff->append('same', $to);
             $diff->append('removed', substr($from, strlen($to)));
+        } elseif (null !== $separator) {
+            // Keep each separator attached to its block so it cannot anchor unrelated edits.
+            $diff->compare(self::blocks($from, $separator), self::blocks($to, $separator), 'blocks');
         } else {
             // Keep line endings on their paragraphs so either input can be reconstructed exactly.
-            $diff->compare(preg_split('/(?<=\n)/', $from), preg_split('/(?<=\n)/', $to), true);
+            $diff->compare(preg_split('/(?<=\n)/', $from), preg_split('/(?<=\n)/', $to), 'lines');
         }
 
         return $diff->parts;
     }
 
+    /** @return list<string> */
+    private static function blocks(string $text, string $separator): array
+    {
+        $blocks = explode($separator, $text);
+        for ($i = 0; $i < count($blocks) - 1; ++$i) {
+            $blocks[$i] .= $separator;
+        }
+
+        return $blocks;
+    }
+
     /**
-     * @param list<string> $a
-     * @param list<string> $b
+     * @param 'blocks'|'lines'|'words' $level
+     * @param list<string>             $a
+     * @param list<string>             $b
      */
-    private function compare(array $a, array $b, bool $paragraphs): void
+    private function compare(array $a, array $b, string $level): void
     {
         $endA = count($a);
         $endB = count($b);
@@ -47,7 +66,8 @@ final class TextChanges
             --$endA;
             --$endB;
         }
-        while ($i < $endA && $j < $endB && count($this->parts) < self::MAX_PARTS - 7) {
+        // Reserve the final replacement and suffix at all three nesting levels.
+        while ($i < $endA && $j < $endB && count($this->parts) < self::MAX_PARTS - 10) {
             if ($a[$i] === $b[$j]) {
                 $this->append('same', $a[$i++]);
                 ++$j;
@@ -59,7 +79,9 @@ final class TextChanges
             $stopA = min($i + self::LOOKAHEAD, $endA);
             $stopB = min($j + self::LOOKAHEAD, $endB);
             for ($k = $j; $k < $stopB; ++$k) {
-                if ('' !== trim($b[$k])) {
+                // Empty paragraphs contain just the display marker.
+                $anchor = trim($b[$k]);
+                if ('' !== $anchor && $anchor !== $this->marker) {
                     $next[$b[$k]] ??= $k;
                 }
             }
@@ -76,14 +98,16 @@ final class TextChanges
             }
             $left = implode('', array_slice($a, $i, $stopA - $i));
             $right = implode('', array_slice($b, $j, $stopB - $j));
-            if ($paragraphs && '' !== $left && '' !== $right) {
+            if ('blocks' === $level && '' !== $left && '' !== $right) {
+                $this->compare(preg_split('/(?<=\n)/', $left), preg_split('/(?<=\n)/', $right), 'lines');
+            } elseif ('lines' === $level && '' !== $left && '' !== $right) {
                 // Long, unbroken text (including scripts without spaces) needs finer anchors.
                 $unbroken = '/[\p{L}\p{M}\p{N}_]{65}/u';
                 $pattern = preg_match($unbroken, $left) || preg_match($unbroken, $right)
                     ? '/\X/u' : '/[\p{L}\p{M}\p{N}_]+|\s+|./u';
                 preg_match_all($pattern, $left, $wordsA);
                 preg_match_all($pattern, $right, $wordsB);
-                $this->compare($wordsA[0], $wordsB[0], false);
+                $this->compare($wordsA[0], $wordsB[0], 'words');
             } else {
                 $this->append('removed', $left);
                 $this->append('added', $right);
@@ -131,7 +155,7 @@ final class TextChanges
         if ($a[$i] !== $b[$j]) {
             return false;
         }
-        if (strlen($a[$i]) >= 32) {
+        if (strlen($a[$i]) >= 32 && trim($a[$i]) !== $this->marker) {
             return true;
         }
 

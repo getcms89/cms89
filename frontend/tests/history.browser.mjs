@@ -285,7 +285,38 @@ test('early and late thumbnail failures leave the remaining slideshow and lightb
     await page.locator('.gallery-item img[alt="Last"]').waitFor();
 });
 
-async function slideshowPage(t, names) {
+test('one surviving history slide retains the full image without a lightbox', async (t) => {
+    const slide =
+        '<figure class="gallery-item"><img alt="Portrait" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></figure>';
+    const page = await historyPage(
+        t,
+        '<article class="history-article">' +
+            [slide, slide + slide]
+                .map(
+                    (items) =>
+                        '<figure class="content-gallery" data-gallery-layout="slideshow" data-gallery-lightbox="false" data-columns="4"><div class="gallery-items">' +
+                        items +
+                        '</div></figure>',
+                )
+                .join('') +
+            '</article>',
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.locator('.gallery-item img').last().dispatchEvent('error');
+    assert.equal(await page.locator('.gallery-item img').count(), 2);
+    for (const image of await page.locator('.gallery-item img').all()) {
+        assert.ok(
+            await image.evaluate(
+                (img) =>
+                    getComputedStyle(img).objectFit === 'contain' &&
+                    img.clientWidth === img.closest('.gallery-items').clientWidth,
+            ),
+        );
+    }
+    assert.equal(await page.locator('.gallery-controls:visible').count(), 0);
+});
+
+async function slideshowPage(t, names, caption = '') {
     const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
     const page = await historyPage(
         t,
@@ -299,7 +330,9 @@ async function slideshowPage(t, names) {
                         alt +
                         '" src="' +
                         pixel +
-                        '"></a></figure>',
+                        '"></a><figcaption>' +
+                        caption +
+                        '</figcaption></figure>',
                 )
                 .join('') +
             '</div></figure></article>',
@@ -367,6 +400,25 @@ test('a missing original advances the lightbox and is removed only once', async 
     await page.getByText('Image unavailable · Missing').waitFor();
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.locator('.gallery-item img[alt="Last"]').waitFor();
+});
+
+test('missing original notice stays visible above long captions on mobile', async (t) => {
+    const page = await slideshowPage(t, ['First', 'Missing', 'Last'], 'Long caption. '.repeat(35));
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.getByAltText('First').click();
+    const dialog = page.locator('dialog[open]');
+    const next = dialog.getByRole('button', { name: 'Next image' });
+    await next.click();
+    await dialog.getByAltText('Last').waitFor();
+    assert.ok(await dialog.evaluate((el) => el.scrollTop > 0));
+    const box = await dialog.boundingBox();
+    const warning = await dialog.getByText('Image unavailable · Image 2 of 2').boundingBox();
+    assert.ok(warning.y >= box.y && warning.y + warning.height <= box.y + box.height);
+    assert.ok(await next.evaluate((button) => document.activeElement === button));
+    await dialog.getByRole('button', { name: 'Actual size' }).click();
+    const header = await dialog.locator('.gallery-lightbox-header').boundingBox();
+    const image = await dialog.getByAltText('Last').boundingBox();
+    assert.ok(image.y >= header.y + header.height && image.y + image.height <= box.y + box.height);
 });
 
 test('losing the final navigation buttons keeps focus in the lightbox', async (t) => {

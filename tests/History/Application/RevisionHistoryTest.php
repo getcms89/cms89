@@ -347,6 +347,51 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
     }
 
+    public function testRepeatedSentencesKeepUnchangedDestinationsTogether(): void
+    {
+        $prefix = 'At this station take a picture of the ';
+        $destinations = explode(' ', 'bridge town boats castle statue forest church square mayor cathedral lake school park canal river stadium palace gardens tower fort');
+        $sentences = static fn (array $names): string => $prefix.implode('. '.$prefix, $names);
+        $before = $sentences($destinations);
+        array_splice($destinations, 1, 0, ['street', 'garden', 'market']);
+        array_splice($destinations, -3);
+        $after = $sentences($destinations);
+        $parts = TextChanges::between($before, $after);
+        self::assertSame(['same', 'added', 'same', 'removed'], array_column($parts, 'kind'));
+        self::assertStringStartsWith('town', $parts[2]['text']);
+        self::assertStringEndsWith('palace', $parts[2]['text']);
+        self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+    }
+
+    public function testHardBreakAndLiteralNewlineAreDistinct(): void
+    {
+        $paragraph = static fn (string $first, string $last): array => ['document' => ['type' => 'doc', 'version' => 1, 'content' => [
+            ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => $first], ['type' => 'hardBreak'], ['type' => 'text', 'text' => $last],
+            ]],
+        ]]];
+        $fields = (new RevisionComparison($this->documents))->highlighted($paragraph("red\ngreen", 'blue'), $paragraph('red', "green\nblue"), []);
+        $layout = array_column($fields, null, 'label')['Block layout and formatting'];
+        self::assertTrue($layout['changed']);
+        self::assertStringContainsString('Hard Break (line 2)', $layout['before']);
+        self::assertStringContainsString('Hard Break (line 1)', $layout['after']);
+    }
+
+    public function testLinkMovingToAnInsertedWordOfTheSameLengthIsVisible(): void
+    {
+        $linked = static fn (string $label, string $rest): array => ['document' => ['type' => 'doc', 'version' => 1, 'content' => [
+            ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => $label, 'marks' => [['type' => 'link', 'attrs' => ['href' => '/terms']]]],
+                ['type' => 'text', 'text' => $rest],
+            ]],
+        ]]];
+        $fields = (new RevisionComparison($this->documents))->highlighted($linked('terms', ' apply.'), $linked('these', ' terms apply.'), []);
+        $layout = array_column($fields, null, 'label')['Block layout and formatting'];
+        self::assertTrue($layout['changed']);
+        self::assertStringContainsString('“terms”', $layout['before']);
+        self::assertStringContainsString('“these”', $layout['after']);
+    }
+
     public function testBalancedInsertionsAndDeletionsKeepRepeatedPhrasesAligned(): void
     {
         foreach ([['flour', 'sugar', 'oats', 'cream'], array_map(static fn (int $i): string => "ingredient$i", range(1, 796))] as $ingredients) {

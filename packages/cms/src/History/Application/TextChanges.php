@@ -128,11 +128,17 @@ final class TextChanges
             // common words inside it suggest a misleading series of replacements.
             if ($stopA > $i && $stopB > $j) {
                 $noAnchor = $stopA === min($i + self::LOOKAHEAD, $endA) && $stopB === min($j + self::LOOKAHEAD, $endB);
-                // Insertions and deletions can cancel out in the total length.
-                // Keep a strong local run, otherwise look for one in either direction.
-                if ($noAnchor || !$this->matchingRun($a, $stopA, $endA, $b, $stopB, $endB, false)) {
+                // A long repeated prefix can still be a weak match. Require a
+                // competing passage to preserve substantially more consecutive tokens.
+                $localRun = 0;
+                while (!$noAnchor && $stopA + $localRun < $endA && $stopB + $localRun < $endB
+                    && $a[$stopA + $localRun] === $b[$stopB + $localRun]) {
+                    ++$localRun;
+                }
+                $minimum = $noAnchor ? 4 : max(16, 2 * $localRun);
+                if ($noAnchor || $minimum <= min($endA - $i, $endB - $j)) {
                     $localGap = $noAnchor ? null : abs(($endB - $stopB) - ($endA - $stopA));
-                    [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $localGap) ?? [$stopA, $stopB];
+                    [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $localGap, $minimum) ?? [$stopA, $stopB];
                 }
             }
             $left = implode('', array_slice($a, $i, $stopA - $i));
@@ -236,7 +242,7 @@ final class TextChanges
      *
      * @return array{int, int}|null
      */
-    private function longMatch(array $a, int $i, int $endA, array $b, int $j, int $endB, ?int $localGap): ?array
+    private function longMatch(array $a, int $i, int $endA, array $b, int $j, int $endB, ?int $localGap, int $minimum): ?array
     {
         $noAnchor = null === $localGap;
         $gap = ($endB - $j) - ($endA - $i);
@@ -246,11 +252,11 @@ final class TextChanges
             // If skipping tokens does not improve the length balance, require
             // at least as much unchanged text as we skip to justify the jump.
             $skip = !$noAnchor && abs($gap - $offset) >= $localGap ? $offset : 0;
-            if ($j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor, $skip)) {
+            if ($j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor, max($minimum, $skip))) {
                 return [$i, $j + $offset];
             }
             $skip = !$noAnchor && abs($gap + $offset) >= $localGap ? $offset : 0;
-            if ($i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor, $skip)) {
+            if ($i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor, max($minimum, $skip))) {
                 return [$i + $offset, $j];
             }
         }
@@ -262,7 +268,7 @@ final class TextChanges
      * @param list<string> $a
      * @param list<string> $b
      */
-    private function matchingRun(array $a, int $i, int $endA, array $b, int $j, int $endB, bool $noAnchor, int $skip = 0): bool
+    private function matchingRun(array $a, int $i, int $endA, array $b, int $j, int $endB, bool $noAnchor, int $minimum): bool
     {
         if ($a[$i] !== $b[$j]) {
             return false;
@@ -271,7 +277,6 @@ final class TextChanges
             return true;
         }
 
-        $minimum = $noAnchor ? 4 : max(16, $skip);
         if ($i + $minimum > $endA || $j + $minimum > $endB) {
             return false;
         }

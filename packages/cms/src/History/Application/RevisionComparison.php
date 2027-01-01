@@ -129,19 +129,22 @@ final readonly class RevisionComparison
         if (SeoMetadata::matches($before['seo'] ?? [], $after['seo'] ?? [])) {
             $after['seo'] = $before['seo'] ?? [];
         }
-        // Keep distinct terms identifiable even when only some of the assignments change.
+        // A restore can introduce just one of several identically named entries.
+        // Show its slug even when the other side has no assignment.
         $ids = array_unique([...($before['taxonomyIds'] ?? []), ...($after['taxonomyIds'] ?? [])]);
         $labels = [];
         foreach ($ids as $id) {
             $labels[$id] = $valueLabels['taxonomyIds'][$id] ?? 'Unavailable topic ('.substr($id, 0, 8).')';
-        }
-        // A literal name can itself look like a disambiguated label. Use slugs for
-        // the entire comparison when names collide, so the final suffix is unique.
-        if (count(array_unique($labels)) !== count($labels)) {
-            foreach ($labels as $id => $label) {
-                $valueLabels['taxonomyIds'][$id] = $label.' ('.($valueLabels['taxonomySlugs'][$id] ?? $id).')';
+            if (isset($valueLabels['taxonomySlugs'][$id])) {
+                $labels[$id] .= ' ('.$valueLabels['taxonomySlugs'][$id].')';
             }
         }
+        if (count(array_unique($labels)) !== count($labels)) {
+            foreach ($labels as $id => $label) {
+                $labels[$id] = $label.' ('.$id.')';
+            }
+        }
+        $valueLabels['taxonomyIds'] = $labels;
         [$oldLayout, $newLayout] = $this->layouts($before['document'], $after['document']);
         $left = $this->fields($before, $valueLabels, $oldLayout);
         $right = $this->fields($after, $valueLabels, $newLayout);
@@ -168,10 +171,10 @@ final readonly class RevisionComparison
         if ($oldSeries !== $newSeries && ($left['Series'] ?? null) === ($right['Series'] ?? null)) {
             // Different series may share a title, including the literal title "None".
             if (null !== $oldSeries) {
-                $left['Series'] .= ' ('.($valueLabels['seriesSlugs'][$oldSeries] ?? $oldSeries).')';
+                $left['Series'] .= ' ('.$oldSeries.')';
             }
             if (null !== $newSeries) {
-                $right['Series'] .= ' ('.($valueLabels['seriesSlugs'][$newSeries] ?? $newSeries).')';
+                $right['Series'] .= ' ('.$newSeries.')';
             }
         }
         $rows = [];
@@ -208,6 +211,9 @@ final readonly class RevisionComparison
         if (array_key_exists('excerpt', $snapshot)) {
             $seriesId = $snapshot['reading']['seriesId'] ?? null;
             $fields['Series'] = null === $seriesId ? 'None' : ($valueLabels['series'][$seriesId] ?? 'Unavailable series ('.substr($seriesId, 0, 8).')');
+            if (null !== $seriesId && isset($valueLabels['seriesSlugs'][$seriesId])) {
+                $fields['Series'] .= ' ('.$valueLabels['seriesSlugs'][$seriesId].')';
+            }
             $fields['Show table of contents'] = ($snapshot['reading']['showToc'] ?? false) ? 'Yes' : 'No';
             $fields['Excerpt'] = $snapshot['excerpt'];
             $fields['Featured image'] = null === ($snapshot['featuredImage'] ?? null) ? 'None' : $this->describe($snapshot['featuredImage']);
@@ -334,15 +340,19 @@ final readonly class RevisionComparison
             $block = '';
             $offset = 0;
             $styled = false;
+            $lineNumber = 1;
             foreach ($node['content'] ?? [] as $child) {
                 if ('text' !== $child['type']) {
                     $visit($child, $depth + 1);
                     if ('hardBreak' === $child['type']) {
+                        // Literal newlines collapse in HTML. Record which line ends in a real break.
+                        $lines[array_key_last($lines)] .= ' (line '.$lineNumber++.')';
                         ++$offset;
                         $block .= "\n";
                     }
                     continue;
                 }
+                $lineNumber += substr_count($child['text'], "\n");
                 $start = $offset + 1;
                 $offset += grapheme_strlen($child['text']);
                 if ([] !== ($child['marks'] ?? [])) {
@@ -356,6 +366,10 @@ final readonly class RevisionComparison
                     $runs[$bytes + strlen($block)] = [
                         'line' => count($lines), 'text' => $child['text'], 'style' => $style, 'position' => $position, 'prefix' => $prefix,
                     ];
+                    // An inserted link label can occupy exactly the old label's range.
+                    if (in_array('link', array_column($child['marks'], 'type'), true)) {
+                        $position .= ', “'.str_replace("\n", '↵', $child['text']).'”';
+                    }
                     $lines[] = $prefix.$position.'): '.$style;
                 }
                 $block .= $child['text'];

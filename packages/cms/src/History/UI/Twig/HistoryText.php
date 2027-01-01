@@ -24,7 +24,8 @@ final class HistoryText
             return preg_replace_callback('/[\p{Cf}\p{Z}\p{M}]/u', static fn (array $match): string => sprintf('[U+%04X]', mb_ord($match[0])), strtr($text, $markers));
         }
 
-        return strtr($text, $markers);
+        // Directional controls also affect visible text within the same edit.
+        return preg_replace_callback('/\p{Bidi_Control}/u', static fn (array $match): string => sprintf('[U+%04X]', mb_ord($match[0])), strtr($text, $markers));
     }
 
     /** @return array{string, string, string} */

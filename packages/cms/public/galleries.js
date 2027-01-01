@@ -96,6 +96,8 @@
             }
         });
         const zoom = button(labels.actual, labels.actual, () => {
+            // The sticky failure notice keeps zoom available even below the image.
+            if (active?.notice) dialog.scrollTop = 0;
             const enlarged = viewport.classList.toggle('is-enlarged');
             zoom.textContent = enlarged ? labels.fit : labels.actual;
             zoom.setAttribute('aria-label', zoom.textContent);
@@ -153,6 +155,7 @@
     function showLightbox(index, notice = '') {
         if (!active || !lightbox) return;
         active.notice = notice;
+        lightbox.dialog.classList.toggle('has-gallery-notice', Boolean(notice));
         active.index = (index + active.images.length) % active.images.length;
         const data = active.images[active.index];
         lightbox.viewport.classList.remove('is-enlarged');
@@ -270,8 +273,10 @@
                 else thumbnail.addEventListener('error', unavailable, { once: true });
             }
         }
-        if (gallery.dataset.galleryLayout !== 'slideshow' || items.length < 2) continue;
+        if (gallery.dataset.galleryLayout !== 'slideshow') continue;
+        if (items.length < 2 && !gallery.closest('.history-article')) continue;
         gallery.classList.add('is-gallery-slideshow');
+        if (items.length < 2) continue;
         gallery.setAttribute('role', 'region');
         gallery.setAttribute('aria-roledescription', 'carousel');
         gallery.setAttribute('aria-label', labels.slideshow);

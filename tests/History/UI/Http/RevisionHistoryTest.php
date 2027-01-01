@@ -234,6 +234,28 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSame(3, self::getContainer()->get(PostEditor::class)->get($id)->version);
     }
 
+    public function testRestoreFromUnassignedDraftIdentifiesDuplicateNames(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(ManageTaxonomy::class);
+        $local = $terms->save(null, 'category', 'News', 'local');
+        $terms->save(null, 'category', 'News', 'world');
+        $series = self::getContainer()->get(ManageSeries::class);
+        $summer = $series->save(null, 0, 'Newsletter', 'summer', '');
+        $series->save(null, 0, 'Newsletter', 'winter', '');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Text'), taxonomyIds: [$local->id], reading: ['seriesId' => $summer['id']]);
+        $posts->save($id, 1, 'Notes', 'notes', $this->document('Text'), taxonomyIds: [], reading: []);
+        $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertResponseIsSuccessful();
+        foreach (['.history-values del', '.history-result ins'] as $selector) {
+            $labels = $this->browser->getCrawler()->filter($selector)->extract(['_text']);
+            self::assertContains('Newsletter (summer)', $labels);
+            self::assertContains('Category: News (local)', $labels);
+        }
+    }
+
     public function testSameTitleSeriesReassignmentAppearsInComparisonAndRestore(): void
     {
         $this->login();
@@ -446,14 +468,17 @@ final class RevisionHistoryTest extends WebTestCase
         $this->login();
         $posts = self::getContainer()->get(PostEditor::class);
         $id = bin2hex(random_bytes(16));
-        $posts->save($id, 0, 'Notes', 'notes', $this->document("hello world 🇩🇪\nnext line"));
-        $posts->save($id, 1, 'Notes', 'notes', $this->document("hello\u{200b}\u{200e} world 🇩🇰\nnext\u{00a0}line"));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document("hello world 🇩🇪\nnext line Plan AB CD"));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document("hello\u{200b}\u{200e} world 🇩🇰\nnext\u{00a0}line Plan A\u{200E}B C\u{202E}D 👩‍💻"));
         $this->browser->request('GET', '/admin/history/post/'.$id);
         self::assertResponseIsSuccessful();
         foreach (['.history-values', '.history-result'] as $selector) {
             self::assertSelectorTextContains($selector, '[ZWSP]');
             self::assertSelectorTextContains($selector, '[NBSP]');
             self::assertSelectorTextContains($selector, '[U+200E]');
+            self::assertSelectorTextContains($selector, 'A[U+200E]B');
+            self::assertSelectorTextContains($selector, 'C[U+202E]D');
+            self::assertSelectorTextContains($selector, '👩‍💻');
             self::assertSelectorTextContains($selector, '🇩🇪');
             self::assertSelectorTextContains($selector, '🇩🇰');
         }

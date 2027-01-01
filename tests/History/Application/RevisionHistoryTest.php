@@ -373,6 +373,20 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame('same', $parts[2]['kind']);
     }
 
+    public function testDistantRepeatedSentenceDoesNotOverrideLocalEdits(): void
+    {
+        $sentence = 'The museum is open every day from May to October.';
+        $stops = implode(' ', array_map(static fn (int $i): string => "Stop $i.", range(1, 1000)));
+        $middle = substr($sentence, 3)." $stops $sentence Tickets are ";
+        $before = 'The'.$middle.'free.';
+        foreach (['Our', 'Our new'] as $opening) {
+            $after = $opening.$middle.'paid.';
+            $parts = TextChanges::between($before, $after);
+            self::assertSame(['The', $opening, $middle, 'free', 'paid', '.'], array_column($parts, 'text'));
+            self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+        }
+    }
+
     public function testChangesDoNotSeparateGraphemeClusters(): void
     {
         foreach ([['🇩🇪', '🇩🇰'], ['👍', '👍🏽'], ['➡', '➡️'], ['👨‍👩‍👧‍👦', '👨‍👩‍👧'], ['e', "e\u{301}"]] as [$from, $to]) {
@@ -747,6 +761,57 @@ final class RevisionHistoryTest extends KernelTestCase
         $fields = array_column($comparison->highlighted($before, $after, []), null, 'label');
         self::assertTrue($fields['Block layout and formatting']['changed']);
         self::assertStringContainsString('Underline', $fields['Block layout and formatting']['after']);
+    }
+
+    public function testShiftedStyledParagraphsKeepOneSharedAlignment(): void
+    {
+        $nodes = [];
+        foreach (range(1, 110) as $index) {
+            $nodes[] = ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => "Section $index. ".str_repeat(0 === $index % 2 ? 'red apple ' : 'blue lemon ', 160), 'marks' => [['type' => 'bold']]],
+            ]];
+        }
+        $before = $after = ['document' => $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => $nodes])];
+        array_unshift($after['document']['content'], $this->document('Introduction')['content'][0]);
+        $fields = (new RevisionComparison($this->documents))->highlighted($before, $after, []);
+        foreach (['Content', 'Block layout and formatting'] as $field) {
+            $parts = array_column($fields, null, 'label')[$field]['parts'];
+            self::assertSame(['added', 'same'], array_column($parts, 'kind'));
+        }
+    }
+
+    public function testEqualByteLengthPrefixesCanShiftTheSameStyledWord(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        foreach ([['été ', 'salut '], ['hey ', '猫 '], ['👍🏽', '12345678']] as [$old, $new]) {
+            $before = ['document' => $this->document($old)];
+            $before['document']['content'][0]['content'][] = ['type' => 'text', 'text' => 'Paris', 'marks' => [['type' => 'bold']]];
+            $after = $before;
+            $after['document']['content'][0]['content'][0]['text'] = $new;
+            foreach ([[$before, $after], [$after, $before]] as [$left, $right]) {
+                $fields = array_column($comparison->highlighted($left, $right, []), 'changed', 'label');
+                self::assertTrue($fields['Content']);
+                self::assertFalse($fields['Block layout and formatting']);
+            }
+        }
+    }
+
+    public function testVisibleDiffLimitDoesNotHideMatchingInlineStyles(): void
+    {
+        $nodes = [];
+        foreach (range(1, 800) as $index) {
+            $nodes[] = ['type' => 'paragraph', 'content' => [
+                ['type' => 'text', 'text' => 'été '],
+                ['type' => 'text', 'text' => "Term $index", 'marks' => [['type' => 'bold']]],
+            ]];
+        }
+        $before = $after = ['document' => $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => $nodes])];
+        foreach (array_keys($nodes) as $index) {
+            $after['document']['content'][$index]['content'][0]['text'] = 'salut ';
+        }
+        $fields = array_column((new RevisionComparison($this->documents))->highlighted($before, $after, []), null, 'label');
+        self::assertLessThanOrEqual(1024, count($fields['Content']['parts']));
+        self::assertFalse($fields['Block layout and formatting']['changed']);
     }
 
     public function testMovingFormattingBetweenIdenticalWordsChangesTheLayout(): void

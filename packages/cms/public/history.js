@@ -36,7 +36,7 @@ for (const panel of document.querySelectorAll('dialog.history-panel')) {
         panel.querySelector('form').reset();
         panel.showModal();
         panel.scrollTop = 0;
-        panel.querySelector('input:checked')?.scrollIntoView({ block: 'nearest' });
+        panel.querySelector('input:checked')?.closest('label')?.scrollIntoView({ block: 'nearest' });
     });
     for (const close of panel.querySelectorAll('[data-history-close]')) {
         close.addEventListener('click', () => panel.close());

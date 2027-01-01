@@ -16,7 +16,7 @@ final class TextChanges
     // Shared across paragraphs so many unrelated replacements cannot trigger quadratic scans.
     private int $remainingSearch = 1000000;
 
-    private function __construct(private readonly ?string $marker)
+    private function __construct(private readonly ?string $marker, private readonly int $partLimit = self::MAX_PARTS)
     {
     }
 
@@ -41,12 +41,21 @@ final class TextChanges
         return $diff->parts;
     }
 
-    /** @return list<array{kind: string, text: string}> */
-    public static function inlineChanges(string $from, string $to): array
+    /**
+     * Align whole text blocks before inspecting changed passages. One comparison
+     * bounds both the search and the number of runs across the entire document.
+     *
+     * @param list<string> $from
+     * @param list<string> $to
+     *
+     * @return list<array{kind: string, text: string}>
+     */
+    public static function inlineChanges(array $from, array $to): array
     {
-        // A style boundary can occur inside a word or in text without spaces.
-        $diff = new self(null);
-        $diff->compare(grapheme_str_split($from), grapheme_str_split($to), 'words');
+        // These internal ranges are never rendered. Allow two replacements per
+        // paired block without spending the visible diff's entire DOM budget.
+        $diff = new self(null, self::MAX_PARTS + 6 * min(count($from), count($to)));
+        $diff->compare($from, $to, 'inline');
 
         return $diff->parts;
     }
@@ -93,9 +102,9 @@ final class TextChanges
     }
 
     /**
-     * @param 'blocks'|'lines'|'words' $level
-     * @param list<string>             $a
-     * @param list<string>             $b
+     * @param 'blocks'|'inline'|'lines'|'words' $level
+     * @param list<string>                      $a
+     * @param list<string>                      $b
      */
     private function compare(array $a, array $b, string $level): void
     {
@@ -107,7 +116,7 @@ final class TextChanges
             --$endB;
         }
         // Reserve the final replacement and suffix at all three nesting levels.
-        while ($i < $endA && $j < $endB && count($this->parts) < self::MAX_PARTS - 10) {
+        while ($i < $endA && $j < $endB && count($this->parts) < $this->partLimit - 10) {
             if ($a[$i] === $b[$j]) {
                 $this->append('same', $a[$i++]);
                 ++$j;
@@ -119,12 +128,19 @@ final class TextChanges
             // common words inside it suggest a misleading series of replacements.
             if ($stopA > $i && $stopB > $j) {
                 $noAnchor = $stopA === min($i + self::LOOKAHEAD, $endA) && $stopB === min($j + self::LOOKAHEAD, $endB);
-                [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $noAnchor) ?? [$stopA, $stopB];
+                // A distant copy of the same sentence must not displace a strong local
+                // match. Only consider gaps that improve the remaining length balance.
+                $imbalance = ($endB - $stopB) - ($endA - $stopA);
+                if ($noAnchor || (0 !== $imbalance && !$this->matchingRun($a, $stopA, $endA, $b, $stopB, $endB, false))) {
+                    [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $noAnchor ? null : abs($imbalance)) ?? [$stopA, $stopB];
+                }
             }
             $left = implode('', array_slice($a, $i, $stopA - $i));
             $right = implode('', array_slice($b, $j, $stopB - $j));
             if ('blocks' === $level && '' !== $left && '' !== $right) {
                 $this->compare(preg_split('/(?<=\n)/', $left), preg_split('/(?<=\n)/', $right), 'lines');
+            } elseif ('inline' === $level && '' !== $left && '' !== $right) {
+                $this->compare(grapheme_str_split($left), grapheme_str_split($right), 'words');
             } elseif ('lines' === $level && '' !== $left && '' !== $right) {
                 // Long, unbroken text (including scripts without spaces) needs finer anchors.
                 $unbroken = '/[\p{L}\p{M}\p{N}_]{65}/u';
@@ -220,15 +236,17 @@ final class TextChanges
      *
      * @return array{int, int}|null
      */
-    private function longMatch(array $a, int $i, int $endA, array $b, int $j, int $endB, bool $noAnchor): ?array
+    private function longMatch(array $a, int $i, int $endA, array $b, int $j, int $endB, ?int $localGap): ?array
     {
-        $limit = max($endA - $i, $endB - $j);
+        $noAnchor = null === $localGap;
+        $gap = ($endB - $j) - ($endA - $i);
+        $limit = $noAnchor ? max($endA - $i, $endB - $j) : abs($gap) + $localGap;
         for ($offset = $noAnchor ? self::LOOKAHEAD : 1; $offset < $limit && $this->remainingSearch > 0; ++$offset) {
             --$this->remainingSearch;
-            if ($j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor)) {
+            if (($noAnchor || abs($gap - $offset) < $localGap) && $j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor)) {
                 return [$i, $j + $offset];
             }
-            if ($i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor)) {
+            if (($noAnchor || abs($gap + $offset) < $localGap) && $i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor)) {
                 return [$i + $offset, $j];
             }
         }

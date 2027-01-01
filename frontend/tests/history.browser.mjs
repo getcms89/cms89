@@ -142,6 +142,37 @@ test('comparison stays modal and discards unsubmitted choices', async (t) => {
     assert.ok(await page.getByLabel('Current').isChecked());
 });
 
+test('reopening a long comparison list reveals the entire selected version label', async (t) => {
+    const choices = Array.from(
+        { length: 49 },
+        (_, i) =>
+            '<label><input type="radio" name="compare" ' +
+            (i === 5 ? 'checked' : '') +
+            '><span>Version ' +
+            (49 - i) +
+            ' · Dec 30, 12:00:00<small>Alexandra · Content, Title +2</small></span></label>',
+    ).join('');
+    const page = await historyPage(
+        t,
+        '<button aria-controls="compare-picker">Compare</button>' +
+            '<dialog class="history-panel" id="compare-picker"><button data-history-close>Close</button><form><fieldset><legend>Compare version 50 with</legend>' +
+            '<div class="history-options">' +
+            choices +
+            '</div></fieldset><button>Apply</button></form></dialog>',
+    );
+    await page.setViewportSize({ width: 320, height: 568 });
+    const open = page.getByText('Compare', { exact: true });
+    const list = page.locator('.history-options');
+    for (let i = 0; i < 2; i++) {
+        await open.click();
+        const bounds = await list.boundingBox();
+        const selected = await list.locator('label:has(:checked)').boundingBox();
+        assert.ok(selected.y >= bounds.y - 1 && selected.y + selected.height <= bounds.y + bounds.height + 1);
+        await list.evaluate((nav) => (nav.scrollTop = nav.scrollHeight));
+        await page.keyboard.press('Escape');
+    }
+});
+
 test('history lightbox toggles between fitted and actual size', async (t) => {
     const page = await historyPage(
         t,
@@ -271,6 +302,40 @@ async function slideshowPage(t, names) {
     await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
     return page;
 }
+
+test('removing a broken image renumbers localized links and preserves descriptive labels', async (t) => {
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const page = await historyPage(
+        t,
+        '<article class="history-article"><figure class="content-gallery" data-gallery-layout="slideshow" data-gallery-labels="{&quot;openImage&quot;:&quot;Agrandir l’image %index%&quot;}"><div class="gallery-items">' +
+            [1, 2, 3, 4]
+                .map(
+                    (i) =>
+                        '<figure class="gallery-item"><a href="https://example.test/' +
+                        i +
+                        '.svg" ' +
+                        (i === 3
+                            ? 'aria-label="Agrandir Paris"'
+                            : 'data-gallery-numbered aria-label="Agrandir l’image ' + i + '"') +
+                        '><img alt="' +
+                        (i === 3 ? 'Paris' : '') +
+                        '" src="' +
+                        pixel +
+                        '"></a></figure>',
+                )
+                .join('') +
+            '</div></figure></article>',
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.locator('.gallery-item img').first().dispatchEvent('error');
+    const links = page.locator('.gallery-item a');
+    assert.deepEqual(await links.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))), [
+        'Agrandir l’image 1',
+        'Agrandir Paris',
+        'Agrandir l’image 3',
+    ]);
+    assert.equal(await page.locator('.gallery-controls span').innerText(), 'Image 1 of 3');
+});
 
 test('a missing original advances the lightbox and is removed only once', async (t) => {
     const page = await slideshowPage(t, ['First', 'Missing', 'Last']);

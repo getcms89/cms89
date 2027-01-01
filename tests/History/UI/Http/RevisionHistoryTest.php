@@ -277,7 +277,7 @@ final class RevisionHistoryTest extends WebTestCase
         $image = ['src' => '/media/images/'.$asset->id, 'alt' => 'The garden'];
         $missing = ['src' => '/media/images/'.str_repeat('c', 64).'.png', 'alt' => 'Removed'];
         $document['content'][] = ['type' => 'image', 'attrs' => $image];
-        $document['content'][] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('b', 32), 'layout' => 'slideshow', 'lightbox' => true, 'images' => [$image, $missing, [...$image, 'alt' => 'Second slide']]]];
+        $document['content'][] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('b', 32), 'layout' => 'slideshow', 'lightbox' => true, 'images' => [$image, $missing, [...$image, 'alt' => '']]]];
         $document['content'][] = ['type' => 'gallery', 'attrs' => ['galleryId' => str_repeat('d', 32), 'images' => [$missing]]];
         $posts->save($id, 0, 'First title', 'garden', $document, featuredImage: $image, reading: ['showToc' => true]);
         $posts->save($id, 1, 'Second title', 'garden', $this->document('Later text'));
@@ -298,6 +298,8 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSelectorTextContains('.history-article .history-live', 'otherwise these saved references');
         self::assertSelectorCount(1, '.history-article .content-gallery');
         self::assertSelectorCount(2, '.history-article .gallery-item');
+        self::assertSelectorExists('.history-article a[data-gallery-numbered][aria-label="Open image 2"]');
+        self::assertSelectorExists('.history-article .gallery-item a:not([data-gallery-numbered])[aria-label="Open The garden"]');
         self::assertSelectorNotExists('.history-article [alt="Removed"]');
         self::assertSelectorExists('.history-article .content-gallery img[alt="The garden"]');
         self::assertSelectorExists('.history-article .post-toc a[href="#section-flowers"]');

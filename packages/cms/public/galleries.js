@@ -12,6 +12,7 @@
         next: 'Next →',
         nextImage: 'Next image',
         position: 'Image %index% of %total%',
+        openImage: 'Open image %index%',
         slideshow: 'Image slideshow',
         previousSlide: 'Previous slide',
         nextSlide: 'Next slide',
@@ -232,6 +233,14 @@
                     const index = images.findIndex((image) => item.contains(image.link));
                     items.splice(slide, 1);
                     item.remove();
+                    items.slice(slide).forEach((remaining, offset) => {
+                        remaining
+                            .querySelector('a[data-gallery-numbered]')
+                            ?.setAttribute(
+                                'aria-label',
+                                labels.openImage.replace('%index%', String(slide + offset + 1)),
+                            );
+                    });
                     if (!items.length) gallery.hidden = true;
                     else refreshSlides?.(slide);
                     // The viewer may have advanced independently of the visible slide.

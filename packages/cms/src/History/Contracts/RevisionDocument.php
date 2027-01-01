@@ -19,6 +19,28 @@ final readonly class RevisionDocument
     /**
      * @param array<string, mixed> $snapshot
      *
+     * @return array<string, array<string, array{?string, ?string}>>
+     */
+    public function assignmentLabels(array $snapshot): array
+    {
+        $labels = $this->valueLabels;
+        $assignments = [];
+        foreach ([$this->snapshot, $snapshot] as $side) {
+            foreach ($side['taxonomyIds'] ?? [] as $id) {
+                $assignments['topics'][$id] = [$labels['taxonomyIds'][$id] ?? null, $labels['taxonomySlugs'][$id] ?? null];
+            }
+            $series = $side['reading']['seriesId'] ?? null;
+            if (null !== $series) {
+                $assignments['series'][$series] = [$labels['series'][$series] ?? null, $labels['seriesSlugs'][$series] ?? null];
+            }
+        }
+
+        return $assignments;
+    }
+
+    /**
+     * @param array<string, mixed> $snapshot
+     *
      * @return array<string, mixed>
      */
     public function withoutUnavailableAssignments(array $snapshot): array

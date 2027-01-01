@@ -468,8 +468,8 @@ final class RevisionHistoryTest extends WebTestCase
         $this->login();
         $posts = self::getContainer()->get(PostEditor::class);
         $id = bin2hex(random_bytes(16));
-        $posts->save($id, 0, 'Notes', 'notes', $this->document("hello world 🇩🇪\nnext line Plan AB CD"));
-        $posts->save($id, 1, 'Notes', 'notes', $this->document("hello\u{200b}\u{200e} world 🇩🇰\nnext\u{00a0}line Plan A\u{200E}B C\u{202E}D 👩‍💻"));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document("hello world 🇩🇪\nnext line Plan AB CD EF GH IJ KL"));
+        $posts->save($id, 1, 'Notes', 'notes', $this->document("hello\u{200b}\u{200e} world 🇩🇰\nnext\u{00a0}line Plan A\u{200E}B C\u{202E}D E\u{200D}F G\u{200C}H I\u{2063}J K\u{2061}L 👩‍💻 می‌روم"));
         $this->browser->request('GET', '/admin/history/post/'.$id);
         self::assertResponseIsSuccessful();
         foreach (['.history-values', '.history-result'] as $selector) {
@@ -478,7 +478,9 @@ final class RevisionHistoryTest extends WebTestCase
             self::assertSelectorTextContains($selector, '[U+200E]');
             self::assertSelectorTextContains($selector, 'A[U+200E]B');
             self::assertSelectorTextContains($selector, 'C[U+202E]D');
-            self::assertSelectorTextContains($selector, '👩‍💻');
+            foreach (['E[ZWJ]F', 'G[ZWNJ]H', 'I[U+2063]J', 'K[U+2061]L', 'می‌روم', '👩‍💻'] as $expected) {
+                self::assertSelectorTextContains($selector, $expected);
+            }
             self::assertSelectorTextContains($selector, '🇩🇪');
             self::assertSelectorTextContains($selector, '🇩🇰');
         }

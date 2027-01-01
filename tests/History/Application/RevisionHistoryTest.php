@@ -7,12 +7,15 @@ namespace App\Tests\History\Application;
 use App\Tests\Support\CreatesDocuments;
 use App\Tests\Support\TestDatabase;
 use Cms89\Cms\Blog\Application\EditPosts;
+use Cms89\Cms\Blog\Application\ManageSeries;
 use Cms89\Cms\Blog\Application\PostQueries;
 use Cms89\Cms\Blog\Contracts\Event\PostDeleted;
+use Cms89\Cms\Blog\Domain\Series;
 use Cms89\Cms\Blog\Domain\TaxonomyTerm;
 use Cms89\Cms\Blog\Infrastructure\History\PostRevisionSource;
 use Cms89\Cms\Blog\Infrastructure\Media\PostMediaReferences;
 use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrinePostRepository;
+use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineSeries;
 use Cms89\Cms\Blog\Infrastructure\Persistence\DoctrineTaxonomyRepository;
 use Cms89\Cms\Blog\Infrastructure\Persistence\PostTaxonomyReferences;
 use Cms89\Cms\Blog\Infrastructure\Persistence\TaxonomyDirectory;
@@ -45,6 +48,7 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 
 final class RevisionHistoryTest extends KernelTestCase
 {
@@ -105,11 +109,12 @@ final class RevisionHistoryTest extends KernelTestCase
             taxonomies: new PostTaxonomyReferences($connection), history: $this->recorder, identity: $identity, events: $events,
         );
         $taxonomy = new TaxonomyDirectory(new DoctrineTaxonomyRepository($this->em, new RetiredVersions($this->em->getConnection())));
-        $this->postEditor = new EditPosts($this->posts, $this->documents, $taxonomy);
+        $series = new ManageSeries(new DoctrineSeries($this->em, new RetiredVersions($connection)), new AsciiSlugger());
+        $this->postEditor = new EditPosts($this->posts, $this->documents, $taxonomy, $series);
         $urls = self::getContainer()->get(UrlGeneratorInterface::class);
         $sources = new RegisteredRevisionSources([
             new PageRevisionSource($this->pageEditor, $urls),
-            new PostRevisionSource($this->postEditor, $urls, $taxonomy),
+            new PostRevisionSource($this->postEditor, $this->em, $urls, $taxonomy, $series),
         ]);
         $this->restore = new RestoreRevision($this->records, $sources);
         $this->history = new RevisionQueries($this->records, $sources);
@@ -377,6 +382,26 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertStringContainsString('Hard Break (line 1)', $layout['after']);
     }
 
+    public function testFormattingMovingToAnInsertedWordOfTheSameLengthIsVisible(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        foreach (['strike', 'bold', 'italic', 'underline', 'code', 'subscript', 'superscript', 'highlight', 'textColor'] as $kind) {
+            $mark = ['type' => $kind, 'attrs' => ['tone' => 'blue']];
+            $phrase = function (string $word, string $suffix) use ($mark): array {
+                $document = $this->document('Please ');
+                $document['content'][0]['content'][] = ['type' => 'text', 'text' => $word, 'marks' => [$mark]];
+                $document['content'][0]['content'][] = ['type' => 'text', 'text' => $suffix];
+
+                return ['document' => $document];
+            };
+            $fields = $comparison->highlighted($phrase('renew', ' today.'), $phrase('never', ' renew today.'), []);
+            $layout = array_column($fields, null, 'label')['Block layout and formatting'];
+            self::assertTrue($layout['changed'], $kind);
+            self::assertStringContainsString('“renew”', $layout['before']);
+            self::assertStringContainsString('“never”', $layout['after']);
+        }
+    }
+
     public function testLinkMovingToAnInsertedWordOfTheSameLengthIsVisible(): void
     {
         $linked = static fn (string $label, string $rest): array => ['document' => ['type' => 'doc', 'version' => 1, 'content' => [
@@ -605,6 +630,45 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertNull($live->featuredImage);
         self::assertSame([], $live->taxonomyIds);
         self::assertSame('Category: Craft', $this->history->current('post', $post->id)->valueLabels['taxonomyIds'][$term->getId()]);
+    }
+
+    public function testRestoreRejectsRenamesAfterTheCatalogWasLoaded(): void
+    {
+        $term = new TaxonomyTerm('category', 'Garden', 'garden');
+        $series = new Series(bin2hex(random_bytes(16)), 'Journal', 'journal');
+        $this->em->persist($term);
+        $this->em->persist($series);
+        $this->em->flush();
+        $id = bin2hex(random_bytes(16));
+        $this->postEditor->save($id, 0, 'First', 'first', $this->document('First'), taxonomyIds: [$term->getId()], reading: ['seriesId' => $series->getId()]);
+        $revision = $this->history->list('post', $id)[0];
+        $this->postEditor->save($id, 1, 'Second', 'second', $this->document('Second'));
+
+        // A second identity map commits between form binding and the confirmed save.
+        $other = new EntityManager($this->em->getConnection(), $this->em->getConfiguration());
+        foreach (['category', 'series'] as $change) {
+            $current = $this->history->current('post', $id);
+            $confirmation = RestoreRevision::fingerprint($revision->snapshot, $current);
+            if ('category' === $change) {
+                $other->find(TaxonomyTerm::class, $term->getId())->revise('Finance', 'finance');
+            } else {
+                $other->find(Series::class, $series->getId())->revise('Journal', 'new-address', '', []);
+            }
+            $other->flush();
+            try {
+                ($this->restore)('post', $id, $revision->id, 2, confirmation: $confirmation);
+                self::fail('A cached assignment must not authorize the restore.');
+            } catch (RevisionConflict $e) {
+                self::assertSame(RevisionConflict::PREVIEW_CHANGED, $e->getMessage());
+            }
+            self::assertSame(2, $this->postEditor->get($id)->version);
+            self::assertCount(2, $this->history->list('post', $id));
+        }
+        $current = $this->history->current('post', $id);
+        self::assertSame('Category: Finance', $current->valueLabels['taxonomyIds'][$term->getId()]);
+        self::assertSame('new-address', $current->valueLabels['seriesSlugs'][$series->getId()]);
+        $restored = ($this->restore)('post', $id, $revision->id, 2, confirmation: RestoreRevision::fingerprint($revision->snapshot, $current));
+        self::assertSame(3, $restored->version);
     }
 
     public function testStaleRestoreCannotOverwriteANewerDraft(): void

@@ -169,6 +169,8 @@
         lightbox.caption.textContent = data.caption;
         lightbox.caption.hidden = !data.caption;
         updateLightboxControls();
+        // Keep the new image visible after navigating from below a long caption.
+        if (data.unavailable) lightbox.dialog.scrollTop = 0;
     }
     function updateLightboxControls() {
         const counter =
@@ -269,8 +271,20 @@
                 };
                 const data = images.find((image) => item.contains(image.link));
                 if (data) data.unavailable = unavailable;
-                if (thumbnail.complete && !thumbnail.naturalWidth) unavailable();
-                else thumbnail.addEventListener('error', unavailable, { once: true });
+                const retryOriginal = () => {
+                    // A failed resized variant says nothing about the original.
+                    const original = data?.source || thumbnail.dataset.galleryOriginal;
+                    if (!original || !item.isConnected || (thumbnail.currentSrc || thumbnail.src) === original) {
+                        unavailable();
+                        return;
+                    }
+                    thumbnail.addEventListener('error', unavailable, { once: true });
+                    thumbnail.loading = 'eager';
+                    thumbnail.removeAttribute('srcset');
+                    thumbnail.src = original;
+                };
+                if (thumbnail.complete && !thumbnail.naturalWidth) retryOriginal();
+                else thumbnail.addEventListener('error', retryOriginal, { once: true });
             }
         }
         if (gallery.dataset.galleryLayout !== 'slideshow') continue;

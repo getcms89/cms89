@@ -212,6 +212,37 @@ test('history lightbox toggles between fitted and actual size', async (t) => {
     assert.equal((await image.boundingBox()).width, fitted);
 });
 
+test('authored fragment links reveal every heading below the history toolbar', async (t) => {
+    const page = await historyPage(
+        t,
+        '<div class="history-toolbar"><button>Restore</button><nav class="history-modes">Changes</nav></div>' +
+            '<article class="history-article"><div class="rich-document">' +
+            [1, 2, 3, 4].map((level) => '<a href="#section-' + level + '">Heading ' + level + '</a>').join('') +
+            [1, 2, 3, 4]
+                .map(
+                    (level) =>
+                        '<div style="height:900px"></div><h' +
+                        level +
+                        ' id="section-' +
+                        level +
+                        '">FAQ</h' +
+                        level +
+                        '>',
+                )
+                .join('') +
+            '<div style="height:900px"></div></div></article>',
+    );
+    for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 700 });
+        for (const level of [1, 2, 3, 4]) {
+            await page.getByText('Heading ' + level).click();
+            const top = (await page.locator('#section-' + level).boundingBox()).y;
+            const bottom = await page.locator('.history-toolbar').evaluate((bar) => bar.getBoundingClientRect().bottom);
+            assert.ok(top >= bottom && top < 670);
+        }
+    }
+});
+
 test('long titles wrap and reverse tabbing keeps preview links below the sticky toolbar', async (t) => {
     const page = await historyPage(
         t,
@@ -263,10 +294,12 @@ test('early and late thumbnail failures leave the remaining slideshow and lightb
         </figure></article>`,
     );
     await page.route('https://example.test/*.svg', (route) =>
-        route.fulfill({
-            contentType: 'image/svg+xml',
-            body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
-        }),
+        /\/(0|2)\.svg$/.test(route.request().url())
+            ? route.fulfill({ status: 404 })
+            : route.fulfill({
+                  contentType: 'image/svg+xml',
+                  body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
+              }),
     );
     await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
     await page.getByText('Image unavailable · Bad').waitFor();
@@ -316,7 +349,7 @@ test('one surviving history slide retains the full image without a lightbox', as
     assert.equal(await page.locator('.gallery-controls:visible').count(), 0);
 });
 
-async function slideshowPage(t, names, caption = '') {
+async function slideshowPage(t, names, caption = '', missing = ['Missing']) {
     const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
     const page = await historyPage(
         t,
@@ -338,7 +371,12 @@ async function slideshowPage(t, names, caption = '') {
             '</div></figure></article>',
     );
     await page.route('https://example.test/*.svg', (route) =>
-        route.request().url().endsWith('Missing.svg')
+        missing.some((name) =>
+            route
+                .request()
+                .url()
+                .endsWith('/' + name + '.svg'),
+        )
             ? route.fulfill({ status: 404 })
             : route.fulfill({
                   contentType: 'image/svg+xml',
@@ -373,7 +411,9 @@ test('removing a broken image renumbers localized links and preserves descriptiv
             '</div></figure></article>',
     );
     await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.route('https://example.test/1.svg', (route) => route.fulfill({ status: 404 }));
     await page.locator('.gallery-item img').first().dispatchEvent('error');
+    await page.locator('.history-live').waitFor();
     const links = page.locator('.gallery-item a');
     assert.deepEqual(await links.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))), [
         'Agrandir l’image 1',
@@ -381,6 +421,21 @@ test('removing a broken image renumbers localized links and preserves descriptiv
         'Agrandir l’image 3',
     ]);
     assert.equal(await page.locator('.gallery-controls span').innerText(), 'Image 1 of 3');
+});
+
+test('a late thumbnail error retries the original without removing the open image', async (t) => {
+    const page = await slideshowPage(t, ['First', 'Second']);
+    const thumbnail = page.locator('.gallery-item img').first();
+    await page.route('https://example.test/preview.svg', (route) => route.fulfill({ status: 503 }));
+    await page.getByAltText('First').click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByAltText('First').evaluate((img) => img.decode());
+    await thumbnail.evaluate((img) => (img.srcset = 'https://example.test/preview.svg 1x'));
+    await page.waitForFunction(() => document.querySelector('.gallery-item img').currentSrc.endsWith('/First.svg'));
+    await thumbnail.evaluate((img) => img.decode());
+    assert.equal(await dialog.getByAltText('First').count(), 1);
+    assert.equal(await dialog.locator('strong').innerText(), 'Image 1 of 2');
+    assert.equal(await page.locator('.history-live').count(), 0);
 });
 
 test('a missing original advances the lightbox and is removed only once', async (t) => {
@@ -403,22 +458,33 @@ test('a missing original advances the lightbox and is removed only once', async 
 });
 
 test('missing original notice stays visible above long captions on mobile', async (t) => {
-    const page = await slideshowPage(t, ['First', 'Missing', 'Last'], 'Long caption. '.repeat(35));
+    const page = await slideshowPage(t, ['First', 'Missing', 'Last'], 'Example caption. '.repeat(58));
     await page.setViewportSize({ width: 320, height: 568 });
     await page.getByAltText('First').click();
     const dialog = page.locator('dialog[open]');
     const next = dialog.getByRole('button', { name: 'Next image' });
-    await next.click();
+    await next.focus();
+    await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await page.keyboard.press('Enter');
     await dialog.getByAltText('Last').waitFor();
-    assert.ok(await dialog.evaluate((el) => el.scrollTop > 0));
+    assert.equal(await dialog.evaluate((el) => el.scrollTop), 0);
     const box = await dialog.boundingBox();
+    const replacement = await dialog.getByAltText('Last').boundingBox();
+    assert.ok(replacement.y >= box.y && replacement.y < box.y + box.height);
     const warning = await dialog.getByText('Image unavailable · Image 2 of 2').boundingBox();
     assert.ok(warning.y >= box.y && warning.y + warning.height <= box.y + box.height);
     assert.ok(await next.evaluate((button) => document.activeElement === button));
+    const controls = await next.boundingBox();
+    assert.ok(controls.y >= box.y && controls.y + controls.height <= box.y + box.height);
     await dialog.getByRole('button', { name: 'Actual size' }).click();
     const header = await dialog.locator('.gallery-lightbox-header').boundingBox();
     const image = await dialog.getByAltText('Last').boundingBox();
     assert.ok(image.y >= header.y + header.height && image.y + image.height <= box.y + box.height);
+    await dialog.getByRole('button', { name: 'Fit image' }).click();
+    await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await page.keyboard.press('ArrowRight');
+    const first = await dialog.getByAltText('First').boundingBox();
+    assert.ok(first.y >= box.y && first.y < box.y + box.height);
 });
 
 test('losing the final navigation buttons keeps focus in the lightbox', async (t) => {
@@ -436,7 +502,7 @@ test('losing the final navigation buttons keeps focus in the lightbox', async (t
 });
 
 test('late thumbnail failures keep focus on a visible slide even after viewer navigation', async (t) => {
-    const page = await slideshowPage(t, ['First', 'Second', 'Third', 'Last']);
+    const page = await slideshowPage(t, ['First', 'Second', 'Third', 'Last'], '', ['First', 'Third']);
     const fail = (name) => page.locator('.gallery-item img[alt="' + name + '"]').dispatchEvent('error');
     await page.locator('.gallery-item a').first().focus();
     await fail('First');
@@ -444,7 +510,12 @@ test('late thumbnail failures keep focus on a visible slide even after viewer na
     await page.keyboard.press('Enter');
     await page.keyboard.press('End');
     await page.locator('dialog img[alt="Last"]').waitFor();
-    await fail('Second');
+    // Simulate both the thumbnail and its retry failing, even if the viewer cached the original.
+    await page.locator('.gallery-item img[alt="Second"]').evaluate((img) => {
+        img.dispatchEvent(new Event('error'));
+        img.dispatchEvent(new Event('error'));
+    });
+    await page.getByText('Image unavailable · Second').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('.gallery-item a:focus img[alt="Third"]').waitFor();
     await page.keyboard.press('ArrowRight');
@@ -452,6 +523,23 @@ test('late thumbnail failures keep focus on a visible slide even after viewer na
     await page.getByRole('button', { name: 'Next slide' }).focus();
     await fail('Third');
     await page.locator('.gallery-item a:focus img[alt="Last"]').waitFor();
+});
+
+test('a disabled lightbox still allows thumbnail recovery from the original', async (t) => {
+    const page = await historyPage(
+        t,
+        '<article class="history-article"><figure class="content-gallery" data-gallery-lightbox="false"><div class="gallery-items"><figure class="gallery-item"><img alt="Portrait" data-gallery-original="https://example.test/portrait.svg" src="data:image/gif;base64,AA=="></figure></div></figure></article>',
+    );
+    await page.route('https://example.test/portrait.svg', (route) =>
+        route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
+        }),
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.getByAltText('Portrait').evaluate((img) => img.decode());
+    assert.equal(await page.locator('.history-live').count(), 0);
+    assert.equal(await page.locator('.gallery-item a').count(), 0);
 });
 
 test('a slideshow without links returns focus to the warning when every thumbnail fails', async (t) => {

@@ -1952,6 +1952,12 @@ dialog.history-panel {
     white-space: pre-wrap;
     line-height: 1.8;
 }
+.gallery-lightbox .gallery-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: inherit;
+}
 .gallery-lightbox.has-gallery-notice .gallery-lightbox-header {
     position: sticky;
     top: 0;
@@ -1964,7 +1970,7 @@ dialog.history-panel {
     font-size: 1.08rem;
     line-height: 1.75;
 }
-.history-article .rich-document :is(h2, h3)[id] {
+.history-article .rich-document :is(h1, h2, h3, h4)[id] {
     scroll-margin-top: 11rem;
 }
 .history-article .post-toc {

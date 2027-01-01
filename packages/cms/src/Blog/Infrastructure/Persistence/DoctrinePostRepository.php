@@ -24,6 +24,7 @@ use Cms89\Cms\Shared\Error\UserFacingError;
 use Cms89\Cms\Shared\Persistence\SlugClaims;
 use Cms89\Cms\Shared\Persistence\VersionedWrite;
 use Cms89\Cms\Site\Contracts\PublishedUrlHistory;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -128,12 +129,12 @@ final readonly class DoctrinePostRepository implements PostRepository
         return $query;
     }
 
-    public function save(Post $post): void
+    public function save(Post $post, ?\Closure $checkAssignments = null): void
     {
         $claims = new SlugClaims('blog_posts', $post->getSlug(), $post->getPublishedSlug());
         try {
             $claims->acquire($this->locks);
-            $this->em->getConnection()->transactional(function () use ($post, $claims): void {
+            $this->em->getConnection()->transactional(function () use ($post, $claims, $checkAssignments): void {
                 if ($claims->belongsToAnother($this->em->getConnection(), $post->getId())) {
                     throw new DuplicateSlug();
                 }
@@ -154,6 +155,10 @@ final readonly class DoctrinePostRepository implements PostRepository
                 VersionedWrite::touch($this->em, $post, $post->getUpdatedAt());
                 $this->em->persist($post);
                 $this->em->flush();
+                // SQLite now holds the writer lock. Server databases also lock the reviewed rows.
+                if (null !== $checkAssignments) {
+                    $checkAssignments();
+                }
                 if ($previous !== $current) {
                     foreach (array_unique(array_filter([$previous, $current], static fn (?string $value): bool => null !== $value)) as $slug) {
                         $this->urls?->remember('/'.($this->address?->current() ?? BlogAddress::DEFAULT).'/'.$slug, 'blog', $post->getId());
@@ -174,6 +179,7 @@ final readonly class DoctrinePostRepository implements PostRepository
 
             throw match (true) {
                 $error instanceof UniqueConstraintViolationException => new DuplicateSlug(),
+                null !== $checkAssignments && $error instanceof RetryableException => new EditConflict(),
                 $error instanceof OptimisticLockException => new EditConflict(),
                 default => $error,
             };

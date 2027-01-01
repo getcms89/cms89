@@ -79,6 +79,7 @@ final readonly class EditPosts implements PostRevisionEditor
         array $taxonomyIds = [],
         ?array $seo = null,
         ?array $reading = null,
+        ?\Closure $checkAssignments = null,
     ): EditorPost {
         $document = $this->documents->normalize($document);
         $featuredImage = $this->validateFeaturedImage($featuredImage);
@@ -117,7 +118,7 @@ final readonly class EditPosts implements PostRevisionEditor
         if (null !== $reading) {
             $post->setReading($reading);
         }
-        $this->posts->save($post);
+        $this->posts->save($post, $checkAssignments);
 
         return PostViews::editor($post);
     }

@@ -34,7 +34,7 @@ final readonly class RestoreRevision
                 throw new RevisionConflict(RevisionConflict::PREVIEW_CHANGED);
             }
             if ($source instanceof RevisionRestorePreview) {
-                return $source->restorePreviewed($id, $version, $snapshot);
+                return $source->restorePreviewed($current, $snapshot);
             }
         }
 
@@ -45,18 +45,6 @@ final readonly class RestoreRevision
     public static function fingerprint(array $snapshot, RevisionDocument $current): string
     {
         // Bind both sides of the preview without invalidating it for unrelated catalog edits.
-        $labels = $current->valueLabels;
-        $assignments = [];
-        foreach ([$current->snapshot, $snapshot] as $side) {
-            foreach ($side['taxonomyIds'] ?? [] as $id) {
-                $assignments['topics'][$id] = [$labels['taxonomyIds'][$id] ?? null, $labels['taxonomySlugs'][$id] ?? null];
-            }
-            $series = $side['reading']['seriesId'] ?? null;
-            if (null !== $series) {
-                $assignments['series'][$series] = [$labels['series'][$series] ?? null, $labels['seriesSlugs'][$series] ?? null];
-            }
-        }
-
-        return hash('sha256', json_encode([$snapshot, $assignments], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([$snapshot, $current->assignmentLabels($snapshot)], JSON_THROW_ON_ERROR));
     }
 }

@@ -24,8 +24,12 @@ final class HistoryText
             return preg_replace_callback('/[\p{Cf}\p{Z}\p{M}]/u', static fn (array $match): string => sprintf('[U+%04X]', mb_ord($match[0])), strtr($text, $markers));
         }
 
-        // Directional controls also affect visible text within the same edit.
-        return preg_replace_callback('/\p{Bidi_Control}/u', static fn (array $match): string => sprintf('[U+%04X]', mb_ord($match[0])), strtr($text, $markers));
+        // Joiners inside emoji and shaping scripts are meaningful. Between Latin
+        // letters or digits they can hide an edit without changing the displayed word.
+        $visible = preg_replace_callback('/(?<=[\p{Latin}\p{N}])[\x{200c}\x{200d}]+(?=[\p{Latin}\p{N}])/u',
+            static fn (array $match): string => strtr($match[0], ["\u{200c}" => '[ZWNJ]', "\u{200d}" => '[ZWJ]']), strtr($text, $markers));
+
+        return preg_replace_callback('/[\p{Bidi_Control}\x{2061}-\x{2064}]/u', static fn (array $match): string => sprintf('[U+%04X]', mb_ord($match[0])), $visible);
     }
 
     /** @return array{string, string, string} */

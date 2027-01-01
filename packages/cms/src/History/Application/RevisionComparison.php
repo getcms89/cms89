@@ -366,10 +366,8 @@ final readonly class RevisionComparison
                     $runs[$bytes + strlen($block)] = [
                         'line' => count($lines), 'text' => $child['text'], 'style' => $style, 'position' => $position, 'prefix' => $prefix,
                     ];
-                    // An inserted link label can occupy exactly the old label's range.
-                    if (in_array('link', array_column($child['marks'], 'type'), true)) {
-                        $position .= ', “'.str_replace("\n", '↵', $child['text']).'”';
-                    }
+                    // A different word can occupy exactly the same styled range.
+                    $position .= ', “'.str_replace("\n", '↵', $child['text']).'”';
                     $lines[] = $prefix.$position.'): '.$style;
                 }
                 $block .= $child['text'];

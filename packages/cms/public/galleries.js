@@ -150,8 +150,9 @@
         document.body.append(dialog);
         return { dialog, title, close, image, frame, caption, previous, next, controls, viewport, zoom, labels };
     }
-    function showLightbox(index) {
+    function showLightbox(index, notice = '') {
         if (!active || !lightbox) return;
+        active.notice = notice;
         active.index = (index + active.images.length) % active.images.length;
         const data = active.images[active.index];
         lightbox.viewport.classList.remove('is-enlarged');
@@ -167,8 +168,9 @@
         updateLightboxControls();
     }
     function updateLightboxControls() {
-        lightbox.title.textContent =
+        const counter =
             active.images.length > 1 ? position(lightbox.labels, active.index + 1, active.images.length) : '';
+        lightbox.title.textContent = [active.notice, counter].filter(Boolean).join(' · ');
         if (active.images.length < 2 && lightbox.controls.contains(document.activeElement)) {
             lightbox.close.focus();
         }
@@ -253,7 +255,7 @@
                             if (!images.length) {
                                 lightbox.dialog.close();
                             } else {
-                                if (index === active.index) showLightbox(index);
+                                if (index === active.index) showLightbox(index, 'Image unavailable');
                                 else {
                                     if (index < active.index) active.index--;
                                     updateLightboxControls();

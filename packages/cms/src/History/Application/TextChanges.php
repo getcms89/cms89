@@ -128,11 +128,11 @@ final class TextChanges
             // common words inside it suggest a misleading series of replacements.
             if ($stopA > $i && $stopB > $j) {
                 $noAnchor = $stopA === min($i + self::LOOKAHEAD, $endA) && $stopB === min($j + self::LOOKAHEAD, $endB);
-                // A distant copy of the same sentence must not displace a strong local
-                // match. Only consider gaps that improve the remaining length balance.
-                $imbalance = ($endB - $stopB) - ($endA - $stopA);
-                if ($noAnchor || (0 !== $imbalance && !$this->matchingRun($a, $stopA, $endA, $b, $stopB, $endB, false))) {
-                    [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $noAnchor ? null : abs($imbalance)) ?? [$stopA, $stopB];
+                // Insertions and deletions can cancel out in the total length.
+                // Keep a strong local run, otherwise look for one in either direction.
+                if ($noAnchor || !$this->matchingRun($a, $stopA, $endA, $b, $stopB, $endB, false)) {
+                    $localGap = $noAnchor ? null : abs(($endB - $stopB) - ($endA - $stopA));
+                    [$stopA, $stopB] = $this->longMatch($a, $i, $endA, $b, $j, $endB, $localGap) ?? [$stopA, $stopB];
                 }
             }
             $left = implode('', array_slice($a, $i, $stopA - $i));
@@ -240,13 +240,17 @@ final class TextChanges
     {
         $noAnchor = null === $localGap;
         $gap = ($endB - $j) - ($endA - $i);
-        $limit = $noAnchor ? max($endA - $i, $endB - $j) : abs($gap) + $localGap;
+        $limit = max($endA - $i, $endB - $j);
         for ($offset = $noAnchor ? self::LOOKAHEAD : 1; $offset < $limit && $this->remainingSearch > 0; ++$offset) {
             --$this->remainingSearch;
-            if (($noAnchor || abs($gap - $offset) < $localGap) && $j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor)) {
+            // If skipping tokens does not improve the length balance, require
+            // at least as much unchanged text as we skip to justify the jump.
+            $skip = !$noAnchor && abs($gap - $offset) >= $localGap ? $offset : 0;
+            if ($j + $offset < $endB && $this->matchingRun($a, $i, $endA, $b, $j + $offset, $endB, $noAnchor, $skip)) {
                 return [$i, $j + $offset];
             }
-            if (($noAnchor || abs($gap + $offset) < $localGap) && $i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor)) {
+            $skip = !$noAnchor && abs($gap + $offset) >= $localGap ? $offset : 0;
+            if ($i + $offset < $endA && $this->matchingRun($a, $i + $offset, $endA, $b, $j, $endB, $noAnchor, $skip)) {
                 return [$i + $offset, $j];
             }
         }
@@ -258,7 +262,7 @@ final class TextChanges
      * @param list<string> $a
      * @param list<string> $b
      */
-    private function matchingRun(array $a, int $i, int $endA, array $b, int $j, int $endB, bool $noAnchor): bool
+    private function matchingRun(array $a, int $i, int $endA, array $b, int $j, int $endB, bool $noAnchor, int $skip = 0): bool
     {
         if ($a[$i] !== $b[$j]) {
             return false;
@@ -267,12 +271,14 @@ final class TextChanges
             return true;
         }
 
-        // Require stronger evidence to override an existing local alignment.
-        $minimum = $noAnchor ? 4 : 16;
+        $minimum = $noAnchor ? 4 : max(16, $skip);
         if ($i + $minimum > $endA || $j + $minimum > $endB) {
             return false;
         }
         for ($k = 1; $k < $minimum; ++$k) {
+            if ($k >= 16 && --$this->remainingSearch < 0) {
+                return false;
+            }
             if ($a[$i + $k] !== $b[$j + $k]) {
                 return false;
             }

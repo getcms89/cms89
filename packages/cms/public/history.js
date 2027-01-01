@@ -32,11 +32,14 @@ if (selected) {
 // Native modal dialogs keep the rest of the editor inert and return focus on dismissal.
 for (const panel of document.querySelectorAll('dialog.history-panel')) {
     const trigger = document.querySelector('[aria-controls="' + panel.id + '"]');
+    const revealChoice = () =>
+        panel.querySelector('input[type="radio"]:checked')?.closest('label')?.scrollIntoView({ block: 'nearest' });
+    panel.addEventListener('change', revealChoice);
     trigger?.addEventListener('click', () => {
         panel.querySelector('form').reset();
         panel.showModal();
         panel.scrollTop = 0;
-        panel.querySelector('input:checked')?.closest('label')?.scrollIntoView({ block: 'nearest' });
+        revealChoice();
     });
     for (const close of panel.querySelectorAll('[data-history-close]')) {
         close.addEventListener('click', () => panel.close());

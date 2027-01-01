@@ -347,6 +347,22 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
     }
 
+    public function testBalancedInsertionsAndDeletionsKeepRepeatedPhrasesAligned(): void
+    {
+        foreach ([['flour', 'sugar', 'oats', 'cream'], array_map(static fn (int $i): string => "ingredient$i", range(1, 796))] as $ingredients) {
+            $prefix = '1 cup milk, 1 cup ';
+            $middle = implode(', 1 cup ', $ingredients);
+            $removed = ', 1 cup rice, 1 cup water, 1 cup yogurt';
+            $added = 'peaches, 1 cup cherries, 1 cup pears, 1 cup ';
+            $before = $prefix.$middle.$removed;
+            $after = $prefix.$added.$middle;
+            $parts = TextChanges::between($before, $after);
+            self::assertSame(['same', 'added', 'same', 'removed'], array_column($parts, 'kind'));
+            self::assertSame([$prefix, $added, $middle, $removed], array_column($parts, 'text'));
+            self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
+        }
+    }
+
     public function testRepeatedPhrasesAlignOnTheUnchangedIngredients(): void
     {
         $middle = 'flour, 1 cup sugar, 1 cup cream and add ';
@@ -385,6 +401,12 @@ final class RevisionHistoryTest extends KernelTestCase
             self::assertSame(['The', $opening, $middle, 'free', 'paid', '.'], array_column($parts, 'text'));
             self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
         }
+
+        $rest = substr($middle, strlen(' museum is open'));
+        $after = 'Our museum is closed'.$rest.'paid.';
+        $parts = TextChanges::between($before, $after);
+        self::assertSame(['The', 'Our', ' museum is ', 'open', 'closed', $rest, 'free', 'paid', '.'], array_column($parts, 'text'));
+        self::assertSame(TextChanges::reversed($parts), TextChanges::between($after, $before));
     }
 
     public function testChangesDoNotSeparateGraphemeClusters(): void

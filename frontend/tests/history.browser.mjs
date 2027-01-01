@@ -163,11 +163,24 @@ test('reopening a long comparison list reveals the entire selected version label
     await page.setViewportSize({ width: 320, height: 568 });
     const open = page.getByText('Compare', { exact: true });
     const list = page.locator('.history-options');
-    for (let i = 0; i < 2; i++) {
-        await open.click();
+    const assertVisibleChoice = async (index) => {
+        assert.ok(await list.locator('input').nth(index).isChecked());
         const bounds = await list.boundingBox();
         const selected = await list.locator('label:has(:checked)').boundingBox();
         assert.ok(selected.y >= bounds.y - 1 && selected.y + selected.height <= bounds.y + bounds.height + 1);
+    };
+    for (let i = 0; i < 2; i++) {
+        await open.click();
+        await assertVisibleChoice(5);
+        await page.keyboard.press('Tab');
+        for (const index of [4, 3]) {
+            await page.keyboard.press('ArrowUp');
+            await assertVisibleChoice(index);
+        }
+        for (const index of [4, 5, 6, 7, 8]) {
+            await page.keyboard.press('ArrowDown');
+            await assertVisibleChoice(index);
+        }
         await list.evaluate((nav) => (nav.scrollTop = nav.scrollHeight));
         await page.keyboard.press('Escape');
     }
@@ -346,10 +359,12 @@ test('a missing original advances the lightbox and is removed only once', async 
     await dialog.getByAltText('Last').waitFor();
     await missing.evaluate((img) => img.dispatchEvent(new Event('error')));
     assert.equal(await page.getByText('Image unavailable · Missing').count(), 1);
-    assert.equal(await dialog.locator('strong').innerText(), 'Image 2 of 2');
+    assert.equal(await dialog.locator('strong[aria-live]').innerText(), 'Image unavailable · Image 2 of 2');
     await dialog.getByRole('button', { name: 'Previous image' }).click();
     await dialog.getByAltText('First').waitFor();
+    assert.equal(await dialog.locator('strong').innerText(), 'Image 1 of 2');
     await page.keyboard.press('Escape');
+    await page.getByText('Image unavailable · Missing').waitFor();
     await page.getByRole('button', { name: 'Next slide' }).click();
     await page.locator('.gallery-item img[alt="Last"]').waitFor();
 });
@@ -360,8 +375,12 @@ test('losing the final navigation buttons keeps focus in the lightbox', async (t
     await page.getByRole('button', { name: 'Next image' }).click();
     await page.getByText('Image unavailable · Missing').waitFor();
     await page.locator('dialog[open] button[aria-label="Close image viewer"]:focus').waitFor();
+    assert.equal(await page.locator('dialog strong[aria-live]').innerText(), 'Image unavailable');
     await page.keyboard.press('Escape');
     await page.locator('.gallery-item a:focus img[alt="First"]').waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('dialog[open] img[alt="First"]').waitFor();
+    assert.equal(await page.locator('dialog strong').innerText(), '');
 });
 
 test('late thumbnail failures keep focus on a visible slide even after viewer navigation', async (t) => {

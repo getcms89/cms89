@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Cms89\Cms\History\Application;
 
-use Cms89\Cms\Media\Contracts\MediaSearch;
+use Cms89\Cms\Media\Contracts\ImageAvailability;
 
 final readonly class RevisionGalleries
 {
-    public function __construct(private MediaSearch $media)
+    public function __construct(private ImageAvailability $media)
     {
     }
 

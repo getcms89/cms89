@@ -5,7 +5,7 @@
 {% block body %}
 {% set history_params = {type: type, id: current.id}|merge(origin_params) %}
 <a class="back-link" href="{{ editor_url }}">{{ ui.icon('back', 16) }} Back to editor</a>
-<div class="page-heading"><div><h1>Revision history</h1><p class="muted">{{ current.title }} · Current draft v{{ current.version }}</p></div></div>
+<div class="page-heading history-heading"><div><h1>Revision history</h1><p class="muted">{{ current.title }} · Current draft v{{ current.version }}</p></div></div>
 {% if error %}<div class="form-alert" role="alert">{{ error }} <a href="{{ path('admin_history', history_params|merge({revision: selected.id})) }}">Reload history</a></div>{% endif %}
 {% if revisions is empty %}
 <section class="detail-card"><h2>No earlier versions yet.</h2><p>Saved versions will appear here as you edit this {{ type }}.</p><a class="text-link" href="{{ editor_url }}">Continue writing {{ ui.icon('arrow', 16) }}</a></section>

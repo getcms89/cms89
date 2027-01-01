@@ -1688,6 +1688,10 @@ textarea {
 }
 
 /* Account, version and pattern views use the same workspace primitives. */
+.history-heading > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
 .history-layout {
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);
@@ -1979,6 +1983,7 @@ dialog.history-panel {
 .history-version:is(.active, :hover) :is(time, small, span),
 .history-options label:is(:hover, :has(:checked)) small,
 .history-article .blog-featured-image figcaption,
+.history-article .rich-document li[data-checked='true'] > div > p,
 .history-detail .history-article .rich-document figcaption {
     color: var(--ink);
 }

@@ -23,7 +23,7 @@ final readonly class RevisionComparison
         $before = $this->summaryValues($before);
         $after = $this->summaryValues($after);
         $labels = [
-            'title' => 'Title', 'document' => 'Content', 'excerpt' => 'Excerpt', 'slug' => 'URL',
+            'title' => 'Title', 'document' => 'Content', 'excerpt' => 'Excerpt', 'slug' => 'Slug',
             'featuredImage' => 'Featured image', 'taxonomyIds' => 'Topics', 'reading' => 'Reading options',
             'seo' => 'SEO', 'sidebar' => 'Sidebar', 'showTitle' => 'Title visibility', 'showDate' => 'Date visibility',
         ];
@@ -119,9 +119,10 @@ final readonly class RevisionComparison
         foreach ($ids as $id) {
             $labels[$id] = $valueLabels['taxonomyIds'][$id] ?? 'Unavailable topic ('.substr($id, 0, 8).')';
         }
-        $counts = array_count_values($labels);
-        foreach ($labels as $id => $label) {
-            if ($counts[$label] > 1) {
+        // A literal name can itself look like a disambiguated label. Use slugs for
+        // the entire comparison when names collide, so the final suffix is unique.
+        if (count(array_unique($labels)) !== count($labels)) {
+            foreach ($labels as $id => $label) {
                 $valueLabels['taxonomyIds'][$id] = $label.' ('.($valueLabels['taxonomySlugs'][$id] ?? $id).')';
             }
         }
@@ -133,8 +134,15 @@ final readonly class RevisionComparison
             $newBlocks = $this->textBlocks($after['document']);
             if ($oldBlocks !== $newBlocks && ($left['Content'] === $right['Content']
                 || $this->hasMultilineBlock($oldBlocks) || $this->hasMultilineBlock($newBlocks))) {
-                $left['Content'] = $this->blockText($oldBlocks);
-                $right['Content'] = $this->blockText($newBlocks);
+                // Keep source indentation intact. A stable boundary lets unchanged blocks
+                // align even when an insertion shifts every subsequent block.
+                $boundary = '── Block ──';
+                $lines = array_flip(explode("\n", implode("\n", [...$oldBlocks, ...$newBlocks])));
+                while (isset($lines[$boundary])) {
+                    $boundary .= '─';
+                }
+                $left['Content'] = implode("\n".$boundary."\n", $oldBlocks);
+                $right['Content'] = implode("\n".$boundary."\n", $newBlocks);
             }
         }
         $oldSeries = $before['reading']['seriesId'] ?? null;
@@ -173,7 +181,7 @@ final readonly class RevisionComparison
     {
         $fields = [
             'Title' => $snapshot['title'] ?? '',
-            'URL' => '/'.($snapshot['slug'] ?? ''),
+            'Slug' => $snapshot['slug'] ?? '',
             'Content' => $this->documents->plainText($snapshot['document']),
             'Block layout and formatting' => $this->layout($snapshot['document']),
             'Show title' => ($snapshot['showTitle'] ?? true) ? 'Yes' : 'No',
@@ -235,16 +243,6 @@ final readonly class RevisionComparison
     private function hasMultilineBlock(array $blocks): bool
     {
         return array_any($blocks, static fn (string $text): bool => str_contains($text, "\n"));
-    }
-
-    /** @param list<string> $blocks */
-    private function blockText(array $blocks): string
-    {
-        foreach ($blocks as $index => $text) {
-            $blocks[$index] = sprintf("Block %d\n    %s", $index + 1, str_replace("\n", "\n    ", $text));
-        }
-
-        return implode("\n", $blocks);
     }
 
     /** @param array<string, mixed> $document */

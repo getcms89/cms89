@@ -150,20 +150,65 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame('Content', $comparison->summary($before, $after));
         $content = array_column($comparison->highlighted($before, $after, []), null, 'label')['Content'];
         self::assertTrue($content['changed']);
-        self::assertMatchesRegularExpression('/first.*second.*Block 2.*third/s', $content['before']);
-        self::assertMatchesRegularExpression('/first.*Block 2.*second.*third/s', $content['after']);
+        self::assertMatchesRegularExpression('/first.*second.*── Block ──.*third/s', $content['before']);
+        self::assertMatchesRegularExpression('/first.*── Block ──.*second.*third/s', $content['after']);
         self::assertContains('added', array_column($content['parts'], 'kind'));
 
         $before['document']['content'][] = $this->document('Old')['content'][0];
         $after['document']['content'][] = $this->document('New')['content'][0];
         $content = array_column($comparison->highlighted($before, $after, []), null, 'label')['Content'];
-        self::assertMatchesRegularExpression('/first.*second.*Block 2.*third.*Old/s', $content['before']);
-        self::assertMatchesRegularExpression('/first.*Block 2.*second.*third.*New/s', $content['after']);
+        self::assertMatchesRegularExpression('/first.*second.*── Block ──.*third.*Old/s', $content['before']);
+        self::assertMatchesRegularExpression('/first.*── Block ──.*second.*third.*New/s', $content['after']);
 
         $after['document']['content'][0]['attrs']['language'] = 'php';
         $fields = array_column($comparison->compare($before, $after), null, 'label');
         self::assertTrue($fields['Content']['changed']);
         self::assertTrue($fields['Block layout and formatting']['changed']);
+    }
+
+    public function testInsertingAParagraphBeforeMultilineContentLeavesTheRestAligned(): void
+    {
+        $nodes = [['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => "one\ntwo"]]]];
+        foreach (range(1, 800) as $index) {
+            $nodes[] = $this->document("Paragraph $index: Unchanged words.")['content'][0];
+        }
+        $before = ['document' => $this->documents->normalize(['version' => 1, 'type' => 'doc', 'content' => $nodes])];
+        $after = $before;
+        array_unshift($after['document']['content'], $this->document('Introduction')['content'][0]);
+        $fields = (new RevisionComparison($this->documents))->highlighted($before, $after, []);
+        $parts = array_column($fields, null, 'label')['Content']['parts'];
+        self::assertSame(['added', 'same'], array_column($parts, 'kind'));
+        self::assertSame(800, substr_count($parts[1]['text'], 'Unchanged words.'));
+    }
+
+    public function testWhitespaceInCodeDoesNotIncludeDisplayIndentation(): void
+    {
+        $comparison = new RevisionComparison($this->documents);
+        $source = static fn (string $text): array => ['document' => ['version' => 1, 'type' => 'doc', 'content' => [
+            ['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => $text]]],
+        ]]];
+        foreach (["\n", '  '] as $insert) {
+            $fields = $comparison->highlighted($source("one\ntwo"), $source("one\n".$insert.'two'), []);
+            $parts = array_column($fields, null, 'label')['Content']['parts'];
+            self::assertSame(['same', 'added', 'same'], array_column($parts, 'kind'));
+            self::assertSame($insert, $parts[1]['text']);
+        }
+    }
+
+    public function testCategoryNameMatchingADisambiguatedLabelAndPostSlug(): void
+    {
+        $base = ['document' => $this->document('Article'), 'excerpt' => ''];
+        $fields = (new RevisionComparison($this->documents))->highlighted(
+            $base + ['taxonomyIds' => ['a', 'b'], 'slug' => 'spring'],
+            $base + ['taxonomyIds' => ['a', 'c'], 'slug' => 'summer'],
+            ['taxonomyIds' => ['a' => 'Category: Garden', 'b' => 'Category: Garden', 'c' => 'Category: Garden (local)'],
+                'taxonomySlugs' => ['a' => 'overseas', 'b' => 'local', 'c' => 'third']],
+        );
+        $rows = array_column($fields, null, 'label');
+        self::assertSame('spring', $rows['Slug']['before']);
+        self::assertSame('summer', $rows['Slug']['after']);
+        self::assertContains('added', array_column($rows['Categories and tags']['parts'], 'kind'));
+        self::assertStringContainsString('third', $rows['Categories and tags']['after']);
     }
 
     public function testSidebarChangesIdentifyThemesAndVariationsWithMatchingPrefixes(): void
@@ -201,7 +246,7 @@ final class RevisionHistoryTest extends KernelTestCase
 
     public function testLinkedGalleryPreviewBatchesDistinctImagesOnlyInPreview(): void
     {
-        $media = $this->createMock(\Cms89\Cms\Media\Contracts\MediaSearch::class);
+        $media = $this->createMock(\Cms89\Cms\Media\Contracts\ImageAvailability::class);
         $galleries = new \Cms89\Cms\History\Application\RevisionGalleries($media);
         $ids = array_map(static fn (int $i): string => hash('sha256', (string) $i).'.jpg', range(1, 1800));
         $nodes = [];
@@ -300,12 +345,12 @@ final class RevisionHistoryTest extends KernelTestCase
         self::assertSame([], $preview['sidebar']);
         $restore = new RestoreRevision($this->records, new RegisteredRevisionSources([$source]));
         try {
-            $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($original->snapshot));
+            $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($original->snapshot, $source->current($page->id)));
             self::fail('Losing a sidebar after confirmation must invalidate the preview.');
         } catch (RevisionConflict) {
             self::assertSame('Current', $editor->get($page->id)->title);
         }
-        $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($preview));
+        $restore('page', $page->id, $original->id, $page->version, confirmation: RestoreRevision::fingerprint($preview, $source->current($page->id)));
         $draft = $editor->get($page->id);
         self::assertSame('Original', $draft->title);
         self::assertSame([], $draft->sidebar);

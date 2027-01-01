@@ -26,14 +26,12 @@ for (const panel of document.querySelectorAll('dialog.history-panel')) {
     });
 }
 
-// File presence is checked in batches. A corrupt file can still fail when the browser decodes it.
-for (const image of document.querySelectorAll('.history-article .gallery-item img')) {
-    const unavailable = () => {
-        const warning = document.createElement('span');
-        warning.className = 'history-live';
-        warning.textContent = image.alt ? 'Image unavailable · ' + image.alt : 'Image unavailable';
-        (image.closest('a') ?? image).replaceWith(warning);
-    };
-    if (image.complete && !image.naturalWidth) unavailable();
-    else image.addEventListener('error', unavailable, { once: true });
-}
+// Browsers can consider a link visible even when the sticky toolbar covers it.
+const toolbar = document.querySelector('.history-toolbar');
+toolbar?.closest('.history-detail').addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (toolbar.contains(target) || target.closest('dialog') || getComputedStyle(toolbar).position !== 'sticky') return;
+    const top = target.getBoundingClientRect().top;
+    const bottom = toolbar.getBoundingClientRect().bottom;
+    if (top < bottom) window.scrollBy(0, top - bottom - 8);
+});

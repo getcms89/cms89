@@ -6,6 +6,7 @@ namespace Cms89\Cms\Media\Application;
 
 use Cms89\Cms\Media\Contracts\DuplicateUpload;
 use Cms89\Cms\Media\Contracts\ExternalVideo;
+use Cms89\Cms\Media\Contracts\ImageAvailability;
 use Cms89\Cms\Media\Contracts\ImageVariants;
 use Cms89\Cms\Media\Contracts\MediaConflict;
 use Cms89\Cms\Media\Contracts\MediaFile;
@@ -33,7 +34,8 @@ use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(MediaLibrary::class)]
 #[AsAlias(MediaSearch::class)]
-final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch
+#[AsAlias(ImageAvailability::class)]
+final readonly class SiteMediaLibrary implements MediaLibrary, MediaSearch, ImageAvailability
 {
     /** @param iterable<RevisionMedia> $revisions */
     public function __construct(

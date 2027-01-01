@@ -163,3 +163,76 @@ test('history lightbox toggles between fitted and actual size', async (t) => {
     await page.getByRole('button', { name: 'Fit image' }).click();
     assert.equal((await image.boundingBox()).width, fitted);
 });
+
+test('long titles wrap and reverse tabbing keeps preview links below the sticky toolbar', async (t) => {
+    const page = await historyPage(
+        t,
+        `
+        <div class="page-heading history-heading"><div><h1>Revision history</h1><p class="muted">${'x'.repeat(200)}</p></div></div>
+        <div class="history-toolbar"><nav class="history-step"><a href="#previous">Previous</a></nav>
+        <button>Restore</button><nav class="history-modes"><a href="#changes">Changes</a></nav></div>
+        <article class="history-article"><div class="rich-document">
+        <ul><li data-type="taskItem" data-checked="true"><div><p>Completed</p></div></li></ul>
+        ${Array.from({ length: 50 }, (_, i) => `<p><a href="#link${i}">Link ${i}</a></p>`).join('')}
+        </div></article>`,
+    );
+    for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 720 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+        const links = page.locator('.history-article a');
+        await links.nth(30).evaluate((link) => {
+            link.scrollIntoView({ block: 'center' });
+            link.focus();
+        });
+        for (let i = 29; i >= 12; i--) {
+            await page.keyboard.press('Shift+Tab');
+            const bottom = await page.locator('.history-toolbar').evaluate((bar) => bar.getBoundingClientRect().bottom);
+            assert.ok((await links.nth(i).boundingBox()).y >= bottom);
+        }
+    }
+    for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => (document.documentElement.dataset.adminAppearance = value), theme);
+        assert.ok(
+            await page
+                .locator('li p')
+                .evaluate((p) => getComputedStyle(p).color === getComputedStyle(p.closest('article')).color),
+        );
+    }
+});
+
+test('early and late thumbnail failures leave the remaining slideshow and lightbox usable', async (t) => {
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const page = await historyPage(
+        t,
+        `<article class="history-article">
+        <figure class="content-gallery" data-gallery-layout="slideshow" data-gallery-lightbox="true">
+        <div class="gallery-items">${['Bad', 'First', 'Late', 'Last']
+            .map(
+                (alt, i) => `<figure class="gallery-item">
+        <a href="https://example.test/${i}.svg"><img alt="${alt}" src="${i ? pixel : 'data:image/gif;base64,AA=='}"></a></figure>`,
+            )
+            .join('')}</div>
+        </figure></article>`,
+    );
+    await page.route('https://example.test/*.svg', (route) =>
+        route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
+        }),
+    );
+    await page.addScriptTag({ path: 'packages/cms/public/galleries.js' });
+    await page.getByText('Image unavailable · Bad').waitFor();
+    await page.getByAltText('First').click();
+    const dialog = page.locator('dialog');
+    await dialog.getByAltText('First').waitFor();
+    await dialog.getByRole('button', { name: 'Actual size' }).click();
+    await page.locator('.gallery-item img[alt="Late"]').evaluate((img) => (img.src = 'data:image/gif;base64,AA=='));
+    await page.getByText('Image unavailable · Late').waitFor();
+    assert.ok(await dialog.getByRole('button', { name: 'Fit image' }).isVisible());
+    await dialog.getByRole('button', { name: 'Next image' }).click();
+    await dialog.getByAltText('Last').waitFor();
+    assert.equal(await dialog.locator('strong').innerText(), 'Image 2 of 2');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Next slide' }).click();
+    await page.locator('.gallery-item img[alt="Last"]').waitFor();
+});

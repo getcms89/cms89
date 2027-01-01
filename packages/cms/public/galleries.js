@@ -157,6 +157,9 @@
         lightbox.image.alt = data.alt;
         lightbox.caption.textContent = data.caption;
         lightbox.caption.hidden = !data.caption;
+        updateLightboxControls();
+    }
+    function updateLightboxControls() {
         lightbox.title.textContent =
             active.images.length > 1 ? position(lightbox.labels, active.index + 1, active.images.length) : '';
         lightbox.controls.hidden = active.images.length < 2;
@@ -173,12 +176,12 @@
         lightbox.close.focus();
     }
     function bindLightbox(images, labels) {
-        if (!images.every(Boolean)) return;
-        images.forEach(({ link }, index) => {
+        images.forEach(({ link }) => {
             link.addEventListener('click', (event) => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
-                openLightbox(images, index, link, labels);
+                const index = images.findIndex((image) => image.link === link);
+                if (index >= 0) openLightbox(images, index, link, labels);
             });
         });
     }
@@ -186,7 +189,8 @@
         typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function';
     if (canOpenDialog) {
         for (const link of document.querySelectorAll('a[data-image-zoom]')) {
-            bindLightbox([imageData(link.closest('.content-image'))], labelsOf(link));
+            const data = imageData(link.closest('.content-image'));
+            if (data) bindLightbox([data], labelsOf(link));
         }
     }
     for (const gallery of document.querySelectorAll('.content-gallery')) {
@@ -195,8 +199,46 @@
         const items = Array.from(gallery.querySelectorAll('.gallery-items>.gallery-item'));
         if (!items.length) continue;
         const labels = labelsOf(gallery);
+        const images = items.map(imageData).filter(Boolean);
         if (canOpenDialog && gallery.dataset.galleryLightbox !== 'false') {
-            bindLightbox(items.map(imageData), labels);
+            bindLightbox(images, labels);
+        }
+        let refreshSlides;
+        // A saved file can disappear or fail to decode before or after lazy loading.
+        if (gallery.closest('.history-article')) {
+            for (const item of [...items]) {
+                const thumbnail = item.querySelector('img');
+                if (!thumbnail) continue;
+                const unavailable = () => {
+                    const warning = document.createElement('p');
+                    warning.className = 'history-live';
+                    warning.textContent = thumbnail.alt ? 'Image unavailable · ' + thumbnail.alt : 'Image unavailable';
+                    gallery.before(warning);
+                    const slide = items.indexOf(item);
+                    const index = images.findIndex((image) => item.contains(image.link));
+                    items.splice(slide, 1);
+                    item.remove();
+                    if (index >= 0) {
+                        images.splice(index, 1);
+                        if (active?.images === images) {
+                            if (!images.length) {
+                                lightbox.dialog.close();
+                            } else {
+                                if (index === active.index) showLightbox(index);
+                                else {
+                                    if (index < active.index) active.index--;
+                                    updateLightboxControls();
+                                }
+                                if (!active.trigger.isConnected) active.trigger = images[active.index].link;
+                            }
+                        }
+                    }
+                    if (!items.length) gallery.hidden = true;
+                    else refreshSlides?.(slide);
+                };
+                if (thumbnail.complete && !thumbnail.naturalWidth) unavailable();
+                else thumbnail.addEventListener('error', unavailable, { once: true });
+            }
         }
         if (gallery.dataset.galleryLayout !== 'slideshow' || items.length < 2) continue;
         gallery.classList.add('is-gallery-slideshow');
@@ -221,6 +263,10 @@
         const previous = button('←', labels.previousSlide, () => show(current - 1));
         const next = button('→', labels.nextSlide, () => show(current + 1));
         controls.append(previous, count, next);
+        refreshSlides = (removed) => {
+            controls.hidden = items.length < 2;
+            show(current - Number(removed < current));
+        };
         gallery.append(controls);
         show(0);
         gallery.addEventListener('keydown', (event) => {

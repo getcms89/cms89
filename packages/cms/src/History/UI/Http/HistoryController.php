@@ -152,7 +152,7 @@ final class HistoryController extends AbstractController
             $restoreChanges = $reverse ? $this->comparison->reversed($comparison) : $this->comparison->highlighted(
                 $current->snapshot, $snapshot, $current->valueLabels,
             );
-            $confirmation = RestoreRevision::fingerprint($snapshot);
+            $confirmation = RestoreRevision::fingerprint($snapshot, $current);
             // A newly required checkbox can invalidate the form before the restore command runs.
             if (null !== $form && $form->isSubmitted() && $form->get('confirmation')->getData() !== $confirmation) {
                 $form = null;

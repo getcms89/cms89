@@ -182,6 +182,33 @@ final class RevisionHistoryTest extends WebTestCase
         self::assertSame([$old->id], self::getContainer()->get(PostEditor::class)->get($id)->taxonomyIds);
     }
 
+    public function testRestoreRequiresReviewOfRenamedTopicsAndSeriesOnlyForTheAffectedPost(): void
+    {
+        $this->login();
+        $terms = self::getContainer()->get(ManageTaxonomy::class);
+        $topic = $terms->save(null, 'category', 'Garden', 'garden');
+        $series = self::getContainer()->get(ManageSeries::class)->save(null, 0, 'Summer', 'summer', '');
+        $posts = self::getContainer()->get(PostEditor::class);
+        $id = bin2hex(random_bytes(16));
+        $posts->save($id, 0, 'Notes', 'notes', $this->document('Text'), taxonomyIds: [$topic->id], reading: ['seriesId' => $series['id']]);
+        $posts->save($id, 1, 'Notes', 'notes', $this->document('Text'), reading: []);
+        $crawler = $this->browser->request('GET', '/admin/history/post/'.$id);
+        self::assertSelectorTextContains('.history-restore', 'Garden');
+        self::getContainer()->get(ManageTaxonomy::class)->save($topic->id, 'category', 'Finance', 'finance', $topic->version);
+        $crawler = $this->browser->submit($crawler->selectButton('Restore to draft')->form());
+        self::assertResponseStatusCodeSame(409);
+        self::assertSelectorTextContains('.history-restore', 'Finance');
+        self::getContainer()->get(ManageSeries::class)->save($series['id'], $series['version'], 'Winter', 'winter', '');
+        $crawler = $this->browser->submit($crawler->selectButton('Restore to draft')->form());
+        self::assertResponseStatusCodeSame(409);
+        self::assertSelectorTextContains('.history-restore', 'Winter');
+        self::assertSame(2, self::getContainer()->get(PostEditor::class)->get($id)->version);
+        self::getContainer()->get(ManageTaxonomy::class)->save(null, 'category', 'Unrelated', 'unrelated');
+        $this->browser->submit($crawler->selectButton('Restore to draft')->form());
+        self::assertResponseRedirects();
+        self::assertSame(3, self::getContainer()->get(PostEditor::class)->get($id)->version);
+    }
+
     public function testSameTitleSeriesReassignmentAppearsInComparisonAndRestore(): void
     {
         $this->login();

@@ -30,7 +30,7 @@ final readonly class RestoreRevision
             if ($source instanceof RevisionRestorePreview) {
                 $snapshot = $source->previewRestore($current, $snapshot);
             }
-            if (self::fingerprint($snapshot) !== $confirmation) {
+            if (self::fingerprint($snapshot, $current) !== $confirmation) {
                 throw new RevisionConflict(RevisionConflict::PREVIEW_CHANGED);
             }
             if ($source instanceof RevisionRestorePreview) {
@@ -42,8 +42,21 @@ final readonly class RestoreRevision
     }
 
     /** @param array<string, mixed> $snapshot */
-    public static function fingerprint(array $snapshot): string
+    public static function fingerprint(array $snapshot, RevisionDocument $current): string
     {
-        return hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
+        // Bind both sides of the preview without invalidating it for unrelated catalog edits.
+        $labels = $current->valueLabels;
+        $assignments = [];
+        foreach ([$current->snapshot, $snapshot] as $side) {
+            foreach ($side['taxonomyIds'] ?? [] as $id) {
+                $assignments['topics'][$id] = [$labels['taxonomyIds'][$id] ?? null, $labels['taxonomySlugs'][$id] ?? null];
+            }
+            $series = $side['reading']['seriesId'] ?? null;
+            if (null !== $series) {
+                $assignments['series'][$series] = [$labels['series'][$series] ?? null, $labels['seriesSlugs'][$series] ?? null];
+            }
+        }
+
+        return hash('sha256', json_encode([$snapshot, $assignments], JSON_THROW_ON_ERROR));
     }
 }
